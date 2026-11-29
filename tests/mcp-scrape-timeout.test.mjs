@@ -58,5 +58,5 @@ test('firecrawl_scrape keeps listing timeout where the alexandria body is listed
   });
   const body = api.requests.find((request) => request.url === '/v2/scrape').body;
   assert.ok(body.alexandria);
-  assert.notEqual(body.timeout, 45000);
+  assert.equal(body.timeout, 15000);
 });
