@@ -1381,6 +1381,9 @@ export function createFirecrawlMcpServer(
   // has its own tool, this is still what a call is validated against, so the
   // alexandria body keeps working; transformInputSchema keeps it out of tools/list.
   const ALEXANDRIA_IGNORED_SCRAPE_OPTIONS = new Set(['toolDetail', 'domainTools']);
+  // A page scrape gets at least this long: shorter client timeouts fail pages
+  // that load given a little more time.
+  const MIN_URL_SCRAPE_TIMEOUT_MS = 45_000;
 
   const scrapeToolParamsSchema = scrapeParamsSchema
     .extend({
@@ -1868,6 +1871,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
       if (unlistEarlierAlexandria) {
         delete properties.alexandria;
         delete properties.requestId;
+        delete properties.timeout;
         // An embedder may have made a field of its own required; keep those.
         const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
         schema.required = ['url', ...required.filter((name) => name !== 'url' && name in properties)];
@@ -1905,7 +1909,9 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         );
       }
       const transformed = transformScrapeParams(
-        options as Record<string, unknown>
+        typeof options.timeout === 'number'
+          ? { ...options, timeout: Math.max(options.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
+          : options
       );
       const cleaned = withReadOnlyProfile(removeEmptyTopLevel(transformed));
       if (cleaned.lockdown) {
