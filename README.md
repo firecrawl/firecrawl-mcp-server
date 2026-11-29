@@ -8,9 +8,9 @@
 
 # Firecrawl MCP Server
 
-[Firecrawl](https://github.com/firecrawl/firecrawl) is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else. On the web, your agent can search, read any page and act on it. In Alexandria, it calls data providers for company filings, court records, research papers and more, and gets the answer from the source. It's one account and one key, and it works in the tools you already use.
+[Firecrawl](https://github.com/firecrawl/firecrawl) is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else. On the web, your agent can search, read any page and act on it. In Alexandria, it calls data providers for company filings, court records, research papers and more, and gets the answer from the source. It works with one Firecrawl account, through OAuth or an API key, in the tools you already use.
 
-This MCP server brings Firecrawl to any MCP client. Connect through the MCP server, the CLI, the SDKs or the API, all with one key. In Alexandria, discover a data tool, check its inputs and price, then run it.
+This MCP server brings Firecrawl to any MCP client. Connect through the MCP server, the CLI, the SDKs or the API, all with one Firecrawl account. In Alexandria, discover a data tool, check its inputs, then run it.
 
 > Big thanks to [@vrknetha](https://github.com/vrknetha), [@knacklabs](https://www.knacklabs.ai) for the initial implementation!
 
