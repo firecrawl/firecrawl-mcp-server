@@ -3,8 +3,10 @@
  * people_company_search): the JSON answer as is, the rows as CSV text, or the
  * rows as an attached CSV file with a short summary.
  *
- * FIRECRAWL_MCP_LIST_OUTPUT sets the default shape and offers the `output`
- * parameter; unset, the tools keep their JSON answer and do not offer it.
+ * FIRECRAWL_MCP_LIST_OUTPUT set to json, csv or file sets the default shape and
+ * offers the `output` parameter. Set to csv-only or file-only, every list result
+ * takes that shape and `output` is not offered. Unset, the tools keep their JSON
+ * answer and do not offer it.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -15,15 +17,21 @@ import { withStructured } from './tool-output';
 const SHAPES = ['json', 'csv', 'file'] as const;
 export type ListOutput = (typeof SHAPES)[number];
 
+const FIXED: Record<string, ListOutput> = { 'csv-only': 'csv', 'file-only': 'file' };
+
 export interface ListOutputSetting {
   offered: boolean;
   fallback: ListOutput;
 }
 
 export function listOutputSetting(value = process.env.FIRECRAWL_MCP_LIST_OUTPUT): ListOutputSetting {
-  const shape = value?.trim().toLowerCase();
+  const shape = value?.trim().toLowerCase() ?? '';
+  if (FIXED[shape]) return { offered: false, fallback: FIXED[shape] };
   return SHAPES.includes(shape as ListOutput) ? { offered: true, fallback: shape as ListOutput } : { offered: false, fallback: 'json' };
 }
+
+/** The output schema names the file shape's columns wherever that shape can be served. */
+export const servesColumns = (setting: ListOutputSetting) => setting.offered || setting.fallback === 'file';
 
 export function outputParameter(setting: ListOutputSetting) {
   return z
@@ -34,7 +42,7 @@ export function outputParameter(setting: ListOutputSetting) {
     );
 }
 
-export const columnsField = z.array(z.string()).optional().describe('With output "file": the columns of the attached table; results then holds its first three rows.');
+export const columnsField = z.array(z.string()).optional().describe('When the rows come back as an attached CSV file: the columns of the table; results then holds its first three rows.');
 
 const PREVIEW_ROWS = 3;
 
