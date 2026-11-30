@@ -22,7 +22,7 @@ import {
 import { requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { relayExchangeError } from './tool-helpers.js';
-import { type ListOutput, columnsField, listOutputSetting, listResult, outputParameter } from './list-output';
+import { type ListOutput, columnsField, listOutputSetting, listResult, outputParameter, servesColumns } from './list-output';
 
 const JOBS_TIMEOUT_MS = 120_000;
 const JOBS_MAX_LIMIT = 100;
@@ -166,7 +166,7 @@ export function registerJobsTools(
       "A company search names the boards it read and what each covers; when no board is found, rows come from job sites and notes says so. boards_only searches employers' own boards only. " +
       'Each provider read is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(JOBS_EXAMPLE) + '.',
-    outputSchema: setting.offered ? jobsResultSchema.extend({ columns: columnsField }) : jobsResultSchema,
+    outputSchema: servesColumns(setting) ? jobsResultSchema.extend({ columns: columnsField }) : jobsResultSchema,
     parameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {

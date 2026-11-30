@@ -58,7 +58,7 @@ async function connect(t, setting, data) {
     assert.notEqual(result.isError, true, JSON.stringify(result));
     return result;
   };
-  return { api, listed, call };
+  return { api, listed, call, client };
 }
 
 // RFC 4180 reader, to check the CSV the tools write.
@@ -170,3 +170,28 @@ test('an unknown setting leaves the tools as they are', async (t) => {
   const { listed } = await connect(t, 'xml', JOBS);
   assert.ok(!('output' in listed.find((tool) => tool.name === 'jobs_search').inputSchema.properties));
 });
+for (const [setting, shape] of [['csv-only', 'csv'], ['file-only', 'file']]) {
+  test(`set to ${setting}, every list result is ${shape} and output is neither offered nor accepted`, async (t) => {
+    const { listed, call, client, api } = await connect(t, setting, JOBS);
+    for (const name of ['jobs_search', 'people_company_search']) {
+      const tool = listed.find((entry) => entry.name === name);
+      assert.ok(!('output' in tool.inputSchema.properties), name);
+      assert.doesNotMatch(tool.description, /\boutput\b/, name);
+      assert.equal('columns' in tool.outputSchema.properties, shape === 'file', name);
+    }
+    const result = await call('jobs_search', { query: 'data engineer', limit: 25 });
+    if (shape === 'csv') {
+      assert.equal(result.content.length, 1);
+      assert.deepEqual(readCsv(result.content[0].text.split('\n\n')[1]), expectedCells(rows));
+      assert.equal(result.structuredContent.results, undefined);
+    } else {
+      assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
+      assert.equal(result.content[1].resource.mimeType, 'text/csv');
+      assert.deepEqual(readCsv(result.content[1].resource.text), expectedCells(rows));
+    }
+    const calls = api.calls.length;
+    const refused = await client.callTool({ name: 'jobs_search', arguments: { query: 'data engineer', output: 'json' } });
+    assert.equal(refused.isError, true);
+    assert.equal(api.calls.length, calls, 'a refused call reaches no API');
+  });
+}

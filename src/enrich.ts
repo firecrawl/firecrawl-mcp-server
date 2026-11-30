@@ -12,7 +12,7 @@ import { type AlexandriaTools } from './alexandria.js';
 import { requestOrigin } from './origin';
 import { relayExchangeError } from './tool-helpers.js';
 import { withStructured } from './tool-output';
-import { type ListOutput, columnsField, listOutputSetting, listResult, outputParameter } from './list-output';
+import { type ListOutput, columnsField, listOutputSetting, listResult, outputParameter, servesColumns } from './list-output';
 
 export interface SessionData {
   firecrawlApiKey?: string;
@@ -326,7 +326,7 @@ export function registerEnrichTools(
       'With company_domains the search stops at the first provider that finds anyone; otherwise it fills limit across up to three providers. Rows carry name, title, company, location and LinkedIn URL, never emails or phones: use people_company_enrich for contact details. ' +
       'Each provider call is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
-    outputSchema: setting.offered ? searchResultSchema.extend({ columns: columnsField }) : searchResultSchema,
+    outputSchema: servesColumns(setting) ? searchResultSchema.extend({ columns: columnsField }) : searchResultSchema,
     parameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
