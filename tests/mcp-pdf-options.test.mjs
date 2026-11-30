@@ -196,6 +196,79 @@ test('scrape sends an explicit empty parsers list and returns rawHtml unchanged'
   }
 });
 
+// formats ["pdf"] asks for the unparsed file, skipping the cache, and returns
+// it as an embedded PDF resource. Anything that would parse it, or a page that
+// is not a PDF, gets a message instead of base64.
+test('formats pdf returns the original PDF file as a resource', async (t) => {
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(64 * 1024)]).toString('base64');
+  const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
+  const { full, search } = await startHosted(t, api);
+  const local = await startLocal(t, api);
+  const port = await getFreePort();
+  const keyless = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    unstable_hooks: { authenticate: async () => ({ authType: 'keyless' }) },
+  });
+  await keyless.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => keyless.stop());
+
+  for (const [surface, call] of [
+    ['stdio', local],
+    ['hosted', full],
+    ['hosted search surface', search],
+    ['keyless', (name, args) => httpCall(port, '/mcp', name, args)],
+  ]) {
+    for (const args of [{}, { maxAge: 3_600_000 }, { parsers: [] }, { pdfOptions: {} }]) {
+      const label = `${surface}: ${JSON.stringify(args)}`;
+      const result = await call('firecrawl_scrape', { url: PDF_URL, formats: ['pdf'], ...args });
+      const body = api.lastBody('/v2/scrape');
+      assert.deepEqual(body.formats, ['rawHtml'], label);
+      assert.deepEqual(body.parsers, [], label);
+      assert.equal(body.maxAge, 0, label);
+      assert.equal('pdfOptions' in body, false, label);
+      assert.equal(result.content.length, 2, label);
+      assert.deepEqual(JSON.parse(result.content[0].text), { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } }, label);
+      assert.deepEqual(result.content[1], {
+        type: 'resource',
+        resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml },
+      }, label);
+      assert.deepEqual(result.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } }, label);
+    }
+  }
+});
+
+test('formats pdf refuses parsing options, other formats and pages that are not PDFs', async (t) => {
+  const api = await startRecordingApi(t, {
+    rawHtml: '<html><body>Not a PDF</body></html>',
+    metadata: { scrapeId: 'job-1', contentType: 'text/html; charset=utf-8' },
+  });
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-local-test',
+    FIRECRAWL_API_URL: api.url,
+  });
+  const refused = async (args, pattern, sent) => {
+    const before = api.lastBody('/v2/scrape');
+    const result = await client.request('tools/call', { name: 'firecrawl_scrape', arguments: { url: PDF_URL, ...args } });
+    const label = JSON.stringify(args);
+    assert.equal(result.isError, true, label);
+    assert.match(result.content[0].text, pattern, label);
+    assert.doesNotMatch(result.content[0].text, /PGh0bWw|<html>/, label);
+    assert.equal(result.structuredContent?.rawHtml, undefined, label);
+    assert.equal(result.structuredContent?.pdf, undefined, label);
+    assert.equal(api.lastBody('/v2/scrape') !== before, sent, label);
+  };
+
+  await refused({ formats: ['pdf', 'markdown'] }, /cannot be combined with other formats/, false);
+  await refused({ formats: ['pdf'], pdfOptions: { maxPages: 2 } }, /cannot be combined with parsers or pdfOptions/, false);
+  await refused({ formats: ['pdf'], parsers: ['pdf'] }, /cannot be combined with parsers or pdfOptions/, false);
+  await refused({ formats: ['pdf'] }, /needs a URL that serves a PDF, and this one returned text\/html; charset=utf-8/, true);
+});
+
 test('nested scrapeOptions send pdfOptions as the pdf parser without parsers', async (t) => {
   const api = await startRecordingApi(t);
   const { full } = await startHosted(t, api);
