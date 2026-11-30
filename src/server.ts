@@ -1873,6 +1873,56 @@ export function createFirecrawlMcpServer(
     };
   }
 
+  // A targeted answer is usually a few words, while a page's head metadata
+  // (social images, repeated titles and descriptions, verification and layout
+  // tags) can run to thousands of characters. A result with the query format
+  // keeps the metadata that identifies the page, its status and dates, how
+  // fresh the copy is, and the scrape id for feedback. Values repeated under
+  // another kept key are dropped.
+  const QUERY_RESULT_METADATA = [
+    'url',
+    'sourceURL',
+    'ogUrl',
+    'statusCode',
+    'error',
+    'title',
+    'description',
+    'publishedTime',
+    'modifiedTime',
+    'article:published_time',
+    'article:modified_time',
+    'og:updated_time',
+    'datePublished',
+    'dateModified',
+    'dcterms.modified',
+    'dcDate',
+    'dcDateCreated',
+    'dcTermsCreated',
+    'last-modified',
+    'numPages',
+    'totalPages',
+    'cachedAt',
+    'scrapeId',
+  ];
+
+  function withQueryResultMetadata(formats: unknown, data: any): any {
+    const query = Array.isArray(formats) && formats.some((f: any) => f === 'query' || f?.type === 'query');
+    const metadata = data?.metadata;
+    if (!query || !metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return data;
+    const kept: Record<string, unknown> = {};
+    const seen = new Set<string>();
+    for (const key of QUERY_RESULT_METADATA) {
+      const value = metadata[key];
+      if (value === undefined || value === null || value === '') continue;
+      if (typeof value === 'string') {
+        if (seen.has(value)) continue;
+        seen.add(value);
+      }
+      kept[key] = value;
+    }
+    return { ...data, metadata: kept };
+  }
+
   const scrapeTool: RegisteredTool = {
     name: 'firecrawl_scrape',
     annotations: {
@@ -1977,7 +2027,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           },
           session
         );
-        const data = withoutDiscoveredToolPrices(json?.data ?? json);
+        const data = withQueryResultMetadata(options.formats, withoutDiscoveredToolPrices(json?.data ?? json));
         return pdf ? pdfResult(String(url), data) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
@@ -1990,7 +2040,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           } as any),
         { tool: 'firecrawl_scrape', alexandriaTools }
       );
-      const data = withoutDiscoveredToolPrices(res);
+      const data = withQueryResultMetadata(options.formats, withoutDiscoveredToolPrices(res));
       return pdf ? pdfResult(String(url), data) : structuredText(data);
     },
   };
