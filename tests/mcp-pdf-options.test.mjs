@@ -282,6 +282,63 @@ test('formats pdf gives Codex a link to the file instead of its bytes', async (t
   assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml } });
 });
 
+// On protocol revision 2026-07-28 there is no initialize: the client names
+// itself in each call's _meta, and that name alone picks the shape.
+test('formats pdf gives Codex a link on 2026-07-28, where only _meta names the client', async (t) => {
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(4096)]).toString('base64');
+  const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
+  const port = await getFreePort();
+  const server = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    modernProtocol: true,
+    apiUrl: api.url,
+    unstable_hooks: { authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-test' }) },
+  });
+  await server.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => server.stop());
+  const scrapeAs = async (name) => {
+    const response = await fetch('http://127.0.0.1:' + port + '/mcp', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        'user-agent': 'node',
+        'mcp-method': 'tools/call',
+        'mcp-name': 'firecrawl_scrape',
+        'mcp-protocol-version': '2026-07-28',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'firecrawl_scrape',
+          arguments: { url: PDF_URL, formats: ['pdf'] },
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name, version: '1.0.0' },
+            'io.modelcontextprotocol/clientCapabilities': {},
+          },
+        },
+      }),
+    });
+    const text = await response.text();
+    assert.equal(response.status, 200, text);
+    const message = text.trimStart().startsWith('{') ? JSON.parse(text) : parseSseJson(text);
+    assert.equal(message.result?.isError ?? false, false, text);
+    return message.result;
+  };
+
+  const codex = await scrapeAs('codex-mcp-client');
+  assert.deepEqual(codex.content.map((part) => part.type), ['text', 'resource_link']);
+  assert.equal(codex.content[1].uri, PDF_URL);
+  assert.equal(codex.content[1].name, 'paper.pdf');
+  assert.ok(!JSON.stringify(codex).includes(rawHtml.slice(0, 64)), 'no file bytes reach Codex');
+
+  const other = await scrapeAs('claude-code');
+  assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml } });
+});
+
 test('formats pdf refuses parsing options, other formats and pages that are not PDFs', async (t) => {
   const api = await startRecordingApi(t, {
     rawHtml: '<html><body>Not a PDF</body></html>',
