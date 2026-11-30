@@ -189,7 +189,9 @@ test('format and parser objects the API accepts are read as the tool form', asyn
   );
   assert.deepEqual(lastBody(api, '/v2/search').scrapeOptions.formats, ['markdown']);
 
-  await full('firecrawl_scrape', { url: 'https://example.com', formats: [{ type: 'pdf' }] });
+  const pdfResult = await full('firecrawl_scrape', { url: 'https://example.com', formats: [{ type: 'pdf' }] });
+  assertAccepted(pdfResult, 'pdf format object');
+  assert.equal(pdfResult.result.content.find((part) => part.type === 'resource')?.resource.mimeType, 'application/pdf');
   assert.deepEqual(lastBody(api, '/v2/scrape').formats, ['rawHtml'], 'pdf format object');
   assert.deepEqual(lastBody(api, '/v2/scrape').parsers, [], 'pdf format object');
 
