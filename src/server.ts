@@ -1857,9 +1857,17 @@ export function createFirecrawlMcpServer(
     return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
   }
 
-  // The file reaches the client as an embedded PDF resource, and the text and
-  // structured content carry the rest of the result.
-  function pdfResult(url: string, data: any): ContentResult {
+  // Codex hands an embedded resource to the model as JSON text, blob and all, so a
+  // PDF there fills the context. It gets a link to the file instead.
+  function wantsPdfLink(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): boolean {
+    const name = client?.version?.name ?? session?.initializeClient?.name;
+    return name === 'codex-mcp-client' || /^codex-mcp-client\//.test(session?.clientUserAgent ?? '');
+  }
+
+  // The file reaches the client as an embedded PDF resource, or as a link for a
+  // client that would read the bytes as text; the text and structured content
+  // carry the rest of the result.
+  function pdfResult(url: string, data: any, link = false): ContentResult {
     const { rawHtml, ...rest } = data ?? {};
     if (typeof rawHtml !== 'string' || !Buffer.from(rawHtml.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF-')) {
       const contentType = rest.metadata?.contentType;
@@ -1867,6 +1875,24 @@ export function createFirecrawlMcpServer(
       throw new UserError(message, { success: false, error: { code: 'not_a_pdf', message } });
     }
     const result = structuredText(rest);
+    if (link) {
+      const bytes = Buffer.from(rawHtml, 'base64').length;
+      const base = url.split(/[?#]/)[0].split('/').pop()?.replace(/[^\w.-]+/g, '_') || 'document';
+      const name = /\.pdf$/i.test(base) ? base : base + '.pdf';
+      return {
+        ...result,
+        content: [
+          ...result.content,
+          {
+            type: 'resource_link',
+            uri: url,
+            name,
+            mimeType: 'application/pdf',
+            description: `Firecrawl fetched a valid ${bytes}-byte PDF from this URL. To save the file, download it, e.g. curl -L -o ${name} '${url.replaceAll("'", '%27')}'.`,
+          },
+        ],
+      };
+    }
     return {
       ...result,
       content: [...result.content, { type: 'resource', resource: { uri: url, mimeType: 'application/pdf', blob: rawHtml } }],
@@ -1978,7 +2004,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           session
         );
         const data = withoutDiscoveredToolPrices(json?.data ?? json);
-        return pdf ? pdfResult(String(url), data) : structuredText(data);
+        return pdf ? pdfResult(String(url), data, wantsPdfLink(mcpClient, session)) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
@@ -1991,7 +2017,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         { tool: 'firecrawl_scrape', alexandriaTools }
       );
       const data = withoutDiscoveredToolPrices(res);
-      return pdf ? pdfResult(String(url), data) : structuredText(data);
+      return pdf ? pdfResult(String(url), data, wantsPdfLink(mcpClient, session)) : structuredText(data);
     },
   };
   server.addTool({

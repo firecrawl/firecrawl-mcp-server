@@ -7,6 +7,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createFirecrawlMcpServer } from '../dist/server.js';
 import {
   getFreePort,
@@ -239,6 +240,46 @@ test('formats pdf returns the original PDF file as a resource', async (t) => {
       assert.deepEqual(result.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } }, label);
     }
   }
+});
+
+// Codex gives the model an embedded resource as JSON text, blob included, so it
+// gets a link to the file; every other client keeps the embedded file.
+test('formats pdf gives Codex a link to the file instead of its bytes', async (t) => {
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(64 * 1024)]).toString('base64');
+  const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
+  const port = await getFreePort();
+  const server = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    unstable_hooks: { authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-test' }) },
+  });
+  await server.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => server.stop());
+  const scrapeAs = async (name, url) => {
+    const client = new Client({ name, version: '1.0.0' });
+    const headers = { 'user-agent': name + '/1.0.0' };
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'), { requestInit: { headers } }));
+    t.after(() => client.close());
+    return client.callTool({ name: 'firecrawl_scrape', arguments: { url, formats: ['pdf'] } });
+  };
+
+  const codex = await scrapeAs('codex-mcp-client', 'https://example.com/forms/fw9.pdf?rev=2');
+  assert.notEqual(codex.isError, true, JSON.stringify(codex));
+  assert.deepEqual(api.lastBody('/v2/scrape').parsers, []);
+  assert.deepEqual(codex.content.map((part) => part.type), ['text', 'resource_link']);
+  assert.equal(codex.content[1].uri, 'https://example.com/forms/fw9.pdf?rev=2');
+  assert.equal(codex.content[1].name, 'fw9.pdf');
+  assert.equal(codex.content[1].mimeType, 'application/pdf');
+  assert.match(codex.content[1].description, /valid 65545-byte PDF.*curl -L -o fw9\.pdf 'https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2'/);
+  assert.ok(!JSON.stringify(codex).includes(rawHtml.slice(0, 64)), 'no file bytes reach Codex');
+  assert.deepEqual(codex.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
+
+  const bare = (await scrapeAs('codex-mcp-client', "https://example.com/it's")).content[1];
+  assert.equal(bare.name, 'it_s.pdf');
+  assert.match(bare.description, /'https:\/\/example\.com\/it%27s'\.$/);
+
+  const other = await scrapeAs('claude-code', PDF_URL);
+  assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml } });
 });
 
 test('formats pdf refuses parsing options, other formats and pages that are not PDFs', async (t) => {
