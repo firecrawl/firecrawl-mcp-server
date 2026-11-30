@@ -3779,10 +3779,11 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     },
   });
 
-  registerMonitorTools(server, {
-    apiUrl: config.apiUrl,
-    resolveOutbound,
-  });
+  registerMonitorTools(
+    server,
+    { apiUrl: config.apiUrl, resolveOutbound },
+    (name) => hooks.toolFilter?.(name) ?? true
+  );
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);

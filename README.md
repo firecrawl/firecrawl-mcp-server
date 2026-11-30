@@ -37,11 +37,11 @@ A Model Context Protocol (MCP) server that brings [Firecrawl](https://github.com
 - Use `firecrawl_crawl` when you need content from many pages under a site; set `limit`, `includePaths`/`excludePaths`, or `maxDiscoveryDepth` to bound it.
 - Use `firecrawl_search` when you're starting from a query rather than a URL and want ranked web results. Results carry excerpts; fetch full pages with `firecrawl_scrape` on the URLs you need. `scrapeOptions` fetches every result's page in the same call and bills each as a scrape, so keep it for the full text of a few results (the search-only endpoint never fetches content).
 - Use `firecrawl_interact` when a page needs a click, type, or navigate action before you can read it: pass a `url` for a fresh page or a `scrapeId` to continue on one you already scraped.
-- Use the `firecrawl_monitor_*` tools when the same page needs to be checked on a recurring schedule with diffs and change alerts, rather than fetched once.
+- Use `firecrawl_monitor` when the same page needs to be checked on a recurring schedule with diffs and change alerts, rather than fetched once.
 - Use `firecrawl_credit_usage` to check credits left or what credits were spent on, by month or day, optionally broken down by endpoint or API key.
 - Consider something else when you need to hold a browser session open across many of your own steps with your own retry and termination logic: each `firecrawl_interact` call runs one `prompt` or `code` turn to completion and returns control. The session can persist across calls via `scrapeId` and ends with `firecrawl_interact_stop`, but you cannot drive it interactively step-by-step from the client side within a single call.
 
-This server lists 34 tools when the full profile registers with default settings (feedback tools included, not running in local-keyless mode). Setting `FIRECRAWL_NO_SEARCH_FEEDBACK=1` and/or `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` removes the corresponding feedback tools and reduces this count, as does local keyless startup. For clients with a tool-slot limit: the hosted keyless endpoint (`https://mcp.firecrawl.dev/v2/mcp`, no API key) exposes only 3 (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse`), and the dedicated [search-only endpoint](#search-only-endpoint) (`https://mcp.firecrawl.dev/v2/mcp-search`) exposes a fixed set of 12 tools (search, developer, government, and research search, Alexandria catalogue lookup and execution, people and company search and enrichment, and job postings).
+This server lists 27 tools when the full profile registers with default settings (feedback tools included, not running in local-keyless mode). Setting `FIRECRAWL_NO_SEARCH_FEEDBACK=1` and/or `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` removes the corresponding feedback tools and reduces this count, as does local keyless startup. For clients with a tool-slot limit: the hosted keyless endpoint (`https://mcp.firecrawl.dev/v2/mcp`, no API key) exposes only 3 (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse`), and the dedicated [search-only endpoint](#search-only-endpoint) (`https://mcp.firecrawl.dev/v2/mcp-search`) exposes a fixed set of 12 tools (search, developer, government, and research search, Alexandria catalogue lookup and execution, people and company search and enrichment, and job postings).
 
 ## Installation
 
@@ -1000,9 +1000,9 @@ A gene symbol or name that matches several entries returns the candidates, each 
 
 This tool is on the full tool set only, not on the search-only endpoint. Protein data is from UniProtKB/Swiss-Prot, copyright UniProt Consortium, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-### 13. Monitor Tools (`firecrawl_monitor_*`)
+### 13. Monitor Tool (`firecrawl_monitor`)
 
-Create and manage recurring page monitors. Monitors run scheduled scrapes or crawls, diff each result against the last retained snapshot, and can notify by webhook or email.
+Create and manage recurring page monitors with one tool: `action` is `create`, `list`, `get`, `update`, `delete`, `run`, `checks` or `check`. Monitors run scheduled scrapes or crawls, diff each result against the last retained snapshot, and can notify by webhook or email.
 
 **Best for:**
 
@@ -1020,8 +1020,9 @@ Write goals as concise 2-3 sentence monitor instructions. Say what should trigge
 
 ```json
 {
-  "name": "firecrawl_monitor_create",
+  "name": "firecrawl_monitor",
   "arguments": {
+    "action": "create",
     "page": "https://example.com/pricing",
     "goal": "Alert when pricing, packaging, or launch messaging changes."
   }
@@ -1032,8 +1033,9 @@ Write goals as concise 2-3 sentence monitor instructions. Say what should trigge
 
 ```json
 {
-  "name": "firecrawl_monitor_create",
+  "name": "firecrawl_monitor",
   "arguments": {
+    "action": "create",
     "pages": ["https://example.com/pricing", "https://example.com/changelog"],
     "goal": "Alert when pricing, packaging, or launch messaging changes.",
     "webhookUrl": "https://example.com/webhooks/firecrawl"
@@ -1047,8 +1049,9 @@ Pass `body` when you need crawl targets, JSON change tracking, custom retention,
 
 ```json
 {
-  "name": "firecrawl_monitor_create",
+  "name": "firecrawl_monitor",
   "arguments": {
+    "action": "create",
     "body": {
       "name": "Docs monitor",
       "schedule": { "text": "hourly", "timezone": "UTC" },
@@ -1059,15 +1062,17 @@ Pass `body` when you need crawl targets, JSON change tracking, custom retention,
 }
 ```
 
-**Other monitor tools:**
+**Other actions:**
 
-- `firecrawl_monitor_list`: list monitors.
-- `firecrawl_monitor_get`: get one monitor.
-- `firecrawl_monitor_update`: update fields including `goal`, `judgeEnabled`, `webhook`, and `notification`.
-- `firecrawl_monitor_run`: trigger a check now.
-- `firecrawl_monitor_delete`: delete a monitor (destructive; only call when the user intends to remove it).
-- `firecrawl_monitor_checks`: list checks, optionally filtered by status.
-- `firecrawl_monitor_check`: get page-level results, including `diff`, `snapshot`, `judgment.meaningful`, and `judgment.meaningfulChanges`.
+- `list`: list monitors (`limit`, `offset`).
+- `get`: get one monitor by `id`.
+- `update`: change monitor `id`: `status`, `scheduleText` or `cron` with `timezone`, and other fields including `goal`, `judgeEnabled`, `webhook`, and `notification` in `body`.
+- `run`: trigger a check of monitor `id` now.
+- `delete`: delete monitor `id` (destructive; only call when the user intends to remove it).
+- `checks`: list monitor `id`'s checks, optionally filtered by `status`.
+- `check`: get page-level results of check `checkId`, including `diff`, `snapshot`, `judgment.meaningful`, and `judgment.meaningfulChanges`.
+
+An argument an action needs and did not get is refused with an error that names it, such as `firecrawl_monitor action "get" needs \`id\`.`. The earlier tools `firecrawl_monitor_create`, `_list`, `_get`, `_update`, `_delete`, `_run`, `_checks` and `_check` are no longer listed and still answer the calls they took.
 
 ### 14. Developer Search Tool (`firecrawl_developer_search`)
 

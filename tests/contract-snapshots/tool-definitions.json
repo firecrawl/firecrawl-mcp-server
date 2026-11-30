@@ -3544,180 +3544,39 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_monitor_check@b1cd50babee8": {
+  "firecrawl_monitor@661dab4b1b26": {
     "annotations": {
-      "title": "Get Firecrawl monitor check",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
+      "title": "Firecrawl monitors",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": true,
+      "idempotentHint": false
     },
-    "title": "Get Firecrawl monitor check",
-    "description": "Retrieve one monitor check and its page-level results, optionally filtered by page status. Pages report `same`, `new`, `changed`, `removed`, or `error`; configured goal judging can add a meaningful-change decision.\n\nMarkdown tracking returns a unified text diff, JSON tracking returns field paths with previous/current values and a current snapshot, and mixed tracking returns both. Returns one page of results plus a `next` URL when more pages exist.",
+    "title": "Firecrawl monitors",
+    "description": "Manage recurring monitors that re-check pages, sites, or searches on a schedule and compare each check with the previous one. `action`:\n- `create`: `page`/`pages` or `queries` plus a plain-language `goal` (required); optional `name`, `scheduleText` (default \"every 30 minutes\"), `timezone`, `email`, `includeDiffs`, `webhookUrl`, and for searches `searchWindow`, `maxResults`, `includeDomains`, `excludeDomains`. Non-empty `queries` create a search target and page targets are then ignored. Or an advanced `body` (targets, schedule, change-tracking formats, judging, retention, webhook, notifications). Schedules network checks and can send email or webhook notifications.\n- `list` (`limit`, `offset`); `get` monitor `id`.\n- `update` monitor `id`, at least one change: `status` paused or active; `scheduleText` (e.g. \"every 6 hours\") or `cron`, plus `timezone` (UTC if omitted); other fields in `body`, a partial create-shape monitor (name, targets, goal, judgeEnabled, webhook, notification, retentionDays). Parameters override the same keys in `body`.\n- `delete` monitor `id` and its schedule permanently.\n- `run`: queue a check of `id` now.\n- `checks` of `id` (`limit`, `offset`, `status`).\n- `check` `checkId` of `id` with page results (`limit`, `skip`, `pageStatus`). Pages are same, new, changed, removed, or error; markdown tracking gives a unified diff, JSON tracking field paths with previous/current values and a current snapshot, mixed both; goal judging can add a meaningful-change decision; `next` links more pages.\nlist, get, checks and check only read.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "create",
+            "list",
+            "get",
+            "update",
+            "delete",
+            "run",
+            "checks",
+            "check"
+          ]
+        },
         "id": {
           "type": "string"
         },
         "checkId": {
           "type": "string"
         },
-        "limit": {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
-        },
-        "skip": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "pageStatus": {
-          "type": "string",
-          "enum": [
-            "same",
-            "new",
-            "changed",
-            "removed",
-            "error"
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "checkId"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_check",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor check with its page-level diff results.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The check and its page-level results: each page reports `same`, `new`, `changed`, `removed`, or `error`, with diffs and any goal judgment."
-        },
-        "pagination": {
-          "description": "Pagination metadata for the page results."
-        },
-        "next": {
-          "description": "URL of the next page of results, when more exist.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_checks@6d055dacd7be": {
-    "annotations": {
-      "title": "List Firecrawl monitor checks",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
-    },
-    "title": "List Firecrawl monitor checks",
-    "description": "List historical checks for a monitor, optionally filtered by status and bounded by a result limit. Returns one page of check summaries and pagination metadata.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "queued",
-            "running",
-            "completed",
-            "failed",
-            "partial",
-            "skipped_overlap"
-          ]
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_checks",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One page of historical checks for the monitor.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "One page of check summaries."
-        },
-        "pagination": {
-          "description": "Pagination metadata for the listing."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_create@06a8bf8ac017": {
-    "annotations": {
-      "title": "Create Firecrawl monitor",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false
-    },
-    "title": "Create Firecrawl monitor",
-    "description": "Create a recurring scrape, crawl, or search monitor that compares each check with its retained predecessor. The simple form accepts `page`/`pages` or `queries` plus a plain-language `goal`; the advanced `body` form controls targets, schedule, change-tracking formats, judging, retention, webhook, and notifications.\n\nIn the simple form, a `goal` is required. If `queries` contains one or more non-empty values and is supplied with `page`/`pages`, `queries` create the search target and page targets are ignored. A monitor schedules future network checks and can send configured email or webhook notifications. Returns the created monitor.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
         "body": {
           "type": "object",
           "propertyNames": {
@@ -3777,6 +3636,9 @@
         "scheduleText": {
           "type": "string"
         },
+        "cron": {
+          "type": "string"
+        },
         "timezone": {
           "type": "string"
         },
@@ -3788,149 +3650,21 @@
         },
         "webhookUrl": {
           "type": "string"
-        }
-      },
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_create",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor record.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
+        },
+        "status": {
+          "description": "update: active or paused. checks: only checks in this state.",
+          "type": "string",
+          "enum": [
+            "active",
+            "paused",
+            "queued",
+            "running",
+            "completed",
+            "failed",
+            "partial",
+            "skipped_overlap"
           ]
         },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The monitor record: configuration, schedule, targets, and current state."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_delete@f3907d8db7ce": {
-    "annotations": {
-      "title": "Delete Firecrawl monitor",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": true,
-      "idempotentHint": true
-    },
-    "title": "Delete Firecrawl monitor",
-    "description": "Permanently delete a monitor by ID and stop its future schedule. This operation cannot be undone and returns deletion status.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_delete",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Deletion status for the monitor.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "Deletion details, when the API returns any."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_get@029bd6431aab": {
-    "annotations": {
-      "title": "Get Firecrawl monitor",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
-    },
-    "title": "Get Firecrawl monitor",
-    "description": "Retrieve one monitor by ID, including its configuration and current state. This does not run or modify the monitor.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_get",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor record.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The monitor record: configuration, schedule, targets, and current state."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_list@ecc7e32ef24c": {
-    "annotations": {
-      "title": "List Firecrawl monitors",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
-    },
-    "title": "List Firecrawl monitors",
-    "description": "List monitors for the authenticated account with optional pagination controls. Returns one page of monitor records and pagination metadata.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
         "limit": {
           "type": "integer",
           "exclusiveMinimum": 0,
@@ -3940,140 +3674,32 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
-        }
-      },
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_list",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One page of monitors for the authenticated account.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
+        "skip": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "data": {
-          "description": "One page of monitor records."
-        },
-        "pagination": {
-          "description": "Pagination metadata for the listing."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_run@f4236bc9215a": {
-    "annotations": {
-      "title": "Run Firecrawl monitor now",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false
-    },
-    "title": "Run Firecrawl monitor now",
-    "description": "Queue an immediate check for a monitor outside its normal schedule. This starts network work for the monitor's configured targets and returns the queued check.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_run",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "The check queued outside the monitor schedule.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The queued check."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_update@acaa5d7f1a58": {
-    "annotations": {
-      "title": "Update Firecrawl monitor",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": true,
-      "idempotentHint": true
-    },
-    "title": "Update Firecrawl monitor",
-    "description": "Patch an existing monitor by ID; changes affect future scheduled checks. Pause or resume it with `status` (\"paused\" or \"active\"). Reschedule it with `scheduleText` (plain language, e.g. \"every 6 hours\") or `cron`, plus `timezone`; a new schedule without `timezone` runs in UTC. For other fields pass `body`, a partial monitor in the create shape (name, targets, goal, judgeEnabled, webhook, notification, retentionDays), e.g. `{\"name\": \"Pricing watch\"}`. The parameters are merged into `body` as `{\"status\": ..., \"schedule\": {\"text\" or \"cron\": ..., \"timezone\": ...}}` and override the same keys there. At least one change is required.\n\nReturns the updated monitor.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "body": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": true
-        },
-        "status": {
+        "pageStatus": {
           "type": "string",
           "enum": [
-            "active",
-            "paused"
+            "same",
+            "new",
+            "changed",
+            "removed",
+            "error"
           ]
-        },
-        "scheduleText": {
-          "type": "string"
-        },
-        "cron": {
-          "type": "string"
-        },
-        "timezone": {
-          "type": "string"
         }
       },
       "required": [
-        "id"
+        "action"
       ],
       "additionalProperties": false
     },
-    "name": "firecrawl_monitor_update",
+    "name": "firecrawl_monitor",
     "outputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor record.",
+      "description": "Result of the monitor action.",
       "type": "object",
       "properties": {
         "success": {
@@ -4091,7 +3717,21 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "data": {
-          "description": "The monitor record: configuration, schedule, targets, and current state."
+          "description": "By action: the monitor (create, get, update), one page of monitors (list), deletion details (delete), the queued check (run), one page of check summaries (checks), or the check and its page-level results (check)."
+        },
+        "pagination": {
+          "description": "Pagination metadata, for list, checks and check."
+        },
+        "next": {
+          "description": "URL of the next page of check results, when more exist.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false

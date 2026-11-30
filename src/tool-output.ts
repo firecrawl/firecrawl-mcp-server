@@ -408,6 +408,18 @@ export const monitorCheckOutputSchema = z
   })
   .describe('One monitor check with its page-level diff results.');
 
+export const monitorActionOutputSchema = z
+  .object({
+    success,
+    error,
+    data: unknown(
+      'By action: the monitor (create, get, update), one page of monitors (list), deletion details (delete), the queued check (run), one page of check summaries (checks), or the check and its page-level results (check).'
+    ),
+    pagination: unknown('Pagination metadata, for list, checks and check.'),
+    next: str('URL of the next page of check results, when more exist.'),
+  })
+  .describe('Result of the monitor action.');
+
 // --- src/research.ts, src/developer.ts and src/gov.ts tools -----------------
 
 /**

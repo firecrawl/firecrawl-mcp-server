@@ -207,7 +207,7 @@ test('a failure the API answers with 200 keeps its text and adds its code', asyn
 });
 
 for (const { name, session, args, fileAccess } of [
-  { name: 'firecrawl_monitor_list', session: apiKey, args: {} },
+  { name: 'firecrawl_monitor', session: apiKey, args: { action: 'list' } },
   { name: 'firecrawl_scrape', session: keyless, args: { url: 'https://example.invalid' } },
   { name: 'firecrawl_parse', session: apiKey, args: { filePath: '/not-read/document.pdf' }, fileAccess: 'upload' },
   { name: 'firecrawl_parse', session: apiKey, fileAccess: 'local' },
@@ -274,13 +274,16 @@ for (const { name, args, message, code, legacySurface } of [
   { name: 'firecrawl_interact', args: { url: 'https://example.com', prompt: 'Read the title', scrapeOptions: { formats: ['json'] } }, message: JSON_FORMAT_MESSAGE, code: 'invalid_request' },
   { name: 'firecrawl_interact', args: { url: 'https://example.com', prompt: 'Read the title', scrapeOptions: { formats: ['query'] } }, message: QUERY_FORMAT_MESSAGE, code: 'invalid_request' },
   { name: 'firecrawl_find_tools', args: { level: 'categories', categories: ['finance'] }, message: 'Category index accepts only level, limit and offset. Select a category to browse providers.', code: 'invalid_input', legacySurface: true },
-  { name: 'firecrawl_monitor_create', args: { goal: 'Track pricing' }, message: 'firecrawl_monitor_create requires either `body`, `page`/`pages`, or `queries`.', code: 'invalid_input' },
-  { name: 'firecrawl_monitor_create', args: { page: 'https://example.com' }, message: 'firecrawl_monitor_create shorthand requires `goal`. Use `body` for advanced requests without a goal.', code: 'invalid_input' },
-  { name: 'firecrawl_monitor_update', args: { id: 'mon_001' }, message: 'firecrawl_monitor_update needs at least one change: `status`, `scheduleText`, `cron`, `timezone`, or `body`.', code: 'invalid_input' },
-  { name: 'firecrawl_monitor_update', args: { id: 'mon_001', scheduleText: 'every hour', cron: '0 * * * *' }, message: 'firecrawl_monitor_update takes either `scheduleText` or `cron`, not both.', code: 'invalid_input' },
-  { name: 'firecrawl_monitor_update', args: { id: 'mon_001', timezone: 'Europe/Berlin' }, message: 'firecrawl_monitor_update replaces the whole schedule, so `timezone` needs `scheduleText` or `cron` with it.', code: 'invalid_input' },
-  { name: 'firecrawl_monitor_update', args: { id: 'mon_001', body: { schedule: { text: 'every hour', cron: '0 * * * *' } } }, message: 'firecrawl_monitor_update takes a schedule with either `text` or `cron`, not both.', code: 'invalid_input' },
-  { name: 'firecrawl_monitor_update', args: { id: 'mon_001', timezone: 'UTC', body: { schedule: { text: 'every hour', cron: '0 * * * *' } } }, message: 'firecrawl_monitor_update takes a schedule with either `text` or `cron`, not both.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'create', goal: 'Track pricing' }, message: 'firecrawl_monitor action "create" requires either `body`, `page`/`pages`, or `queries`.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'create', page: 'https://example.com' }, message: 'firecrawl_monitor action "create" shorthand requires `goal`. Use `body` for advanced requests without a goal.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'update', id: 'mon_001' }, message: 'firecrawl_monitor action "update" needs at least one change: `status`, `scheduleText`, `cron`, `timezone`, or `body`.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'update', id: 'mon_001', scheduleText: 'every hour', cron: '0 * * * *' }, message: 'firecrawl_monitor action "update" takes either `scheduleText` or `cron`, not both.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'update', id: 'mon_001', timezone: 'Europe/Berlin' }, message: 'firecrawl_monitor action "update" replaces the whole schedule, so `timezone` needs `scheduleText` or `cron` with it.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'update', id: 'mon_001', body: { schedule: { text: 'every hour', cron: '0 * * * *' } } }, message: 'firecrawl_monitor action "update" takes a schedule with either `text` or `cron`, not both.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'update', id: 'mon_001', timezone: 'UTC', body: { schedule: { text: 'every hour', cron: '0 * * * *' } } }, message: 'firecrawl_monitor action "update" takes a schedule with either `text` or `cron`, not both.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'get' }, message: 'firecrawl_monitor action "get" needs `id`.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'check', id: 'mon_001' }, message: 'firecrawl_monitor action "check" needs `checkId`.', code: 'invalid_input' },
+  { name: 'firecrawl_monitor', args: { action: 'update', id: 'mon_001', status: 'running' }, message: 'firecrawl_monitor action "update" got `status`: Invalid option: expected one of "active"|"paused".', code: 'invalid_input' },
   { name: 'firecrawl_credit_usage', args: { view: 'current', bin: 'day' }, message: 'bin can only be used with view "historical" or with view omitted.', code: 'invalid_input' },
   { name: 'firecrawl_credit_usage', args: { byApiKey: true, byEndpoint: true }, message: 'byApiKey and byEndpoint cannot be combined.', code: 'invalid_input' },
 ]) {

@@ -10,12 +10,13 @@
  */
 
 import { z } from 'zod';
-import { type ContentResult, type McpRuntime, UserError } from './mcp/runtime.js';
+import { type ContentResult, type McpRuntime, type Tool, UserError } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
 import {
   monitorCheckOutputSchema,
   monitorChecksOutputSchema,
   monitorDeleteOutputSchema,
+  monitorActionOutputSchema,
   monitorListOutputSchema,
   monitorOutputSchema,
   monitorRunOutputSchema,
@@ -118,7 +119,8 @@ function splitPages(page?: string, pages?: string[]): string[] {
 }
 
 function buildMonitorCreateBody(
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  label: string
 ): Record<string, unknown> {
   if (args.body && typeof args.body === 'object' && !Array.isArray(args.body)) {
     return args.body as Record<string, unknown>;
@@ -138,7 +140,7 @@ function buildMonitorCreateBody(
 
   if (urls.length === 0 && !isSearch) {
     throw new UserError(
-      'firecrawl_monitor_create requires either `body`, `page`/`pages`, or `queries`.',
+      `${label} requires either \`body\`, \`page\`/\`pages\`, or \`queries\`.`,
       { code: 'invalid_input' }
     );
   }
@@ -146,7 +148,7 @@ function buildMonitorCreateBody(
   const goal = typeof args.goal === 'string' ? args.goal.trim() : '';
   if (!goal) {
     throw new UserError(
-      'firecrawl_monitor_create shorthand requires `goal`. Use `body` for advanced requests without a goal.',
+      `${label} shorthand requires \`goal\`. Use \`body\` for advanced requests without a goal.`,
       { code: 'invalid_input' }
     );
   }
@@ -235,13 +237,14 @@ function plainObject(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
- * The PATCH body for firecrawl_monitor_update. The first-class `status`,
+ * The PATCH body for a monitor update. The first-class `status`,
  * `scheduleText`, `cron` and `timezone` parameters are merged into `body` and
  * override the same keys there. The API's schedule takes `cron` or `text`, not
  * both, and replaces the stored schedule whole (timezone defaults to UTC).
  */
 function buildMonitorUpdateBody(
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  label: string
 ): Record<string, unknown> {
   const body = plainObject(args.body) ?? {};
   const status = trimmedString(args.status);
@@ -251,7 +254,7 @@ function buildMonitorUpdateBody(
 
   if (scheduleText && cron) {
     throw new UserError(
-      'firecrawl_monitor_update takes either `scheduleText` or `cron`, not both.',
+      `${label} takes either \`scheduleText\` or \`cron\`, not both.`,
       { code: 'invalid_input' }
     );
   }
@@ -279,13 +282,13 @@ function buildMonitorUpdateBody(
     const hasCron = Boolean(trimmedString(schedule.cron));
     if (hasText && hasCron) {
       throw new UserError(
-        'firecrawl_monitor_update takes a schedule with either `text` or `cron`, not both.',
+        `${label} takes a schedule with either \`text\` or \`cron\`, not both.`,
         { code: 'invalid_input' }
       );
     }
     if (!hasText && !hasCron) {
       throw new UserError(
-        'firecrawl_monitor_update replaces the whole schedule, so `timezone` needs `scheduleText` or `cron` with it.',
+        `${label} replaces the whole schedule, so \`timezone\` needs \`scheduleText\` or \`cron\` with it.`,
         { code: 'invalid_input' }
       );
     }
@@ -293,7 +296,7 @@ function buildMonitorUpdateBody(
 
   if (Object.keys(body).length === 0) {
     throw new UserError(
-      'firecrawl_monitor_update needs at least one change: `status`, `scheduleText`, `cron`, `timezone`, or `body`.',
+      `${label} needs at least one change: \`status\`, \`scheduleText\`, \`cron\`, \`timezone\`, or \`body\`.`,
       { code: 'invalid_input' }
     );
   }
@@ -301,11 +304,16 @@ function buildMonitorUpdateBody(
   return body;
 }
 
-export function registerMonitorTools(
-  server: Pick<McpRuntime<SessionData>, 'addTool'>,
-  api: MonitorApiConfig
-): void {
-  server.addTool({
+/**
+ * The eight monitor operations, each as the tool it was before
+ * `firecrawl_monitor`. `label` names the operation in argument errors.
+ */
+function monitorActionTools(
+  api: MonitorApiConfig,
+  label: (action: MonitorAction) => string
+): Record<MonitorAction, Tool<SessionData>> {
+  return {
+  create: {
     name: 'firecrawl_monitor_create',
     annotations: {
       title: 'Create Firecrawl monitor',
@@ -341,7 +349,10 @@ In the simple form, a \`goal\` is required. If \`queries\` contains one or more 
       args: unknown,
       { session, log, client: mcpClient }
     ): Promise<ContentResult> => {
-      const body = buildMonitorCreateBody(args as Record<string, unknown>);
+      const body = buildMonitorCreateBody(
+        args as Record<string, unknown>,
+        label('create')
+      );
       log.info('Creating monitor', { name: String(body.name) });
       const res = await monitorRequest(
         api,
@@ -352,9 +363,9 @@ In the simple form, a \`goal\` is required. If \`queries\` contains one or more 
       });
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  list: {
     name: 'firecrawl_monitor_list',
     annotations: {
       title: 'List Firecrawl monitors',
@@ -383,9 +394,9 @@ List monitors for the authenticated account with optional pagination controls. R
       });
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  get: {
     name: 'firecrawl_monitor_get',
     annotations: {
       title: 'Get Firecrawl monitor',
@@ -411,9 +422,9 @@ Retrieve one monitor by ID, including its configuration and current state. This 
       );
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  update: {
     name: 'firecrawl_monitor_update',
     annotations: {
       title: 'Update Firecrawl monitor',
@@ -441,7 +452,10 @@ Returns the updated monitor.
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
       const { id } = args as { id: string };
-      const body = buildMonitorUpdateBody(args as Record<string, unknown>);
+      const body = buildMonitorUpdateBody(
+        args as Record<string, unknown>,
+        label('update')
+      );
       const res = await monitorRequest(
         api,
         session,
@@ -451,9 +465,9 @@ Returns the updated monitor.
       );
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  delete: {
     name: 'firecrawl_monitor_delete',
     annotations: {
       title: 'Delete Firecrawl monitor',
@@ -482,9 +496,9 @@ Permanently delete a monitor by ID and stop its future schedule. This operation 
       );
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  run: {
     name: 'firecrawl_monitor_run',
     annotations: {
       title: 'Run Firecrawl monitor now',
@@ -512,9 +526,9 @@ Queue an immediate check for a monitor outside its normal schedule. This starts 
       );
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  checks: {
     name: 'firecrawl_monitor_checks',
     annotations: {
       title: 'List Firecrawl monitor checks',
@@ -551,9 +565,9 @@ List historical checks for a monitor, optionally filtered by status and bounded 
       );
       return structuredText(res);
     },
-  });
+  },
 
-  server.addTool({
+  check: {
     name: 'firecrawl_monitor_check',
     annotations: {
       title: 'Get Firecrawl monitor check',
@@ -593,6 +607,118 @@ Markdown tracking returns a unified text diff, JSON tracking returns field paths
         { query: { limit, skip, status: pageStatus } }
       );
       return structuredText(res);
+    },
+  },
+  };
+}
+
+export const MONITOR_ACTIONS = [
+  'create',
+  'list',
+  'get',
+  'update',
+  'delete',
+  'run',
+  'checks',
+  'check',
+] as const;
+type MonitorAction = (typeof MONITOR_ACTIONS)[number];
+
+/**
+ * Registers `firecrawl_monitor`, one tool whose `action` runs one of the
+ * eight monitor operations, and each operation's earlier tool
+ * (`firecrawl_monitor_<action>`), unlisted, so callers that learned those
+ * names keep working. `registers` says whether a tool name is registered; an
+ * action whose earlier tool is not is left out of `firecrawl_monitor` too.
+ */
+export function registerMonitorTools(
+  server: Pick<McpRuntime<SessionData>, 'addTool'>,
+  api: MonitorApiConfig,
+  registers: (name: string) => boolean = () => true
+): void {
+  const standalone = monitorActionTools(api, (action) => `firecrawl_monitor_${action}`);
+  for (const action of MONITOR_ACTIONS) {
+    server.addTool({ ...standalone[action], canList: () => false });
+  }
+  const actions = MONITOR_ACTIONS.filter((action) =>
+    registers(`firecrawl_monitor_${action}`)
+  );
+  if (actions.length === 0) return;
+  const label = (action: MonitorAction) => `firecrawl_monitor action "${action}"`;
+  const operations = monitorActionTools(api, label);
+
+  server.addTool({
+    name: 'firecrawl_monitor',
+    annotations: {
+      title: 'Firecrawl monitors',
+      readOnlyHint: false, // create, update, delete and run change monitors; list, get, checks and check only read.
+      openWorldHint: true, // Monitors check user-specified URLs and searches on the public web.
+      destructiveHint: true, // delete removes a monitor permanently and update overwrites its settings.
+      idempotentHint: false, // create adds another monitor and run queues another check on every call.
+    },
+    description: `
+Manage recurring monitors that re-check pages, sites, or searches on a schedule and compare each check with the previous one. \`action\`:
+- \`create\`: \`page\`/\`pages\` or \`queries\` plus a plain-language \`goal\` (required); optional \`name\`, \`scheduleText\` (default "every 30 minutes"), \`timezone\`, \`email\`, \`includeDiffs\`, \`webhookUrl\`, and for searches \`searchWindow\`, \`maxResults\`, \`includeDomains\`, \`excludeDomains\`. Non-empty \`queries\` create a search target and page targets are then ignored. Or an advanced \`body\` (targets, schedule, change-tracking formats, judging, retention, webhook, notifications). Schedules network checks and can send email or webhook notifications.
+- \`list\` (\`limit\`, \`offset\`); \`get\` monitor \`id\`.
+- \`update\` monitor \`id\`, at least one change: \`status\` paused or active; \`scheduleText\` (e.g. "every 6 hours") or \`cron\`, plus \`timezone\` (UTC if omitted); other fields in \`body\`, a partial create-shape monitor (name, targets, goal, judgeEnabled, webhook, notification, retentionDays). Parameters override the same keys in \`body\`.
+- \`delete\` monitor \`id\` and its schedule permanently.
+- \`run\`: queue a check of \`id\` now.
+- \`checks\` of \`id\` (\`limit\`, \`offset\`, \`status\`).
+- \`check\` \`checkId\` of \`id\` with page results (\`limit\`, \`skip\`, \`pageStatus\`). Pages are same, new, changed, removed, or error; markdown tracking gives a unified diff, JSON tracking field paths with previous/current values and a current snapshot, mixed both; goal judging can add a meaningful-change decision; \`next\` links more pages.
+list, get, checks and check only read.
+`,
+    outputSchema: monitorActionOutputSchema,
+    parameters: z.object({
+      action: z.enum(actions as [MonitorAction, ...MonitorAction[]]),
+      id: z.string().optional(),
+      checkId: z.string().optional(),
+      body: z.record(z.string(), z.any()).optional(),
+      page: z.string().optional(),
+      pages: z.array(z.string()).optional(),
+      queries: z.array(z.string()).optional(),
+      searchWindow: z.enum(['5m', '15m', '1h', '6h', '24h', '7d']).optional(),
+      maxResults: z.number().int().min(1).max(50).optional(),
+      includeDomains: z.array(z.string()).optional(),
+      excludeDomains: z.array(z.string()).optional(),
+      goal: z.string().optional(),
+      name: z.string().optional(),
+      scheduleText: z.string().optional(),
+      cron: z.string().optional(),
+      timezone: z.string().optional(),
+      email: z.string().optional(),
+      includeDiffs: z.boolean().optional(),
+      webhookUrl: z.string().optional(),
+      status: z
+        .enum(['active', 'paused', ...checkStatusSchema.options])
+        .optional()
+        .describe('update: active or paused. checks: only checks in this state.'),
+      limit: z.number().int().positive().optional(),
+      offset: z.number().int().nonnegative().optional(),
+      skip: z.number().int().nonnegative().optional(),
+      pageStatus: pageStatusSchema.optional(),
+    }),
+    execute: async (args: unknown, context): Promise<ContentResult> => {
+      const { action, ...rest } = args as { action: MonitorAction } & Record<string, unknown>;
+      const operation = operations[action];
+      const schema = operation.parameters as z.ZodObject;
+      const missing = Object.entries(schema.shape)
+        .filter(([key, field]) => rest[key] === undefined && !field.safeParse(undefined).success)
+        .map(([key]) => `\`${key}\``);
+      if (missing.length > 0) {
+        throw new UserError(`${label(action)} needs ${missing.join(' and ')}.`, {
+          code: 'invalid_input',
+        });
+      }
+      const parsed = schema.safeParse(rest);
+      if (!parsed.success) {
+        const issues = parsed.error.issues.map(
+          (issue) => `\`${issue.path.join('.')}\`: ${issue.message}`
+        );
+        throw new UserError(`${label(action)} got ${issues.join('; ')}.`, {
+          code: 'invalid_input',
+        });
+      }
+      return (await operation.execute(parsed.data, context)) as ContentResult;
     },
   });
 }

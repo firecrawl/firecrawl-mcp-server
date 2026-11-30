@@ -49,6 +49,7 @@ const EXCLUDED_TOOLS = [
   'firecrawl_agent',
   'firecrawl_interact',
   'firecrawl_parse',
+  'firecrawl_monitor',
   'firecrawl_monitor_create',
   'firecrawl_search_feedback',
   'firecrawl_feedback',

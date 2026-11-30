@@ -48,7 +48,7 @@ test('no tool keeps a key in structured content that its listed output schema re
   const registered = new Map();
   const { tools } = await connect(t, { wrapTool: (tool) => (registered.set(tool.name, tool), tool) });
   const checked = tools.filter((tool) => registered.get(tool.name)?.outputSchema);
-  assert.ok(checked.length > 30, 'checked ' + checked.length + ' tools');
+  assert.ok(checked.length > 20, 'checked ' + checked.length + ' tools');
   const kept = checked.flatMap((tool) => keptKeys(tool.outputSchema, registered.get(tool.name).outputSchema).map((path) => tool.name + ': ' + path));
   assert.deepEqual(kept, []);
 });

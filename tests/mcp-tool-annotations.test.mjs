@@ -11,10 +11,7 @@ const IDEMPOTENT = {
   firecrawl_agent: false,
   firecrawl_interact: false,
   firecrawl_interact_stop: true,
-  firecrawl_monitor_create: false,
-  firecrawl_monitor_update: true,
-  firecrawl_monitor_delete: true,
-  firecrawl_monitor_run: false,
+  firecrawl_monitor: false,
 };
 // Starts a billed job but only reads the web and returns data, so clients need not confirm it.
 const READ_ONLY = new Set(['firecrawl_agent']);
