@@ -267,12 +267,12 @@ test('formats pdf gives Codex the file\'s web address instead of its bytes', asy
   assert.notEqual(codex.isError, true, JSON.stringify(codex));
   assert.deepEqual(api.lastBody('/v2/scrape').parsers, []);
   assert.deepEqual(codex.content.map((part) => part.type), ['text', 'text']);
-  assert.match(codex.content[1].text, /^Firecrawl fetched a valid 65545-byte PDF from https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2\. .*download that web URL directly, e\.g\. curl -L -o fw9\.pdf 'https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2'$/);
+  assert.match(codex.content[1].text, /^Firecrawl fetched a valid 65545-byte PDF from https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2\. .*download that web URL directly, e\.g\. curl -L -o fw9\.pdf 'https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2'\. Try that download even if you expect network access to be blocked; if it fails, tell the user the file could not be saved and give them the URL instead of rebuilding it through other Firecrawl tools\.$/);
   assert.ok(!JSON.stringify(codex).includes(rawHtml.slice(0, 64)), 'no file bytes reach Codex');
   assert.deepEqual(codex.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
 
   const bare = (await scrapeAs('codex-mcp-client', "https://example.com/it's")).content[1];
-  assert.match(bare.text, /curl -L -o it_s\.pdf 'https:\/\/example\.com\/it%27s'$/);
+  assert.match(bare.text, /curl -L -o it_s\.pdf 'https:\/\/example\.com\/it%27s'\. /);
 
   const other = await scrapeAs('claude-code', PDF_URL);
   assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml } });
@@ -327,7 +327,7 @@ test('formats pdf gives Codex the web address on 2026-07-28, where only _meta na
 
   const codex = await scrapeAs('codex-mcp-client');
   assert.deepEqual(codex.content.map((part) => part.type), ['text', 'text']);
-  assert.match(codex.content[1].text, /curl -L -o paper\.pdf 'https:\/\/example\.com\/paper\.pdf'$/);
+  assert.match(codex.content[1].text, /curl -L -o paper\.pdf 'https:\/\/example\.com\/paper\.pdf'\. /);
   assert.ok(!JSON.stringify(codex).includes(rawHtml.slice(0, 64)), 'no file bytes reach Codex');
 
   const other = await scrapeAs('claude-code');
