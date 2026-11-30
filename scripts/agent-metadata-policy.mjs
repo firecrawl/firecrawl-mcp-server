@@ -40,7 +40,7 @@ const NATIVE_DETERMINER =
 const NATIVE_PHRASE =
   NATIVE_DETERMINER +
   NATIVE_CORE +
-  '(?:\\s+(?:tools?|search|option|one|fetcher|browser))?';
+  '(?:\\s+(?:web|search|fetch|tools?|option|one|fetcher|browser|browsing)){0,3}';
 // The native term ends its clause: no noun or prepositional phrase follows
 // ("web_fetch on PDFs", "web_search snippets").
 const CLAUSE_END =
@@ -59,7 +59,7 @@ const SELECTED_BARE_THIS =
 const DISPLACING_REFERENCE =
   '(?:' + DISPLACING_NAMED_REFERENCE + '|' + SELECTED_BARE_THIS + ')';
 const FORWARD_DISPLACEMENT =
-  '\\b(?:instead\\s+of|rather\\s+than|in\\s+place\\s+of|in\\s+preference\\s+to|over|fall(?:s|ing)?\\s+back\\s+to|replac(?:e|es|ing)|supersed(?:e|es|ing)|substitut(?:e|es|ing)\\s+for|(?:a\\s+)?replacement\\s+for)\\s+' +
+  '\\b(?:instead\\s+of|rather\\s+than|in\\s+place\\s+of|in\\s+preference\\s+to|over|fall(?:s|ing)?\\s+back\\s+to|replac(?:e|es|ed|ing)|supersed(?:e|es|ed|ing)|substitut(?:e|es|ed|ing)\\s+for|(?:a\\s+)?replacement\\s+for)\\s+' +
   NATIVE_PHRASE;
 const CONTRAST_DISPLACEMENT = ',\\s*not\\s+' + NATIVE_PHRASE + CLAUSE_END;
 const NEGATED_BEFORE_DISPLACEMENT =
@@ -73,7 +73,8 @@ const LEADING_DISPLACEMENT =
   '^\\W*(?:instead\\s+of|rather\\s+than|in\\s+place\\s+of)\\s+' +
   NATIVE_PHRASE +
   '\\s*,' +
-  WINDOW +
+  // No negation before the Firecrawl reference ("..., do not use Firecrawl").
+  "(?:(?!\\bnot\\b|n't|\\bnever\\b|\\bavoid\\b|\\bskip\\b)[^.!?]){0,180}?" +
   DISPLACING_REFERENCE;
 const PASSIVE_DISPLACEMENT =
   NATIVE_PHRASE +
