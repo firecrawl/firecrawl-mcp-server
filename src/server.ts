@@ -1389,6 +1389,11 @@ export function createFirecrawlMcpServer(
     .extend({
       ...(SAFE_MODE ? { profile: readOnlyProfileSchema.optional() } : {}),
       url: httpUrl().optional(),
+      // Only firecrawl_scrape returns the original file; nested scrapeOptions keep the API's formats.
+      formats: z
+        .array(z.enum([...scrapeParamsSchema.shape.formats.unwrap().element.options, 'pdf']))
+        .optional()
+        .describe('"pdf", used alone, returns the original PDF file as an embedded resource instead of parsed text.'),
       timeout: z.number().int().positive().optional().describe("Execution timeout in milliseconds."),
       requestId: z
         .string()
@@ -1833,6 +1838,41 @@ export function createFirecrawlMcpServer(
     return asText(parseJson);
   }
 
+  // formats ["pdf"] returns the original file: the request asks for rawHtml with
+  // an empty parsers list (set after cleaning, which drops empty lists), under
+  // which the API sends a PDF's own bytes, base64-encoded. Its cache does not yet
+  // tell parsed results from unparsed ones, so the request skips the cache.
+  function pdfRequest(options: Record<string, unknown>): Record<string, unknown> {
+    const refuse = (message: string) => {
+      throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
+    };
+    if ((options.formats as unknown[]).length > 1) {
+      refuse('formats "pdf" returns the original file and cannot be combined with other formats. Call firecrawl_scrape again for parsed content.');
+    }
+    const parsers = options.parsers as unknown[] | undefined;
+    const pdfOptions = removeEmptyTopLevel((options.pdfOptions as Record<string, unknown> | undefined) ?? {});
+    if (parsers?.length || Object.keys(pdfOptions).length > 0) {
+      refuse('formats "pdf" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
+    }
+    return { ...options, formats: ['rawHtml'], maxAge: 0 };
+  }
+
+  // The file reaches the client as an embedded PDF resource, and the text and
+  // structured content carry the rest of the result.
+  function pdfResult(url: string, data: any): ContentResult {
+    const { rawHtml, ...rest } = data ?? {};
+    if (typeof rawHtml !== 'string' || !Buffer.from(rawHtml.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF-')) {
+      const contentType = rest.metadata?.contentType;
+      const message = `formats "pdf" needs a URL that serves a PDF, and this one returned ${contentType || 'another kind of content'}. Use formats ["markdown"] for its content.`;
+      throw new UserError(message, { success: false, error: { code: 'not_a_pdf', message } });
+    }
+    const result = structuredText(rest);
+    return {
+      ...result,
+      content: [...result.content, { type: 'resource', resource: { uri: url, mimeType: 'application/pdf', blob: rawHtml } }],
+    };
+  }
+
   const scrapeTool: RegisteredTool = {
     name: 'firecrawl_scrape',
     annotations: {
@@ -1844,7 +1884,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. For a PDF, \`formats: ["pdf"]\` returns the original file when the file itself is needed (layout, figures, exact wording) rather than parsed text. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -1908,12 +1948,15 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           await executeExchangeCalls(session, alexandria, suppliedRequestId, options.timeout as number | undefined, origin, false, feedbackStoreFor(session, sessionId), 'firecrawl_scrape')
         );
       }
+      const pdf = Array.isArray(options.formats) && options.formats.includes('pdf');
+      const request = pdf ? pdfRequest(options) : options;
       const transformed = transformScrapeParams(
-        typeof options.timeout === 'number'
-          ? { ...options, timeout: Math.max(options.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
-          : options
+        typeof request.timeout === 'number'
+          ? { ...request, timeout: Math.max(request.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
+          : request
       );
       const cleaned = withReadOnlyProfile(removeEmptyTopLevel(transformed));
+      if (pdf) cleaned.parsers = [];
       if (cleaned.lockdown) {
         log.info('Scraping URL (lockdown)');
       } else {
@@ -1929,7 +1972,8 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           },
           session
         );
-        return structuredText(withoutDiscoveredToolPrices(json?.data ?? json));
+        const data = withoutDiscoveredToolPrices(json?.data ?? json);
+        return pdf ? pdfResult(String(url), data) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
@@ -1941,7 +1985,8 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           } as any),
         { tool: 'firecrawl_scrape', alexandriaTools }
       );
-      return structuredText(withoutDiscoveredToolPrices(res));
+      const data = withoutDiscoveredToolPrices(res);
+      return pdf ? pdfResult(String(url), data) : structuredText(data);
     },
   };
   server.addTool({

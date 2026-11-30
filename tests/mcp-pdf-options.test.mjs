@@ -1,6 +1,7 @@
 // pdfOptions reach the API as the pdf parser's options whether or not the
 // caller also lists `parsers`, from every tool that takes them.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ import {
 const CAPPED = [{ type: 'pdf', maxPages: 2 }];
 const PDF_URL = 'https://example.com/paper.pdf';
 
-async function startRecordingApi(t) {
+async function startRecordingApi(t, scrapeData = { markdown: '# Paper', metadata: { scrapeId: 'job-1' } }) {
   const requests = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -39,7 +40,7 @@ async function startRecordingApi(t) {
       res.end(JSON.stringify(payload));
     };
     if (req.method === 'POST' && req.url === '/v2/scrape') {
-      return json({ success: true, data: { markdown: '# Paper', metadata: { scrapeId: 'job-1' } } });
+      return json({ success: true, data: scrapeData });
     }
     if (req.method === 'POST' && req.url === '/v2/scrape/job-1/interact') {
       return json({ success: true, sessionId: 'session-1', output: 'Done.', exitCode: 0 });
@@ -147,6 +148,79 @@ test('scrape sends pdfOptions as the pdf parser with or without parsers', async 
       assert.equal('pdfOptions' in body, false, label);
     }
   }
+});
+
+// formats ["pdf"] asks for the unparsed file, skipping the cache, and returns
+// it as an embedded PDF resource. Anything that would parse it, or a page that
+// is not a PDF, gets a message instead of base64.
+test('formats pdf returns the original PDF file as a resource', async (t) => {
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(64 * 1024)]).toString('base64');
+  const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
+  const { full, search } = await startHosted(t, api);
+  const local = await startLocal(t, api);
+  const port = await getFreePort();
+  const keyless = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    unstable_hooks: { authenticate: async () => ({ authType: 'keyless' }) },
+  });
+  await keyless.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => keyless.stop());
+
+  for (const [surface, call] of [
+    ['stdio', local],
+    ['hosted', full],
+    ['hosted search surface', search],
+    ['keyless', (name, args) => httpCall(port, '/mcp', name, args)],
+  ]) {
+    for (const args of [{}, { maxAge: 3_600_000 }, { parsers: [] }, { pdfOptions: {} }]) {
+      const label = `${surface}: ${JSON.stringify(args)}`;
+      const result = await call('firecrawl_scrape', { url: PDF_URL, formats: ['pdf'], ...args });
+      const body = api.lastBody('/v2/scrape');
+      assert.deepEqual(body.formats, ['rawHtml'], label);
+      assert.deepEqual(body.parsers, [], label);
+      assert.equal(body.maxAge, 0, label);
+      assert.equal('pdfOptions' in body, false, label);
+      assert.equal(result.content.length, 2, label);
+      assert.deepEqual(JSON.parse(result.content[0].text), { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } }, label);
+      assert.deepEqual(result.content[1], {
+        type: 'resource',
+        resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml },
+      }, label);
+      assert.deepEqual(result.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } }, label);
+    }
+  }
+});
+
+test('formats pdf refuses parsing options, other formats and pages that are not PDFs', async (t) => {
+  const api = await startRecordingApi(t, {
+    rawHtml: '<html><body>Not a PDF</body></html>',
+    metadata: { scrapeId: 'job-1', contentType: 'text/html; charset=utf-8' },
+  });
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-local-test',
+    FIRECRAWL_API_URL: api.url,
+  });
+  const refused = async (args, pattern, sent) => {
+    const before = api.lastBody('/v2/scrape');
+    const result = await client.request('tools/call', { name: 'firecrawl_scrape', arguments: { url: PDF_URL, ...args } });
+    const label = JSON.stringify(args);
+    assert.equal(result.isError, true, label);
+    assert.match(result.content[0].text, pattern, label);
+    assert.doesNotMatch(result.content[0].text, /PGh0bWw|<html>/, label);
+    assert.equal(result.structuredContent?.rawHtml, undefined, label);
+    assert.equal(result.structuredContent?.pdf, undefined, label);
+    assert.equal(api.lastBody('/v2/scrape') !== before, sent, label);
+  };
+
+  await refused({ formats: ['pdf', 'markdown'] }, /cannot be combined with other formats/, false);
+  await refused({ formats: ['pdf'], pdfOptions: { maxPages: 2 } }, /cannot be combined with parsers or pdfOptions/, false);
+  await refused({ formats: ['pdf'], parsers: ['pdf'] }, /cannot be combined with parsers or pdfOptions/, false);
+  await refused({ formats: ['pdf'] }, /needs a URL that serves a PDF, and this one returned text\/html; charset=utf-8/, true);
 });
 
 test('nested scrapeOptions send pdfOptions as the pdf parser without parsers', async (t) => {
