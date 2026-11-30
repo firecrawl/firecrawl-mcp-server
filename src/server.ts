@@ -1913,7 +1913,13 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           ? { ...options, timeout: Math.max(options.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
           : options
       );
-      const cleaned = withReadOnlyProfile(removeEmptyTopLevel(transformed));
+      // An explicit empty `parsers` asks the API to leave a PDF unparsed and
+      // return its bytes, so it is sent rather than dropped as empty. With
+      // pdfOptions, transformScrapeParams has already sent the pdf parser.
+      const cleaned = withReadOnlyProfile({
+        ...removeEmptyTopLevel(transformed),
+        ...(Array.isArray(transformed.parsers) && transformed.parsers.length === 0 ? { parsers: [] } : {}),
+      });
       if (cleaned.lockdown) {
         log.info('Scraping URL (lockdown)');
       } else {

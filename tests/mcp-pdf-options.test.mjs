@@ -1,6 +1,7 @@
 // pdfOptions reach the API as the pdf parser's options whether or not the
 // caller also lists `parsers`, from every tool that takes them.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -19,7 +20,7 @@ import {
 const CAPPED = [{ type: 'pdf', maxPages: 2 }];
 const PDF_URL = 'https://example.com/paper.pdf';
 
-async function startRecordingApi(t) {
+async function startRecordingApi(t, scrapeData = { markdown: '# Paper', metadata: { scrapeId: 'job-1' } }) {
   const requests = [];
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -39,7 +40,7 @@ async function startRecordingApi(t) {
       res.end(JSON.stringify(payload));
     };
     if (req.method === 'POST' && req.url === '/v2/scrape') {
-      return json({ success: true, data: { markdown: '# Paper', metadata: { scrapeId: 'job-1' } } });
+      return json({ success: true, data: scrapeData });
     }
     if (req.method === 'POST' && req.url === '/v2/scrape/job-1/interact') {
       return json({ success: true, sessionId: 'session-1', output: 'Done.', exitCode: 0 });
@@ -145,6 +146,52 @@ test('scrape sends pdfOptions as the pdf parser with or without parsers', async 
       assert.equal(body.url, PDF_URL, label);
       assert.deepEqual(body.parsers, parsers, label);
       assert.equal('pdfOptions' in body, false, label);
+    }
+  }
+});
+
+// An explicit empty parsers list asks the API to leave the PDF unparsed and
+// return its bytes, base64-encoded, in rawHtml; the tool returns them as sent.
+test('scrape sends an explicit empty parsers list and returns rawHtml unchanged', async (t) => {
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.4\n'), randomBytes(2 * 1024 * 1024)]).toString('base64');
+  const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1' } });
+  const { full, search } = await startHosted(t, api);
+  const local = await startLocal(t, api);
+  const port = await getFreePort();
+  const keyless = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    unstable_hooks: { authenticate: async () => ({ authType: 'keyless' }) },
+  });
+  await keyless.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => keyless.stop());
+  const keylessCall = (name, args) => httpCall(port, '/mcp', name, args);
+
+  for (const [surface, call] of [
+    ['stdio', local],
+    ['hosted', full],
+    ['hosted search surface', search],
+    ['keyless', keylessCall],
+  ]) {
+    for (const [args, parsers] of [
+      [{}, undefined],
+      [{ parsers: [] }, []],
+      [{ parsers: ['pdf'] }, ['pdf']],
+      [{ parsers: [], pdfOptions: { maxPages: 2 } }, CAPPED],
+      [{ parsers: [], pdfOptions: {} }, []],
+    ]) {
+      const label = `${surface}: ${JSON.stringify(args)}`;
+      const result = await call('firecrawl_scrape', { url: PDF_URL, formats: ['rawHtml'], maxAge: 0, ...args });
+      const body = api.lastBody('/v2/scrape');
+      assert.deepEqual(body.parsers, parsers, label);
+      assert.deepEqual(body.formats, ['rawHtml'], label);
+      assert.equal(body.maxAge, 0, label);
+      assert.equal('pdfOptions' in body, false, label);
+      assert.equal(JSON.parse(result.content[0].text).rawHtml, rawHtml, label);
+      assert.equal(result.structuredContent.rawHtml, rawHtml, label);
     }
   }
 });
