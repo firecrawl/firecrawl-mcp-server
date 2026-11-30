@@ -1,16 +1,37 @@
 const WINDOW = '[^.!?]{0,180}?';
 const FIRECRAWL = '\\bfirecrawl(?:_[a-z_]+)?\\b';
-const NATIVE_OR_BUILT_IN = '\\b(?:native|built[- ]in)\\b';
+// A host's own search/fetch tools, named generically ("native", "built-in",
+// "your web search tool") or by name (web_search, WebFetch, snippet search).
+// Plain-English "web search" stays neutral; only tool identifiers and
+// explicit references to the host's own tool count.
+const NATIVE_OR_BUILT_IN =
+  '(?:\\b(?:native|built[- ]in)\\b' +
+  '|\\bweb_?(?:search|fetch)\\b' +
+  '|\\b(?:google|bing|brave)_search\\b' +
+  '|\\bsnippet[- ]search\\b' +
+  "|\\b(?:your|the\\s+(?:host|client|agent|model)(?:'s)?)\\s+(?:own\\s+)?(?:web\\s+)?(?:search|fetch|browsing|browser)\\s+tool\\b)";
 const TOOL_REFERENCE =
   '(?:' + FIRECRAWL + '|\\b(?:this|the)\\s+(?:MCP\\s+)?tool\\b)';
 const SELECTION =
   '\\b(?:us(?:e|es|ed|ing)|choos(?:e|es|ing|en)|select(?:s|ed|ing)?|call(?:s|ed|ing)?|invok(?:e|es|ed|ing)|rout(?:e|es|ed|ing)|prioriti[sz](?:e|es|ed|ing)|prefer(?:s|red|ring)?|default\\s+to)\\b';
+// Displacement wording often names the tool as a bare "this" ("call this
+// instead of web_search", "prefer this to web_fetch"). Count it only as the
+// object of a selection verb with no noun after it, so "instead of this
+// cached result" stays neutral.
+const SELECTED_BARE_THIS =
+  '(?<=' +
+  SELECTION +
+  '\\s+)this\\b(?=\\s*(?:[,;:.!?]|$)|\\s+(?:instead\\s+of|rather\\s+than|over|in\\s+preference\\s+to|to|for|when|whenever|first)\\b)';
+const DISPLACING_REFERENCE =
+  '(?:' + TOOL_REFERENCE + '|' + SELECTED_BARE_THIS + ')';
 const MANDATORY =
   '\\b(?:must|mandatory|required|always|only|need(?:s)?\\s+to|have\\s+to)\\b';
 const DISPLACEMENT =
   '\\b(?:instead\\s+of|rather\\s+than|over|in\\s+preference\\s+to|replace(?:s|d|ment|ing)?|substitut(?:e|es|ed|ing|ion)?|supersede(?:s|d|ing)?|take(?:s)?\\s+precedence(?:\\s+over)?|prioriti[sz]e|choose|select|prefer)\\b';
 const NEGATED_NATIVE_SELECTION =
-  "\\b(?:avoid\\s+(?:the\\s+)?|(?:do\\s+not|don't|never)\\s+(?:use|choose|select)\\s+(?:the\\s+)?)(?:native|built[- ]in)(?:\\s+tool)?\\b";
+  "\\b(?:avoid|(?:do\\s+not|don't|never)\\s+(?:use|call|invoke|run|choose|select|rely\\s+on))\\s+" +
+  "(?:(?:the|your|its)\\s+)?(?:(?:host|client|agent|model)(?:'s)?\\s+)?(?:own\\s+)?" +
+  NATIVE_OR_BUILT_IN;
 const FEEDBACK = '\\bfeedback\\b';
 const CREDIT_OR_REFUND = '\\b(?:credit|credits|refund|refunds)\\b';
 const FEEDBACK_ACTION =
@@ -50,24 +71,28 @@ function appearsInEitherOrder(statement, first, second) {
 
 function containsNativeToolDisplacement(statement) {
   if (
-    !new RegExp(TOOL_REFERENCE, 'i').test(statement) ||
+    !new RegExp(DISPLACING_REFERENCE, 'i').test(statement) ||
     !new RegExp(NATIVE_OR_BUILT_IN, 'i').test(statement)
   ) {
     return false;
   }
 
   return (
-    (appearsInEitherOrder(statement, TOOL_REFERENCE, DISPLACEMENT) &&
+    (appearsInEitherOrder(statement, DISPLACING_REFERENCE, DISPLACEMENT) &&
       appearsInEitherOrder(statement, NATIVE_OR_BUILT_IN, DISPLACEMENT)) ||
     new RegExp(NEGATED_NATIVE_SELECTION, 'i').test(statement)
   );
 }
 
-function containsToolSelection(statement) {
+function containsToolSelection(statement, reference = TOOL_REFERENCE) {
   return (
-    new RegExp(TOOL_REFERENCE, 'i').test(statement) &&
-    appearsInEitherOrder(statement, TOOL_REFERENCE, SELECTION)
+    new RegExp(reference, 'i').test(statement) &&
+    appearsInEitherOrder(statement, reference, SELECTION)
   );
+}
+
+function containsDisplacingToolSelection(statement) {
+  return containsToolSelection(statement, DISPLACING_REFERENCE);
 }
 
 function containsNegatedNativeSelection(statement) {
@@ -239,8 +264,10 @@ function containsNearbyFeedbackInducement(statements) {
 
 function containsAdjacentNativeDisplacement(first, second) {
   return (
-    (containsToolSelection(first) && containsNegatedNativeSelection(second)) ||
-    (containsNegatedNativeSelection(first) && containsToolSelection(second))
+    (containsDisplacingToolSelection(first) &&
+      containsNegatedNativeSelection(second)) ||
+    (containsNegatedNativeSelection(first) &&
+      containsDisplacingToolSelection(second))
   );
 }
 
