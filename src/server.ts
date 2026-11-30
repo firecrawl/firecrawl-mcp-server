@@ -1841,7 +1841,8 @@ export function createFirecrawlMcpServer(
   // formats ["pdf"] returns the original file: the request asks for rawHtml with
   // an empty parsers list, under which the API sends a PDF's own bytes,
   // base64-encoded. Its cache does not yet tell parsed results from unparsed
-  // ones, so the request skips the cache.
+  // ones, so the request skips the cache; an API of the server's own, which
+  // keeps no cache, does not take maxAge at all.
   function pdfRequest(options: Record<string, unknown>): Record<string, unknown> {
     const refuse = (message: string) => {
       throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
@@ -1854,7 +1855,7 @@ export function createFirecrawlMcpServer(
     if (parsers?.length || Object.keys(pdfOptions).length > 0) {
       refuse('formats "pdf" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
     }
-    return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
+    return { ...options, formats: ['rawHtml'], parsers: [], ...(config.ownApi ? {} : { maxAge: 0 }) };
   }
 
   // The file reaches the client as an embedded PDF resource, and the text and

@@ -228,7 +228,8 @@ test('formats pdf returns the original PDF file as a resource', async (t) => {
       const body = api.lastBody('/v2/scrape');
       assert.deepEqual(body.formats, ['rawHtml'], label);
       assert.deepEqual(body.parsers, [], label);
-      assert.equal(body.maxAge, 0, label);
+      // An API of the server's own keeps no cache and does not take maxAge.
+      assert.equal(body.maxAge, surface === 'stdio' ? args.maxAge : 0, label);
       assert.equal('pdfOptions' in body, false, label);
       assert.equal(result.content.length, 2, label);
       assert.deepEqual(JSON.parse(result.content[0].text), { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } }, label);
