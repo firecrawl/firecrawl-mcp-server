@@ -1839,9 +1839,9 @@ export function createFirecrawlMcpServer(
   }
 
   // formats ["pdf"] returns the original file: the request asks for rawHtml with
-  // an empty parsers list (set after cleaning, which drops empty lists), under
-  // which the API sends a PDF's own bytes, base64-encoded. Its cache does not yet
-  // tell parsed results from unparsed ones, so the request skips the cache.
+  // an empty parsers list, under which the API sends a PDF's own bytes,
+  // base64-encoded. Its cache does not yet tell parsed results from unparsed
+  // ones, so the request skips the cache.
   function pdfRequest(options: Record<string, unknown>): Record<string, unknown> {
     const refuse = (message: string) => {
       throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
@@ -1854,7 +1854,7 @@ export function createFirecrawlMcpServer(
     if (parsers?.length || Object.keys(pdfOptions).length > 0) {
       refuse('formats "pdf" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
     }
-    return { ...options, formats: ['rawHtml'], maxAge: 0 };
+    return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
   }
 
   // The file reaches the client as an embedded PDF resource, and the text and
@@ -1955,8 +1955,13 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           ? { ...request, timeout: Math.max(request.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
           : request
       );
-      const cleaned = withReadOnlyProfile(removeEmptyTopLevel(transformed));
-      if (pdf) cleaned.parsers = [];
+      // An explicit empty `parsers` asks the API to leave a PDF unparsed and
+      // return its bytes, so it is sent rather than dropped as empty. With
+      // pdfOptions, transformScrapeParams has already sent the pdf parser.
+      const cleaned = withReadOnlyProfile({
+        ...removeEmptyTopLevel(transformed),
+        ...(Array.isArray(transformed.parsers) && transformed.parsers.length === 0 ? { parsers: [] } : {}),
+      });
       if (cleaned.lockdown) {
         log.info('Scraping URL (lockdown)');
       } else {

@@ -150,6 +150,52 @@ test('scrape sends pdfOptions as the pdf parser with or without parsers', async 
   }
 });
 
+// An explicit empty parsers list asks the API to leave the PDF unparsed and
+// return its bytes, base64-encoded, in rawHtml; the tool returns them as sent.
+test('scrape sends an explicit empty parsers list and returns rawHtml unchanged', async (t) => {
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.4\n'), randomBytes(2 * 1024 * 1024)]).toString('base64');
+  const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1' } });
+  const { full, search } = await startHosted(t, api);
+  const local = await startLocal(t, api);
+  const port = await getFreePort();
+  const keyless = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    unstable_hooks: { authenticate: async () => ({ authType: 'keyless' }) },
+  });
+  await keyless.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => keyless.stop());
+  const keylessCall = (name, args) => httpCall(port, '/mcp', name, args);
+
+  for (const [surface, call] of [
+    ['stdio', local],
+    ['hosted', full],
+    ['hosted search surface', search],
+    ['keyless', keylessCall],
+  ]) {
+    for (const [args, parsers] of [
+      [{}, undefined],
+      [{ parsers: [] }, []],
+      [{ parsers: ['pdf'] }, ['pdf']],
+      [{ parsers: [], pdfOptions: { maxPages: 2 } }, CAPPED],
+      [{ parsers: [], pdfOptions: {} }, []],
+    ]) {
+      const label = `${surface}: ${JSON.stringify(args)}`;
+      const result = await call('firecrawl_scrape', { url: PDF_URL, formats: ['rawHtml'], maxAge: 0, ...args });
+      const body = api.lastBody('/v2/scrape');
+      assert.deepEqual(body.parsers, parsers, label);
+      assert.deepEqual(body.formats, ['rawHtml'], label);
+      assert.equal(body.maxAge, 0, label);
+      assert.equal('pdfOptions' in body, false, label);
+      assert.equal(JSON.parse(result.content[0].text).rawHtml, rawHtml, label);
+      assert.equal(result.structuredContent.rawHtml, rawHtml, label);
+    }
+  }
+});
+
 // formats ["pdf"] asks for the unparsed file, skipping the cache, and returns
 // it as an embedded PDF resource. Anything that would parse it, or a page that
 // is not a PDF, gets a message instead of base64.
