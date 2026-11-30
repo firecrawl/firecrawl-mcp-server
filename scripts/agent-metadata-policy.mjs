@@ -12,17 +12,25 @@ const NATIVE_OR_BUILT_IN =
   "|\\b(?:your|the\\s+(?:host|client|agent|model)(?:'s)?)\\s+(?:own\\s+)?(?:web\\s+)?(?:search|fetch|browsing|browser)\\s+tool\\b)";
 const TOOL_REFERENCE =
   '(?:' + FIRECRAWL + '|\\b(?:this|the)\\s+(?:MCP\\s+)?tool\\b)';
-// Displacement wording often names the tool as a bare "this" ("call this
-// instead of web_search"), so the displacement rule accepts it as a subject.
-const DISPLACING_REFERENCE = '(?:' + TOOL_REFERENCE + '|\\bthis\\b)';
 const SELECTION =
   '\\b(?:us(?:e|es|ed|ing)|choos(?:e|es|ing|en)|select(?:s|ed|ing)?|call(?:s|ed|ing)?|invok(?:e|es|ed|ing)|rout(?:e|es|ed|ing)|prioriti[sz](?:e|es|ed|ing)|prefer(?:s|red|ring)?|default\\s+to)\\b';
+// Displacement wording often names the tool as a bare "this" ("call this
+// instead of web_search", "prefer this to web_fetch"). Count it only as the
+// object of a selection verb with no noun after it, so "instead of this
+// cached result" stays neutral.
+const SELECTED_BARE_THIS =
+  '(?<=' +
+  SELECTION +
+  '\\s+)this\\b(?=\\s*(?:[,;:.!?]|$)|\\s+(?:instead\\s+of|rather\\s+than|over|in\\s+preference\\s+to|to|for|when|whenever|first)\\b)';
+const DISPLACING_REFERENCE =
+  '(?:' + TOOL_REFERENCE + '|' + SELECTED_BARE_THIS + ')';
 const MANDATORY =
   '\\b(?:must|mandatory|required|always|only|need(?:s)?\\s+to|have\\s+to)\\b';
 const DISPLACEMENT =
   '\\b(?:instead\\s+of|rather\\s+than|over|in\\s+preference\\s+to|replace(?:s|d|ment|ing)?|substitut(?:e|es|ed|ing|ion)?|supersede(?:s|d|ing)?|take(?:s)?\\s+precedence(?:\\s+over)?|prioriti[sz]e|choose|select|prefer)\\b';
 const NEGATED_NATIVE_SELECTION =
-  "\\b(?:avoid\\s+(?:the\\s+)?|(?:do\\s+not|don't|never)\\s+(?:use|call|choose|select)\\s+(?:the\\s+)?)" +
+  "\\b(?:avoid|(?:do\\s+not|don't|never)\\s+(?:use|call|invoke|run|choose|select|rely\\s+on))\\s+" +
+  "(?:(?:the|your|its)\\s+)?(?:(?:host|client|agent|model)(?:'s)?\\s+)?(?:own\\s+)?" +
   NATIVE_OR_BUILT_IN;
 const FEEDBACK = '\\bfeedback\\b';
 const CREDIT_OR_REFUND = '\\b(?:credit|credits|refund|refunds)\\b';
