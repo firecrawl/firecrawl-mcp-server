@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError } from './mcp/runtime.js';
 import { type AlexandriaTools } from './alexandria.js';
+import { type FeedbackTokenStore } from './alexandria-feedback-tokens.js';
 import { requestOrigin } from './origin';
 import { relayExchangeError } from './tool-helpers.js';
 import { withStructured } from './tool-output';
@@ -309,7 +310,9 @@ export function registerEnrichTools(
   assertCredential: AssertCredential,
   canList: (session?: SessionData) => boolean,
   // Which tool a pending job's next_tool is addressed to.
-  alexandriaTools: AlexandriaTools = 'legacy'
+  alexandriaTools: AlexandriaTools = 'legacy',
+  // The session's feedback tokens; an enrich call's token joins them for the session rating.
+  feedbackStoreFor?: (session: SessionData | undefined, sessionId: unknown) => FeedbackTokenStore
 ): void {
 
   server.addTool({
@@ -424,6 +427,7 @@ export function registerEnrichTools(
         const code = str(entry.error.code);
         throw new UserError(str(entry.error.message) ?? 'Enrichment failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
+      if (typeof entry.feedbackToken === 'string') feedbackStoreFor?.(session, context.sessionId).add(entry.feedbackToken);
       return withStructured(JSON.stringify(entry.data), entry.data);
     },
   });

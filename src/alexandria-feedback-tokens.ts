@@ -86,6 +86,9 @@ export class FeedbackTokenRegistry {
   }
 }
 
+/** Firecrawl routers whose ratings count for the provider lines that answered them. */
+export const ROUTER_CAPABILITIES: ReadonlySet<string> = new Set(['enrich/auto', 'enrich/waterfall']);
+
 type Node = Record<string, unknown>;
 
 const isNode = (value: unknown): value is Node =>
@@ -95,7 +98,10 @@ function swapToken(node: unknown, store: FeedbackTokenStore): unknown {
   if (!isNode(node)) return node;
   const { feedbackToken, feedbackRef, ...rest } = node;
   if (typeof feedbackToken !== 'string' && typeof feedbackRef !== 'string') return node;
-  if (rest.provider === 'firecrawl') return rest;
+  if (rest.provider === 'firecrawl') {
+    if (typeof feedbackToken === 'string' && ROUTER_CAPABILITIES.has(String(rest.capability))) store.add(feedbackToken);
+    return rest;
+  }
   if (typeof feedbackToken === 'string') store.add(feedbackToken);
   const apiRef = typeof feedbackRef === 'string' && API_FEEDBACK_REF.test(feedbackRef) ? feedbackRef : undefined;
   const ref = apiRef ?? (typeof feedbackToken === 'string' ? localFeedbackRef(feedbackToken) : undefined);
@@ -105,7 +111,8 @@ function swapToken(node: unknown, store: FeedbackTokenStore): unknown {
 /**
  * Shows each call result's ref as `feedbackRef` and keeps its token in the session store.
  * The ref is the API's short ref, which resolves on any process, or else a local ref for
- * the token; every ref fits MAX_FEEDBACK_REF_LENGTH. Firecrawl-internal calls get none.
+ * the token; every ref fits MAX_FEEDBACK_REF_LENGTH. Firecrawl-internal calls get none, and only
+ * a router's token is kept, for the session rating.
  */
 export function withFeedbackRefs<T>(body: T, store: FeedbackTokenStore): T {
   const top = swapToken(body, store);
