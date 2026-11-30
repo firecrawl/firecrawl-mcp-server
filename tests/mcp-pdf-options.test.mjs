@@ -243,8 +243,8 @@ test('formats pdf returns the original PDF file as a resource', async (t) => {
 });
 
 // Codex gives the model an embedded resource as JSON text, blob included, so it
-// gets a link to the file; every other client keeps the embedded file.
-test('formats pdf gives Codex a link to the file instead of its bytes', async (t) => {
+// gets the file's web address; every other client keeps the embedded file.
+test('formats pdf gives Codex the file\'s web address instead of its bytes', async (t) => {
   const rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(64 * 1024)]).toString('base64');
   const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
   const port = await getFreePort();
@@ -266,17 +266,13 @@ test('formats pdf gives Codex a link to the file instead of its bytes', async (t
   const codex = await scrapeAs('codex-mcp-client', 'https://example.com/forms/fw9.pdf?rev=2');
   assert.notEqual(codex.isError, true, JSON.stringify(codex));
   assert.deepEqual(api.lastBody('/v2/scrape').parsers, []);
-  assert.deepEqual(codex.content.map((part) => part.type), ['text', 'resource_link']);
-  assert.equal(codex.content[1].uri, 'https://example.com/forms/fw9.pdf?rev=2');
-  assert.equal(codex.content[1].name, 'fw9.pdf');
-  assert.equal(codex.content[1].mimeType, 'application/pdf');
-  assert.match(codex.content[1].description, /valid 65545-byte PDF.*curl -L -o fw9\.pdf 'https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2'/);
+  assert.deepEqual(codex.content.map((part) => part.type), ['text', 'text']);
+  assert.match(codex.content[1].text, /^Firecrawl fetched a valid 65545-byte PDF from https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2\. .*download that web URL directly, e\.g\. curl -L -o fw9\.pdf 'https:\/\/example\.com\/forms\/fw9\.pdf\?rev=2'$/);
   assert.ok(!JSON.stringify(codex).includes(rawHtml.slice(0, 64)), 'no file bytes reach Codex');
   assert.deepEqual(codex.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
 
   const bare = (await scrapeAs('codex-mcp-client', "https://example.com/it's")).content[1];
-  assert.equal(bare.name, 'it_s.pdf');
-  assert.match(bare.description, /'https:\/\/example\.com\/it%27s'\.$/);
+  assert.match(bare.text, /curl -L -o it_s\.pdf 'https:\/\/example\.com\/it%27s'$/);
 
   const other = await scrapeAs('claude-code', PDF_URL);
   assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml } });
@@ -284,7 +280,7 @@ test('formats pdf gives Codex a link to the file instead of its bytes', async (t
 
 // On protocol revision 2026-07-28 there is no initialize: the client names
 // itself in each call's _meta, and that name alone picks the shape.
-test('formats pdf gives Codex a link on 2026-07-28, where only _meta names the client', async (t) => {
+test('formats pdf gives Codex the web address on 2026-07-28, where only _meta names the client', async (t) => {
   const rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(4096)]).toString('base64');
   const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
   const port = await getFreePort();
@@ -330,9 +326,8 @@ test('formats pdf gives Codex a link on 2026-07-28, where only _meta names the c
   };
 
   const codex = await scrapeAs('codex-mcp-client');
-  assert.deepEqual(codex.content.map((part) => part.type), ['text', 'resource_link']);
-  assert.equal(codex.content[1].uri, PDF_URL);
-  assert.equal(codex.content[1].name, 'paper.pdf');
+  assert.deepEqual(codex.content.map((part) => part.type), ['text', 'text']);
+  assert.match(codex.content[1].text, /curl -L -o paper\.pdf 'https:\/\/example\.com\/paper\.pdf'$/);
   assert.ok(!JSON.stringify(codex).includes(rawHtml.slice(0, 64)), 'no file bytes reach Codex');
 
   const other = await scrapeAs('claude-code');

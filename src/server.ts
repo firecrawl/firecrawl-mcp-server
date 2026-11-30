@@ -1858,15 +1858,16 @@ export function createFirecrawlMcpServer(
   }
 
   // Codex hands an embedded resource to the model as JSON text, blob and all, so a
-  // PDF there fills the context. It gets a link to the file instead.
+  // PDF there fills the context. It gets the file's web address instead, as plain
+  // text: a resource_link reads to its model as an MCP resource to open.
   function wantsPdfLink(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): boolean {
     const name = client?.version?.name ?? session?.initializeClient?.name;
     return name === 'codex-mcp-client' || /^codex-mcp-client\//.test(session?.clientUserAgent ?? '');
   }
 
-  // The file reaches the client as an embedded PDF resource, or as a link for a
-  // client that would read the bytes as text; the text and structured content
-  // carry the rest of the result.
+  // The file reaches the client as an embedded PDF resource, or as its web
+  // address for a client that would read the bytes as text; the text and
+  // structured content carry the rest of the result.
   function pdfResult(url: string, data: any, link = false): ContentResult {
     const { rawHtml, ...rest } = data ?? {};
     if (typeof rawHtml !== 'string' || !Buffer.from(rawHtml.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF-')) {
@@ -1884,11 +1885,8 @@ export function createFirecrawlMcpServer(
         content: [
           ...result.content,
           {
-            type: 'resource_link',
-            uri: url,
-            name,
-            mimeType: 'application/pdf',
-            description: `Firecrawl fetched a valid ${bytes}-byte PDF from this URL. To save the file, download it, e.g. curl -L -o ${name} '${url.replaceAll("'", '%27')}'.`,
+            type: 'text',
+            text: `Firecrawl fetched a valid ${bytes}-byte PDF from ${url}. The file is not attached and this server cannot return its bytes; to save it, download that web URL directly, e.g. curl -L -o ${name} '${url.replaceAll("'", '%27')}'`,
           },
         ],
       };
