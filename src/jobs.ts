@@ -22,7 +22,7 @@ import {
 import { requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { relayExchangeError } from './tool-helpers.js';
-import { withStructured } from './tool-output';
+import { type ListOutput, columnsField, listOutputSetting, listResult, outputParameter } from './list-output';
 
 const JOBS_TIMEOUT_MS = 120_000;
 const JOBS_MAX_LIMIT = 100;
@@ -153,6 +153,8 @@ export function registerJobsTools(
   assertCredential: AssertCredential,
   canList: (session?: SessionData) => boolean
 ): void {
+  const setting = listOutputSetting();
+  const parameters = setting.offered ? jobsParameters.extend({ output: outputParameter(setting) }) : jobsParameters;
   server.addTool({
     name: 'jobs_search',
     annotations: { title: 'Search job postings', readOnlyHint: true, openWorldHint: true, destructiveHint: false },
@@ -165,8 +167,8 @@ export function registerJobsTools(
       "A company search names the boards it read and what each covers; when no board is found, rows come from job sites and notes says so. boards_only searches employers' own boards only. " +
       'Each provider read is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(JOBS_EXAMPLE) + '.',
-    outputSchema: jobsResultSchema,
-    parameters: jobsParameters,
+    outputSchema: setting.offered ? jobsResultSchema.extend({ columns: columnsField }) : jobsResultSchema,
+    parameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
         dropSessionFields(args);
@@ -174,9 +176,9 @@ export function registerJobsTools(
           if (typeof args[field] === 'string' && args[field].trim() === '') delete args[field];
         }
         if (Array.isArray(args.urls) && args.urls.length === 0) delete args.urls;
-        repair(jobsParameters, args);
+        repair(parameters, args);
         if (!Object.keys(args).length) throw new UserError('jobs_search finds job postings. ' + JOBS_POINTER, { code: 'invalid_input', example: JOBS_EXAMPLE });
-        checkArguments('jobs_search', jobsParameters, args, JOBS_EXAMPLE);
+        checkArguments('jobs_search', parameters, args, JOBS_EXAMPLE);
         if (!str(args.query) && !str(args.company) && !str(args.url) && !args.urls)
           throw new UserError('jobs_search needs something to look for. ' + JOBS_POINTER, { code: 'invalid_input', example: JOBS_EXAMPLE });
       }
@@ -184,7 +186,7 @@ export function registerJobsTools(
     },
     execute: async (args: unknown, context: ToolExecuteContext<SessionData>): Promise<ContentResult> => {
       const { session, client: mcpClient } = context;
-      const a = jobsParameters.parse(args);
+      const { output = setting.fallback, ...a } = parameters.parse(args) as z.infer<typeof jobsParameters> & { output?: ListOutput };
       assertCredential(session);
       const client = getClient(session) as any;
       const requestId = randomUUID();
@@ -211,7 +213,7 @@ export function registerJobsTools(
         if (code === 'unknown_capability') throw unavailable();
         throw new UserError(str(entry.error.message) ?? 'Job search failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
-      return withStructured(JSON.stringify(entry.data), entry.data);
+      return listResult('jobs_search', entry.data, output);
     },
   });
 }
