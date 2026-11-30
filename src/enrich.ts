@@ -12,6 +12,7 @@ import { type AlexandriaTools } from './alexandria.js';
 import { requestOrigin } from './origin';
 import { relayExchangeError } from './tool-helpers.js';
 import { withStructured } from './tool-output';
+import { type ListOutput, columnsField, listOutputSetting, listResult, outputParameter } from './list-output';
 
 export interface SessionData {
   firecrawlApiKey?: string;
@@ -311,6 +312,8 @@ export function registerEnrichTools(
   // Which tool a pending job's next_tool is addressed to.
   alexandriaTools: AlexandriaTools = 'legacy'
 ): void {
+  const setting = listOutputSetting();
+  const parameters = setting.offered ? searchParameters.extend({ output: outputParameter(setting) }) : searchParameters;
 
   server.addTool({
     name: 'people_company_search',
@@ -323,22 +326,22 @@ export function registerEnrichTools(
       'With company_domains the search stops at the first provider that finds anyone; otherwise it fills limit across up to three providers. Rows carry name, title, company, location and LinkedIn URL, never emails or phones: use people_company_enrich for contact details. ' +
       'Each provider call is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
-    outputSchema: searchResultSchema,
-    parameters: searchParameters,
+    outputSchema: setting.offered ? searchResultSchema.extend({ columns: columnsField }) : searchResultSchema,
+    parameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
         dropSessionFields(args);
         if (typeof args.entity === 'string') args.entity = ENTITY[args.entity.trim().toLowerCase()] ?? args.entity;
-        repair(searchParameters, args);
+        repair(parameters, args);
         if (!Object.keys(args).length)
           throw new UserError('people_company_search finds people or companies by filters. For one named person or company, use people_company_enrich. Otherwise set entity and filters. Example: ' + JSON.stringify(SEARCH_EXAMPLE), { code: 'invalid_input', example: SEARCH_EXAMPLE });
-        checkArguments('people_company_search', searchParameters, args, SEARCH_EXAMPLE);
+        checkArguments('people_company_search', parameters, args, SEARCH_EXAMPLE);
       }
       return undefined;
     },
     execute: async (args: unknown, context: ToolExecuteContext<SessionData>): Promise<ContentResult> => {
       const { session, client: mcpClient } = context;
-      const a = searchParameters.parse(args);
+      const { output = setting.fallback, ...a } = parameters.parse(args) as z.infer<typeof searchParameters> & { output?: ListOutput };
       if (a.options && !a.provider)
         throw new UserError('options needs provider: name the provider whose own options these are, or send filters instead. Example: ' + JSON.stringify(SEARCH_EXAMPLE), { code: 'invalid_input', example: SEARCH_EXAMPLE });
       if (a.options && (a.filters || a.query))
@@ -365,7 +368,7 @@ export function registerEnrichTools(
         const code = str(entry.error.code);
         throw new UserError(str(entry.error.message) ?? 'Search failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
-      return withStructured(JSON.stringify(entry.data), entry.data);
+      return listResult('people_company_search', entry.data, output);
     },
   });
 
