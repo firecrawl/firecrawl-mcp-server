@@ -292,7 +292,8 @@ export const interactOutputSchema = z
     success,
     error: unknown('Why the interaction or the session could not run.'),
     url: str('The URL the session was opened from, when opening failed.'),
-    scrapeId: str('Session identifier; pass it to reuse the session or to `firecrawl_interact_stop`.'),
+    scrapeId: str('Session identifier; pass it to reuse the session, or with `stop: true` to stop it.'),
+    message: str('Confirmation that the session was stopped, for `stop: true`.'),
     result: unknown('Interaction result, when it is not an object of its own.'),
     output: unknown('Execution output.'),
     stdout: str('Standard output of the executed code.'),
@@ -303,7 +304,7 @@ export const interactOutputSchema = z
     liveViewUrl: str('Read-only live view of the browser session.'),
     interactiveLiveViewUrl: str('Live view the user can use to control the browser session.'),
   })
-  .describe('Result of a browser interaction, with the session identifier to continue or stop it.');
+  .describe('Result of a browser interaction, with the session identifier to continue or stop it, or the confirmation that it stopped.');
 
 export const interactStopOutputSchema = z
   .object({

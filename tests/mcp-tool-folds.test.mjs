@@ -1,7 +1,7 @@
-// firecrawl_monitor runs the eight monitor operations through `action`. The
-// earlier per-operation tools are unlisted and keep answering, so each action
-// must make the same API request and return the same result as the tool it
-// replaces in tools/list.
+// firecrawl_monitor runs the eight monitor operations through `action`, and
+// firecrawl_interact stops a session with `stop: true`. The tools they replace
+// in tools/list are unlisted and keep answering, so each folded call must make
+// the same API request and return the same result as the tool it replaces.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
@@ -107,3 +107,51 @@ test('the earlier monitor tools keep their own argument errors', async (t) => {
   assert.equal(result.isError, true);
   assert.equal(result.content[0].text, 'firecrawl_monitor_create requires either `body`, `page`/`pages`, or `queries`.');
 });
+async function startInteractApi(t) {
+  const requests = [];
+  const api = createServer(async (req, res) => {
+    for await (const _chunk of req);
+    requests.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: true, message: 'Interact session stopped.', scrapeId: 'scrape_1' }));
+  });
+  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => api.close(resolve)));
+  return { url: `http://127.0.0.1:${api.address().port}`, requests };
+}
+
+test('firecrawl_interact takes stop in place of firecrawl_interact_stop', async (t) => {
+  const client = await connect(t, 'http://127.0.0.1:9');
+  const { tools } = await client.listTools();
+  assert.equal(tools.some((tool) => tool.name === 'firecrawl_interact_stop'), false);
+  const interact = tools.find((tool) => tool.name === 'firecrawl_interact');
+  assert.equal(interact.inputSchema.properties.stop.type, 'boolean');
+  assert.ok(interact.outputSchema.properties.message);
+  assert.match(interact.description, /pass `stop: true` with the `scrapeId` alone/);
+});
+
+test('firecrawl_interact with stop answers as firecrawl_interact_stop', async (t) => {
+  const api = await startInteractApi(t);
+  const client = await connect(t, api.url);
+  const folded = await client.callTool({ name: 'firecrawl_interact', arguments: { scrapeId: 'scrape_1', stop: true } });
+  const earlier = await client.callTool({ name: 'firecrawl_interact_stop', arguments: { scrapeId: 'scrape_1' } });
+  assert.notEqual(folded.isError, true, JSON.stringify(folded));
+  assert.notEqual(earlier.isError, true, JSON.stringify(earlier));
+  assert.deepEqual(api.requests, ['DELETE /v2/scrape/scrape_1/interact', 'DELETE /v2/scrape/scrape_1/interact']);
+  assert.deepEqual(folded.content, earlier.content);
+  assert.deepEqual(folded.structuredContent, earlier.structuredContent);
+});
+
+for (const args of [
+  { stop: true },
+  { stop: true, url: 'https://example.com' },
+  { stop: true, scrapeId: 'scrape_1', prompt: 'Click the button' },
+]) {
+  test(`firecrawl_interact refuses ${JSON.stringify(args)} and names scrapeId`, async (t) => {
+    const client = await connect(t, 'http://127.0.0.1:9');
+    await assert.rejects(
+      client.callTool({ name: 'firecrawl_interact', arguments: args }),
+      /stop: true stops the session given by 'scrapeId' and takes no 'url', 'prompt' or 'code'\./
+    );
+  });
+}

@@ -39,9 +39,9 @@ A Model Context Protocol (MCP) server that brings [Firecrawl](https://github.com
 - Use `firecrawl_interact` when a page needs a click, type, or navigate action before you can read it: pass a `url` for a fresh page or a `scrapeId` to continue on one you already scraped.
 - Use `firecrawl_monitor` when the same page needs to be checked on a recurring schedule with diffs and change alerts, rather than fetched once.
 - Use `firecrawl_credit_usage` to check credits left or what credits were spent on, by month or day, optionally broken down by endpoint or API key.
-- Consider something else when you need to hold a browser session open across many of your own steps with your own retry and termination logic: each `firecrawl_interact` call runs one `prompt` or `code` turn to completion and returns control. The session can persist across calls via `scrapeId` and ends with `firecrawl_interact_stop`, but you cannot drive it interactively step-by-step from the client side within a single call.
+- Consider something else when you need to hold a browser session open across many of your own steps with your own retry and termination logic: each `firecrawl_interact` call runs one `prompt` or `code` turn to completion and returns control. The session can persist across calls via `scrapeId` and ends with `stop: true`, but you cannot drive it interactively step-by-step from the client side within a single call.
 
-This server lists 27 tools when the full profile registers with default settings (feedback tools included, not running in local-keyless mode). Setting `FIRECRAWL_NO_SEARCH_FEEDBACK=1` and/or `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` removes the corresponding feedback tools and reduces this count, as does local keyless startup. For clients with a tool-slot limit: the hosted keyless endpoint (`https://mcp.firecrawl.dev/v2/mcp`, no API key) exposes only 3 (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse`), and the dedicated [search-only endpoint](#search-only-endpoint) (`https://mcp.firecrawl.dev/v2/mcp-search`) exposes a fixed set of 12 tools (search, developer, government, and research search, Alexandria catalogue lookup and execution, people and company search and enrichment, and job postings).
+This server lists 26 tools when the full profile registers with default settings (feedback tools included, not running in local-keyless mode). Setting `FIRECRAWL_NO_SEARCH_FEEDBACK=1` and/or `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` removes the corresponding feedback tools and reduces this count, as does local keyless startup. For clients with a tool-slot limit: the hosted keyless endpoint (`https://mcp.firecrawl.dev/v2/mcp`, no API key) exposes only 3 (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse`), and the dedicated [search-only endpoint](#search-only-endpoint) (`https://mcp.firecrawl.dev/v2/mcp-search`) exposes a fixed set of 12 tools (search, developer, government, and research search, Alexandria catalogue lookup and execution, people and company search and enrichment, and job postings).
 
 ## Installation
 
@@ -907,7 +907,7 @@ Interact with a fresh URL or with a page that was already opened by `firecrawl_s
 
 - Pass `url` to scrape and open a page for interaction in one MCP call.
 - Pass `scrapeId` to continue interacting with an existing scraped page.
-- To save browser state (cookies, localStorage) to a named profile, pass `url` with `scrapeOptions: { "profile": { "name": "my-profile", "saveChanges": true } }`. The state is saved when `firecrawl_interact_stop` ends the session.
+- To save browser state (cookies, localStorage) to a named profile, pass `url` with `scrapeOptions: { "profile": { "name": "my-profile", "saveChanges": true } }`. The state is saved when `firecrawl_interact` with `stop: true` ends the session.
 - Pass exactly one of `url` or `scrapeId`, plus either `prompt` or `code`.
 
 **Usage Example:**
@@ -924,15 +924,16 @@ Interact with a fresh URL or with a page that was already opened by `firecrawl_s
 
 **Returns:** Interaction result and, for URL mode, the derived `scrapeId` for follow-up or cleanup.
 
-### 11. Stop Interact Tool (`firecrawl_interact_stop`)
+### 11. Stop an Interact Session (`firecrawl_interact` with `stop`)
 
-Stop an interact session for a scraped page when you are done interacting.
+Stop an interact session for a scraped page when you are done interacting: call `firecrawl_interact` with `stop: true` and the session's `scrapeId`, and nothing else. The earlier `firecrawl_interact_stop` tool is no longer listed and still answers the calls it took.
 
 ```json
 {
-  "name": "firecrawl_interact_stop",
+  "name": "firecrawl_interact",
   "arguments": {
-    "scrapeId": "scrape-id-here"
+    "scrapeId": "scrape-id-here",
+    "stop": true
   }
 }
 ```
@@ -1072,7 +1073,7 @@ Pass `body` when you need crawl targets, JSON change tracking, custom retention,
 - `checks`: list monitor `id`'s checks, optionally filtered by `status`.
 - `check`: get page-level results of check `checkId`, including `diff`, `snapshot`, `judgment.meaningful`, and `judgment.meaningfulChanges`.
 
-An argument an action needs and did not get is refused with an error that names it, such as `firecrawl_monitor action "get" needs \`id\`.`. The earlier tools `firecrawl_monitor_create`, `_list`, `_get`, `_update`, `_delete`, `_run`, `_checks` and `_check` are no longer listed and still answer the calls they took.
+An argument an action needs and did not get is refused with an error that names it, such as ``firecrawl_monitor action "get" needs `id`.``. The earlier tools `firecrawl_monitor_create`, `_list`, `_get`, `_update`, `_delete`, `_run`, `_checks` and `_check` are no longer listed and still answer the calls they took.
 
 ### 14. Developer Search Tool (`firecrawl_developer_search`)
 

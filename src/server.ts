@@ -3533,6 +3533,20 @@ Returns job status, progress information, and result data when completed.
   }
 
   // Interact tools (scrape-bound browser sessions)
+  async function stopInteractSession(
+    client: FirecrawlApp,
+    scrapeId: string,
+    origin: string,
+    log: { info: (message: string, context?: unknown) => void }
+  ): Promise<ContentResult> {
+    log.info('Stopping interact session', { scrapeId });
+    const res = await (client as any).http.delete(
+      `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
+      originHeaders(origin)
+    );
+    return structuredText(res?.data ?? {});
+  }
+
   server.addTool({
     name: 'firecrawl_interact',
     annotations: {
@@ -3546,6 +3560,8 @@ Returns job status, progress information, and result data when completed.
 Open or reuse a live browser session to navigate a page, click controls, fill and submit forms, or run browser code. Provide either \`url\` (the scheme may be omitted) or \`scrapeId\`, and either a natural-language \`prompt\` or executable \`code\`; code can run as Bash, Python, or Node with a bounded timeout.
 
 The session runs in an isolated Firecrawl-hosted browser that never receives the end user's own browser cookies or credentials. By default it starts with no cookies or saved sessions; an optional team-scoped \`scrapeOptions.profile\` reuses state saved by the team's earlier sessions. Actions run on the live site, so submitting a form can have effects on that site. Returns execution output, stdout/stderr, exit status, and session viewing URLs. When the page needs the user to act, share \`interactiveLiveViewUrl\` with the user only, so they can take over the session.
+
+When done, pass \`stop: true\` with the \`scrapeId\` alone to stop the session and release its resources; a session that saves to a profile saves its state then. Returns a confirmation.
 `,
     outputSchema: interactOutputSchema,
     parameters: z
@@ -3557,17 +3573,25 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
         language: z.enum(['bash', 'python', 'node']).optional(),
         timeout: z.number().min(1).max(300).optional(),
         scrapeOptions: scrapeParamsSchema.omit({ url: true }).partial().optional(),
+        stop: z.boolean().optional(),
       })
-      .refine((data) => Boolean(data.scrapeId) !== Boolean(data.url), {
+      .refine((data) => data.stop || Boolean(data.scrapeId) !== Boolean(data.url), {
         message:
           "Provide either 'url' (interact directly) or 'scrapeId' (reuse a previous scrape), not both.",
       })
       .refine((data) => !data.scrapeOptions || Boolean(data.url), {
         message: "scrapeOptions can only be used with 'url' mode.",
       })
-      .refine((data) => data.code || data.prompt, {
+      .refine((data) => data.stop || data.code || data.prompt, {
         message: "Either 'code' or 'prompt' must be provided.",
-      }),
+      })
+      .refine(
+        (data) => !data.stop || (Boolean(data.scrapeId) && !data.url && !data.prompt && !data.code),
+        {
+          message:
+            "stop: true stops the session given by 'scrapeId' and takes no 'url', 'prompt' or 'code'.",
+        }
+      ),
     execute: async (
       args: unknown,
       { session, log, client: mcpClient }
@@ -3582,6 +3606,7 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
         language,
         timeout,
         scrapeOptions,
+        stop,
       } = args as {
         scrapeId?: string;
         url?: string;
@@ -3590,7 +3615,11 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
         language?: 'bash' | 'python' | 'node';
         timeout?: number;
         scrapeOptions?: Record<string, unknown>;
+        stop?: boolean;
       };
+      if (stop && providedScrapeId) {
+        return stopInteractSession(client, providedScrapeId, origin, log);
+      }
       // No scrapeId means the caller passed a url: scrape it first to open the
       // session, then interact. One tool call instead of scrape + interact.
       let scrapeId = providedScrapeId;
@@ -3653,18 +3682,20 @@ Stop the live interact session associated with a \`scrapeId\` and release its re
     parameters: z.object({
       scrapeId: z.string(),
     }),
+    // Unlisted: firecrawl_interact with `stop: true` stops a session. Still
+    // answers the calls it took, so callers that learned this name keep working.
+    canList: () => false,
     execute: async (
       args: unknown,
       { session, log, client: mcpClient }
     ): Promise<ContentResult> => {
-      const client = getClient(session);
       const { scrapeId } = args as { scrapeId: string };
-      log.info('Stopping interact session', { scrapeId });
-      const res = await (client as any).http.delete(
-        `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
-        originHeaders(requestOrigin(mcpClient, session))
+      return stopInteractSession(
+        getClient(session),
+        scrapeId,
+        requestOrigin(mcpClient, session),
+        log
       );
-      return structuredText(res?.data ?? {});
     },
   });
 
