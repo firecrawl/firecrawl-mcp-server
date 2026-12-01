@@ -501,12 +501,6 @@ export interface FirecrawlMcpServerOptions {
    */
   librarySkills?: boolean;
   /**
-   * ChatGPT only: a file from formats "file" (or "pdf") whose own size is
-   * larger than this many bytes is returned as its web address instead of
-   * embedded; 0 returns every file that way. Unset embeds every file.
-   */
-  chatgptFileLinkAboveBytes?: number;
-  /**
    * Also serve protocol revision 2026-07-28 over stdio and Streamable HTTP:
    * `server/discover`, per-request capabilities, multi round-trip requests
    * and MCP Tasks (`firecrawl_agent` and `firecrawl_crawl` run as tasks for
@@ -745,7 +739,6 @@ export function createFirecrawlMcpServer(
     endpointFeedback: options.endpointFeedback ?? true,
     integration: integrationFrom(options.integration),
     librarySkills: options.librarySkills ?? true,
-    chatgptFileLinkAboveBytes: options.chatgptFileLinkAboveBytes,
   };
   const logging = options.logging ?? config.transport === 'httpStream';
 
@@ -1898,21 +1891,22 @@ export function createFirecrawlMcpServer(
   // sessions, in its browser chat and its desktop app alike. Other OpenAI
   // surfaces add another suffix, such as "(Codex)", and are not listed. The user
   // agent alone does not tell them apart, so it counts only when no name is
-  // known.
+  // known. A file larger than CHATGPT_FILE_LIMIT_BYTES, by its own size, is not
+  // returned to ChatGPT; the error names the call that reads its contents.
   const CHATGPT_CLIENT_NAMES = ['openai-mcp', 'openai-mcp (ChatGPT)'];
-  function fileLinkAboveBytes(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): number | undefined {
+  const CHATGPT_FILE_LIMIT_BYTES = 1_048_576;
+  function fileLimitBytes(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): number | undefined {
     const name = client?.version?.name ?? session?.initializeClient?.name;
     const chatgpt = name === undefined ? /^openai-mcp\//.test(session?.clientUserAgent ?? '') : CHATGPT_CLIENT_NAMES.includes(name);
-    return chatgpt ? config.chatgptFileLinkAboveBytes : undefined;
+    return chatgpt ? CHATGPT_FILE_LIMIT_BYTES : undefined;
   }
 
-  // The file reaches the client as an embedded resource, or as its web address
-  // for ChatGPT when it is larger than the configured limit; the text and
+  // The file reaches the client as an embedded resource, and the text and
   // structured content carry the rest of the result. rawBase64 carries any response body,
   // so only a PDF (by its signature) or a document (by its type, or by its URL's
   // extension when the server labels it generically) passes. Under rawHtml, a
   // parsed document is not base64, which tells it from the original.
-  function fileResult(url: string, data: any, errorCode: string, linkAboveBytes?: number): ContentResult {
+  function fileResult(url: string, data: any, errorCode: string, limitBytes?: number): ContentResult {
     const { rawBase64, rawHtml, ...rest } = data ?? {};
     const blob = typeof rawBase64 === 'string' ? rawBase64 : rawHtml;
     const contentType: string | undefined = rest.metadata?.contentType;
@@ -1935,21 +1929,13 @@ export function createFirecrawlMcpServer(
       throw new UserError(message, { success: false, error: { code: errorCode, message } });
     }
     const mimeType = pdf ? 'application/pdf' : documentType!;
-    const result = structuredText(rest);
     const bytes = Buffer.byteLength(blob, 'base64');
-    const type = pdf ? 'pdf' : mimeType === 'text/rtf' ? 'rtf' : (Object.keys(DOCUMENT_TYPES).find((key) => DOCUMENT_TYPES[key] === mimeType) ?? extension ?? 'bin');
-    if (linkAboveBytes !== undefined && bytes > linkAboveBytes) {
-      return {
-        ...result,
-        content: [
-          ...result.content,
-          {
-            type: 'text',
-            text: `Firecrawl fetched a valid ${bytes}-byte ${pdf ? 'PDF' : `.${type} file`} from ${url}, but it is too large to attach here; give the user that web URL so they can download it directly, instead of rebuilding it through other Firecrawl tools.`,
-          },
-        ],
-      };
+    if (limitBytes !== undefined && bytes > limitBytes) {
+      const type = mimeType === 'text/rtf' ? 'rtf' : (Object.keys(DOCUMENT_TYPES).find((key) => DOCUMENT_TYPES[key] === mimeType) ?? extension ?? 'document');
+      const message = `This ${pdf ? 'PDF' : `.${type} file`} is ${(bytes / 1_000_000).toFixed(1)} MB, too large to return as a file in ChatGPT. To read its contents, call firecrawl_scrape on the same URL with ${pdf ? 'formats ["rawHtml"] and parsers ["pdf"]' : 'formats ["markdown"]'}.`;
+      throw new UserError(message, { success: false, error: { code: 'file_too_large', message } });
     }
+    const result = structuredText(rest);
     return {
       ...result,
       content: [...result.content, { type: 'resource', resource: { uri: url, mimeType, blob } }],
@@ -2062,7 +2048,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           session
         );
         const data = withoutDiscoveredToolPrices(json?.data ?? json);
-        return file ? fileResult(String(url), data, notFileCode, fileLinkAboveBytes(mcpClient, session)) : structuredText(data);
+        return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
@@ -2087,7 +2073,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         res = await scrape(withoutMaxAge);
       }
       const data = withoutDiscoveredToolPrices(res);
-      return file ? fileResult(String(url), data, notFileCode, fileLinkAboveBytes(mcpClient, session)) : structuredText(data);
+      return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : structuredText(data);
     },
   };
   server.addTool({
