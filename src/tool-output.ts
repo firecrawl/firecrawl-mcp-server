@@ -454,6 +454,43 @@ export const researchReadOutputSchema = z
     passages: z
       .array(z.looseObject({ text: str('Passage text.') }))
       .describe('In-body passages relevant to the question; empty when no full text is indexed.'),
+    status: z
+      .enum(['ok', 'locked'])
+      .optional()
+      .describe('Present when publisher-safe mode is enabled (`ok` or `locked`).'),
+    reason: str('Reason full text is unavailable when `status` is `locked` (e.g. `not_licensed`).'),
+    citation: z
+      .looseObject({
+        title: str('Paper title.'),
+        authors: z.array(z.string()).optional().describe('Author list.'),
+        year: str('Publication year.'),
+        doi: str('Digital Object Identifier.'),
+        url: str('Canonical DOI URL.'),
+        citeAs: str('Formatted one-line citation.'),
+      })
+      .optional()
+      .describe('Structured citation metadata when publisher-safe mode is enabled.'),
+    provenance: z
+      .looseObject({
+        fullTextStatus: str('Backend fullText status (`indexed`, `not_licensed`, `not_indexed`).'),
+        textSource: str('Raw repository source code (e.g. `pmc`, `arxiv`).'),
+        textVersion: str('Source version identifier (e.g. `PMC8371605.2`).'),
+        bodySource: str('Plain-English description of where body text came from.'),
+        crawledFromPublisherSite: bool('Always false; publisher sites are not crawled for body text.'),
+      })
+      .optional()
+      .describe('Source provenance when publisher-safe mode is enabled.'),
+    access: z
+      .looseObject({
+        requiresLicense: bool('True when full text requires a publisher licence.'),
+        pricingSlot: str('Placeholder for publisher-set per-read or tier pricing.'),
+        subscriptionCheckSlot: str('Placeholder for institutional subscription check.'),
+        articleUrl: str('Canonical article URL.'),
+      })
+      .optional()
+      .describe('Access and licence-slot metadata when `status` is `locked`.'),
+    abstract: str('Public abstract returned when `status` is `locked`.'),
+    citeInstruction: str('Attribution instruction for agents and handoffs.'),
   })
   .describe('Full-text passages from one paper.');
 

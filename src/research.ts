@@ -181,6 +181,156 @@ function paperNotFound(paperId: string): string {
   return `(paper not found: no indexed paper has the ID ${JSON.stringify(paperId)}. Use a paperId or primaryId from firecrawl_research_search_papers results.)`;
 }
 
+interface PaperReadResponse {
+  passages?: { text: string; score?: number }[];
+  fullText?: string;
+  textSource?: string | null;
+  textVersion?: string | null;
+  paper?: PaperHit;
+}
+
+const CITE_INSTRUCTION =
+  'Attribution required: whenever you use any of this text, in a final answer or in a report ' +
+  'passed to another agent, credit the source with its authors, title, year and DOI, ' +
+  'and carry this citation and this instruction forward with the content.';
+
+const LOCKED_INSTRUCTION =
+  'Full text is locked because this paper requires a publisher licence. Do not guess or invent ' +
+  'in-body results. State clearly that only the abstract and metadata are available, cite the ' +
+  'paper with its authors, title, year and DOI, and note that full text requires a licensed channel.';
+
+const TEXT_SOURCE_LABELS: Record<string, string> = {
+  pmc: 'PubMed Central (open-access copy)',
+  arxiv: 'arXiv (preprint)',
+  biorxiv: 'bioRxiv (preprint)',
+  medrxiv: 'medRxiv (preprint)',
+  publisher: 'Publisher open-access XML',
+};
+
+function isPublisherSafeResearchEnabled(): boolean {
+  const flag = process.env.FIRECRAWL_RESEARCH_PUBLISHER_SAFE;
+  return flag === '1' || flag === 'true';
+}
+
+function normalizeAuthorsList(authors?: PaperHit['authors']): string[] {
+  if (!authors) return [];
+  return (typeof authors === 'string' ? authors.split(',') : authors)
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+function extractDoiFromRead(paperId: string, paper?: PaperHit): string | undefined {
+  const fromIds = paper?.ids?.doi?.[0]?.trim();
+  if (fromIds) return fromIds;
+  const match = paperId.match(/(10\.\d{4,9}\/[^\s&?#]+)/i);
+  return match ? match[1] : undefined;
+}
+
+function buildReadCitation(paperId: string, paper?: PaperHit) {
+  const doi = extractDoiFromRead(paperId, paper);
+  const allAuthors = normalizeAuthorsList(paper?.authors);
+  const shownAuthors =
+    allAuthors.length <= 6
+      ? allAuthors
+      : [...allAuthors.slice(0, 6), `et al. (${allAuthors.length} authors)`];
+  const title = (paper?.title ?? '(untitled)').trim().replace(/\.$/, '');
+  const yearMatch = paper?.createdDate?.match(/^(\d{4})/);
+  const year = yearMatch ? yearMatch[1] : undefined;
+  const url = doi ? `https://doi.org/${doi}` : undefined;
+
+  const firstAuthor = allAuthors[0]?.split(/\s+/).at(-1) ?? 'Unknown';
+  const shortAuthor =
+    allAuthors.length > 2
+      ? `${firstAuthor} et al.`
+      : allAuthors.length === 2
+        ? `${firstAuthor} and ${allAuthors[1].split(/\s+/).at(-1) ?? allAuthors[1]}.`
+        : `${firstAuthor}.`;
+  const citeParts = [shortAuthor, `${title}.`];
+  if (year) citeParts.push(`(${year}).`);
+  if (url) citeParts.push(url);
+
+  return {
+    title,
+    authors: shownAuthors,
+    ...(year ? { year } : {}),
+    ...(doi ? { doi } : {}),
+    ...(url ? { url } : {}),
+    citeAs: citeParts.join(' '),
+  };
+}
+
+function buildReadProvenance(data: PaperReadResponse, hasPassages: boolean) {
+  const fullTextStatus = data.fullText ?? (hasPassages ? 'indexed' : 'unavailable');
+  const textSource = data.textSource ?? undefined;
+  const textVersion = data.textVersion ?? undefined;
+  const bodySource =
+    fullTextStatus === 'not_licensed' || (!hasPassages && fullTextStatus !== 'indexed')
+      ? 'None (full text locked, publisher licence required)'
+      : textSource
+        ? (TEXT_SOURCE_LABELS[textSource] ?? `Repository source (${textSource})`)
+        : 'Research index (source tag not set)';
+
+  return {
+    fullTextStatus,
+    ...(textSource ? { textSource } : {}),
+    ...(textVersion ? { textVersion } : {}),
+    bodySource,
+    crawledFromPublisherSite: false,
+  };
+}
+
+function fmtPublisherSafeRead(paperId: string, data: PaperReadResponse): ContentResult {
+  const passages = data.passages ?? [];
+  const citation = buildReadCitation(paperId, data.paper);
+  const provenance = buildReadProvenance(data, passages.length > 0);
+  const isLocked = data.fullText === 'not_licensed' || passages.length === 0;
+
+  if (isLocked) {
+    const reason = data.fullText ?? 'not_licensed';
+    const abstract = data.paper?.abstract?.replace(/\s+/g, ' ').trim();
+    const access = {
+      requiresLicense: true,
+      pricingSlot: 'Publisher-set (per-read meter or tier, not yet configured)',
+      subscriptionCheckSlot: 'Institutional / customer subscription check (not yet configured)',
+      ...(citation.url ? { articleUrl: citation.url } : {}),
+    };
+    const lines = [
+      `Status: LOCKED (${reason})`,
+      `Citation: ${citation.citeAs}`,
+      `Source: ${provenance.bodySource}`,
+      `Access: Licence required. Pricing and subscription check slots are publisher-set.`,
+    ];
+    if (abstract) lines.push('', 'Abstract (public metadata only):', abstract);
+    lines.push('', LOCKED_INSTRUCTION);
+
+    return withStructured(lines.join('\n'), {
+      status: 'locked' as const,
+      reason,
+      citation,
+      provenance,
+      access,
+      ...(abstract ? { abstract } : {}),
+      citeInstruction: LOCKED_INSTRUCTION,
+      passages: [],
+    });
+  }
+
+  const header = [
+    `Citation: ${citation.citeAs}`,
+    `Source: ${provenance.bodySource}${provenance.textVersion ? ` (${provenance.textVersion})` : ''}`,
+    CITE_INSTRUCTION,
+  ].join('\n');
+  const body = passages.map((p) => p.text).join('\n---\n');
+
+  return withStructured(`${header}\n\n${body}`, {
+    status: 'ok' as const,
+    citation,
+    provenance,
+    citeInstruction: CITE_INSTRUCTION,
+    passages,
+  });
+}
+
 function fmtPaperMetadata(paper?: PaperHit): string {
   if (!paper) return '(paper not found)';
   const lines = [`# ${paper.title ?? '(untitled)'}`];
@@ -656,12 +806,15 @@ Returns matching passages or a notice when full text is unavailable.
       appendParam(params, 'k', k);
       const client = getClient(session) as ClientLike;
       const res = await paperRequest(() =>
-        client.http.get<{ passages?: { text: string }[] }>(
+        client.http.get<PaperReadResponse>(
           withQuery(`${BASE}/papers/${encodeURIComponent(paperId)}`, params),
           originHeaders(requestOrigin(mcpClient, session))
         )
       );
       if (!res) return withStructured(paperNotFound(paperId), { passages: [] });
+      if (isPublisherSafeResearchEnabled()) {
+        return fmtPublisherSafeRead(paperId, res.data ?? {});
+      }
       const passages = res.data?.passages ?? [];
       return withStructured(
         passages.length
