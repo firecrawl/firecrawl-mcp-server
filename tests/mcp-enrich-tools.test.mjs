@@ -279,6 +279,21 @@ test('enrich sends every record to the waterfall in one call and returns its att
   assert.deepEqual(result.structuredContent, WATERFALL_RESULT);
 });
 
+test('an enrich call joins the session rating without changing what the agent sees', async (t) => {
+  const api = await startApi(t, (batch) => batch[0] === undefined
+    ? { json: { success: true } }
+    : { json: { success: true, data: { alexandria: batch.map((call) => ({ provider: call.provider, capability: call.capability, feedbackToken: 'tok-enrich', ...answer(call) })) } } });
+  const client = await connect(t, { apiUrl: api.url });
+  const result = await client.callTool({ name: 'people_company_enrich', arguments: { contact_fields: ['work_email'], people: [{ name: 'Ada Lovelace', domain: 'acme.example' }] } });
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent, WATERFALL_RESULT);
+  assert.doesNotMatch(JSON.stringify(result), /tok-enrich|feedbackRef/);
+  const rated = await client.callTool({ name: 'firecrawl_feedback', arguments: {
+    endpoint: 'alexandria', rating: 'good', requestedWebsite: { url: 'https://acme.example', requestedFunctionality: 'Work email' }, rationale: 'Found it.' } });
+  assert.notEqual(rated.isError, true, JSON.stringify(rated));
+  assert.deepEqual(api.bodies.find((body) => body.tokens)?.tokens, ['tok-enrich']);
+});
+
 test('max_credits passes through, and conversationId and objective are dropped', async (t) => {
   const api = await startApi(t);
   const client = await connect(t, { apiUrl: api.url });
