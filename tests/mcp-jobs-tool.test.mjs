@@ -80,7 +80,7 @@ test('the listed output schema names every field and forbids others', async (t) 
   assert.equal(outputSchema.additionalProperties, false);
   assert.equal(outputSchema.properties.resolution.additionalProperties, false);
   assert.deepEqual(Object.keys(outputSchema.properties), [
-    'mode', 'results', 'count', 'next_cursor', 'employers', 'boards', 'resolution', 'providers', 'credits', 'credits_pending', 'stopped', 'notes',
+    'mode', 'results', 'count', 'next_cursor', 'employers', 'boards', 'resolution', 'providers', 'credits', 'credits_pending', 'stopped', 'notes', 'columns',
   ]);
   assert.deepEqual(Object.keys(outputSchema.properties.results.items.properties), [
     'status', 'title', 'company', 'company_domain', 'location', 'remote', 'employment_type', 'posted_at', 'url', 'apply_url',

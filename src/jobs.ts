@@ -22,7 +22,7 @@ import {
 import { requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { relayExchangeError } from './tool-helpers.js';
-import { withStructured } from './tool-output';
+import { columnsField, isClaudeApp, listResult } from './list-file';
 
 const JOBS_TIMEOUT_MS = 120_000;
 const JOBS_MAX_LIMIT = 100;
@@ -164,7 +164,7 @@ export function registerJobsTools(
       "A company search names the boards it read and what each covers; when no board is found, rows come from job sites and notes says so. boards_only searches employers' own boards only. " +
       'Each provider read is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(JOBS_EXAMPLE) + '.',
-    outputSchema: jobsResultSchema,
+    outputSchema: jobsResultSchema.extend({ columns: columnsField }),
     parameters: jobsParameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
@@ -206,7 +206,7 @@ export function registerJobsTools(
         if (code === 'unknown_capability') throw unavailable();
         throw new UserError(str(entry.error.message) ?? 'Job search failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
-      return withStructured(JSON.stringify(entry.data), entry.data);
+      return listResult('jobs_search', entry.data, isClaudeApp(mcpClient as any, session));
     },
   });
 }

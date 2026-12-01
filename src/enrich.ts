@@ -13,6 +13,7 @@ import { type FeedbackTokenStore } from './alexandria-feedback-tokens.js';
 import { requestOrigin } from './origin';
 import { relayExchangeError } from './tool-helpers.js';
 import { withStructured } from './tool-output';
+import { columnsField, isClaudeApp, listResult } from './list-file';
 
 export interface SessionData {
   firecrawlApiKey?: string;
@@ -326,7 +327,7 @@ export function registerEnrichTools(
       'With company_domains the search stops at the first provider that finds anyone; otherwise it fills limit across up to three providers. Rows carry name, title, company, location and LinkedIn URL, never emails or phones: use people_company_enrich for contact details. ' +
       'Each provider call is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
-    outputSchema: searchResultSchema,
+    outputSchema: searchResultSchema.extend({ columns: columnsField }),
     parameters: searchParameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
@@ -368,7 +369,7 @@ export function registerEnrichTools(
         const code = str(entry.error.code);
         throw new UserError(str(entry.error.message) ?? 'Search failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
-      return withStructured(JSON.stringify(entry.data), entry.data);
+      return listResult('people_company_search', entry.data, isClaudeApp(mcpClient as any, session));
     },
   });
 
