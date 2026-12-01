@@ -501,6 +501,12 @@ export interface FirecrawlMcpServerOptions {
    */
   librarySkills?: boolean;
   /**
+   * ChatGPT only: a PDF from formats "pdf" larger than this many bytes is
+   * returned as its web address instead of embedded; 0 returns every PDF that
+   * way. Unset embeds every PDF.
+   */
+  chatgptFileLinkAboveBytes?: number;
+  /**
    * Also serve protocol revision 2026-07-28 over stdio and Streamable HTTP:
    * `server/discover`, per-request capabilities, multi round-trip requests
    * and MCP Tasks (`firecrawl_agent` and `firecrawl_crawl` run as tasks for
@@ -739,6 +745,7 @@ export function createFirecrawlMcpServer(
     endpointFeedback: options.endpointFeedback ?? true,
     integration: integrationFrom(options.integration),
     librarySkills: options.librarySkills ?? true,
+    chatgptFileLinkAboveBytes: options.chatgptFileLinkAboveBytes,
   };
   const logging = options.logging ?? config.transport === 'httpStream';
 
@@ -1865,10 +1872,21 @@ export function createFirecrawlMcpServer(
     return name === 'codex-mcp-client' || /^codex-mcp-client\//.test(session?.clientUserAgent ?? '');
   }
 
+  // ChatGPT names itself openai-mcp on initialize, in its browser chat and its
+  // desktop app alike. Other OpenAI surfaces add a suffix, such as "(Codex)",
+  // and are not listed. The user agent alone does not tell them apart, so it
+  // counts only when no name is known.
+  const CHATGPT_CLIENT_NAMES = ['openai-mcp'];
+  function pdfLinkAboveBytes(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): number | undefined {
+    const name = client?.version?.name ?? session?.initializeClient?.name;
+    const chatgpt = name === undefined ? /^openai-mcp\//.test(session?.clientUserAgent ?? '') : CHATGPT_CLIENT_NAMES.includes(name);
+    return chatgpt ? config.chatgptFileLinkAboveBytes : undefined;
+  }
+
   // The file reaches the client as an embedded PDF resource, or as its web
   // address for a client that would read the bytes as text; the text and
   // structured content carry the rest of the result.
-  function pdfResult(url: string, data: any, link = false): ContentResult {
+  function pdfResult(url: string, data: any, link = false, linkAboveBytes?: number): ContentResult {
     const { rawHtml, ...rest } = data ?? {};
     if (typeof rawHtml !== 'string' || !Buffer.from(rawHtml.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF-')) {
       const contentType = rest.metadata?.contentType;
@@ -1876,8 +1894,20 @@ export function createFirecrawlMcpServer(
       throw new UserError(message, { success: false, error: { code: 'not_a_pdf', message } });
     }
     const result = structuredText(rest);
+    const bytes = Buffer.byteLength(rawHtml, 'base64');
+    if (linkAboveBytes !== undefined && bytes > linkAboveBytes) {
+      return {
+        ...result,
+        content: [
+          ...result.content,
+          {
+            type: 'text',
+            text: `Firecrawl fetched a valid ${bytes}-byte PDF from ${url}, but it is too large to attach here; give the user that web URL so they can download it directly, instead of rebuilding it through other Firecrawl tools.`,
+          },
+        ],
+      };
+    }
     if (link) {
-      const bytes = Buffer.from(rawHtml, 'base64').length;
       const base = url.split(/[?#]/)[0].split('/').pop()?.replace(/[^\w.-]+/g, '_') || 'document';
       const name = /\.pdf$/i.test(base) ? base : base + '.pdf';
       return {
@@ -2002,7 +2032,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           session
         );
         const data = withoutDiscoveredToolPrices(json?.data ?? json);
-        return pdf ? pdfResult(String(url), data, wantsPdfLink(mcpClient, session)) : structuredText(data);
+        return pdf ? pdfResult(String(url), data, wantsPdfLink(mcpClient, session), pdfLinkAboveBytes(mcpClient, session)) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
@@ -2015,7 +2045,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         { tool: 'firecrawl_scrape', alexandriaTools }
       );
       const data = withoutDiscoveredToolPrices(res);
-      return pdf ? pdfResult(String(url), data, wantsPdfLink(mcpClient, session)) : structuredText(data);
+      return pdf ? pdfResult(String(url), data, wantsPdfLink(mcpClient, session), pdfLinkAboveBytes(mcpClient, session)) : structuredText(data);
     },
   };
   server.addTool({
