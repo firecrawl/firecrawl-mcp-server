@@ -76,7 +76,31 @@ async function start(t) {
     const { resultType, _meta, ...rest } = result;
     return rest;
   };
-  return { byUserAgent, byName };
+  // tools/list as a 2026-07-28 client that names itself in _meta.
+  const listAs = async (name) => {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'user-agent': 'node', 'mcp-method': 'tools/list', 'mcp-protocol-version': '2026-07-28' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/list',
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name, version: '1.0.0' }, 'io.modelcontextprotocol/clientCapabilities': {} } },
+      }),
+    });
+    const text = await response.text();
+    assert.equal(response.status, 200, text);
+    const line = text.split('\n').find((entry) => entry.startsWith('data: '));
+    return JSON.parse(line ? line.slice(6) : text).result.tools;
+  };
+  // tools/list on the 2025 revisions, told by the User-Agent alone.
+  const listByUserAgent = async (userAgent) => {
+    const client = new Client({ name: 'test-client', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL(url), { requestInit: { headers: { 'user-agent': userAgent } } }));
+    t.after(() => client.close());
+    return (await client.listTools()).tools;
+  };
+  return { byUserAgent, byName, listAs, listByUserAgent };
 }
 
 const inline = (data) => ({ content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data });
@@ -142,4 +166,24 @@ test('an answer without a flat results list stays inline for Claude', async (t) 
   const call = (await start(t)).byName('claude-code');
   const grouped = { mode: 'market', results: [], count: 1, employers: [{ company: 'Acme', count: 1, postings: [jobs(1).results[0]] }], credits: 1 };
   assert.deepEqual(await call('jobs_search', { query: 'data engineer', group_by: 'employer' }, grouped), inline(grouped));
+});
+
+const columnsOf = (tools, name) => tools.find((tool) => tool.name === name).outputSchema.properties.columns;
+
+test('only Claude apps see the columns field in the list tools\' output schema; every other caller gets the same tool list as a caller with no name', async (t) => {
+  const server = await start(t);
+  const plain = await server.listByUserAgent('node');
+  assert.equal(columnsOf(plain, 'jobs_search'), undefined);
+  assert.equal(columnsOf(plain, 'people_company_search'), undefined);
+  // Revision 2026-07-28 lists some tools differently for every caller, so its names compare with an unknown one.
+  const modern = await server.listAs('some-client');
+  assert.equal(columnsOf(modern, 'jobs_search'), undefined);
+  for (const name of ['openai-mcp', 'openai-mcp (ChatGPT)', 'codex-mcp-client']) assert.deepEqual(await server.listAs(name), modern, name);
+  for (const userAgent of ['openai-mcp/1.0.0', 'codex-mcp-client/0.166.0']) assert.deepEqual(await server.listByUserAgent(userAgent), plain, userAgent);
+  const others = (tools) => tools.filter((tool) => !['jobs_search', 'people_company_search'].includes(tool.name));
+  for (const [tools, base] of [[await server.listAs('claude-code'), modern], [await server.listAs('Anthropic/ClaudeAI'), modern], [await server.listByUserAgent('Claude-User'), plain], [await server.listByUserAgent('claude-code/2.1.318 (cli)'), plain]]) {
+    assert.equal(columnsOf(tools, 'jobs_search').type, 'array');
+    assert.equal(columnsOf(tools, 'people_company_search').type, 'array');
+    assert.deepEqual(others(tools), others(base));
+  }
 });

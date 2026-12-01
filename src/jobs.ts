@@ -164,7 +164,9 @@ export function registerJobsTools(
       "A company search names the boards it read and what each covers; when no board is found, rows come from job sites and notes says so. boards_only searches employers' own boards only. " +
       'Each provider read is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(JOBS_EXAMPLE) + '.',
-    outputSchema: jobsResultSchema.extend({ columns: columnsField }),
+    outputSchema: jobsResultSchema,
+    // Claude's apps get the file answer, whose structured content adds columns.
+    outputSchemaFor: (client, session) => (isClaudeApp(client, session) ? jobsResultSchema.extend({ columns: columnsField }) : jobsResultSchema),
     parameters: jobsParameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {

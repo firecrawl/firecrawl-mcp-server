@@ -327,7 +327,9 @@ export function registerEnrichTools(
       'With company_domains the search stops at the first provider that finds anyone; otherwise it fills limit across up to three providers. Rows carry name, title, company, location and LinkedIn URL, never emails or phones: use people_company_enrich for contact details. ' +
       'Each provider call is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
-    outputSchema: searchResultSchema.extend({ columns: columnsField }),
+    outputSchema: searchResultSchema,
+    // Claude's apps get the file answer, whose structured content adds columns.
+    outputSchemaFor: (client, session) => (isClaudeApp(client, session) ? searchResultSchema.extend({ columns: columnsField }) : searchResultSchema),
     parameters: searchParameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {

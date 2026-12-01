@@ -189,6 +189,8 @@ export interface Tool<Auth> {
   parameters?: StandardSchemaV1;
   transformInputSchema?: (schema: JsonObject) => JsonObject;
   outputSchema?: StandardSchemaV1;
+  /** The output schema for one caller, in place of outputSchema. */
+  outputSchemaFor?: (client: ToolExecuteContext<Auth>['client'], auth: Auth | undefined) => StandardSchemaV1 | undefined;
   annotations?: { title?: string; [key: string]: unknown };
   _meta?: Record<string, unknown>;
   canAccess?: (auth: Auth) => boolean;
@@ -645,11 +647,20 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       {},
       ...extensions.map((extension) => extension.outputSchemas?.())
     );
-    const outputSchemaOf = (tool: Tool<Auth>) =>
-      Object.hasOwn(outputSchemas, tool.name) ? outputSchemas[tool.name] : tool.outputSchema;
+    const outputSchemaOf = (tool: Tool<Auth>, client: ToolExecuteContext<Auth>['client']) =>
+      Object.hasOwn(outputSchemas, tool.name)
+        ? outputSchemas[tool.name]
+        : tool.outputSchemaFor
+          ? tool.outputSchemaFor(client, session)
+          : tool.outputSchema;
+    const clientOf = (envelope: Record<string, unknown> | undefined): ToolExecuteContext<Auth>['client'] =>
+      envelope?.[CLIENT_INFO_META_KEY]
+        ? { version: envelope[CLIENT_INFO_META_KEY] as { name?: string; version?: string }, perRequest: true }
+        : { version: server.getClientVersion() };
     let toolList: Record<string, unknown>[] | undefined;
 
-    server.setRequestHandler('tools/list', async () => {
+    server.setRequestHandler('tools/list', async (_request, context) => {
+      const client = clientOf(context.mcpReq.envelope as Record<string, unknown> | undefined);
       toolList ??= await Promise.all(
         listed.map(async (tool) => ({
           annotations: tool.annotations,
@@ -662,8 +673,8 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
               )))
             : { additionalProperties: false, properties: {}, type: 'object' },
           name: tool.name,
-          ...(outputSchemaOf(tool) && {
-            outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)),
+          ...(outputSchemaOf(tool, client) && {
+            outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool, client) as never)),
           }),
           ...(tool._meta && { _meta: tool._meta }),
         }))
@@ -671,8 +682,8 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       return { tools: toolList } as never;
     });
 
-    const validateOutput = async (tool: Tool<Auth>, value: unknown) => {
-      const outputSchema = outputSchemaOf(tool);
+    const validateOutput = async (tool: Tool<Auth>, client: ToolExecuteContext<Auth>['client'], value: unknown) => {
+      const outputSchema = outputSchemaOf(tool, client);
       if (!outputSchema) return value;
       const parsed = await outputSchema['~standard'].validate(value);
       if (parsed.issues) {
@@ -730,6 +741,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
             ...(requestState !== undefined ? { requestState } : {}),
           }
         : undefined;
+      const client = clientOf(envelope);
       const run = async (
         extra: Pick<ToolExecuteContext<Auth>, 'task'> = {}
       ): Promise<ToolCallResult> => {
@@ -737,12 +749,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
         try {
           const value = await tool.execute(args, {
             ...extra,
-            client: envelope?.[CLIENT_INFO_META_KEY]
-              ? {
-                  version: envelope[CLIENT_INFO_META_KEY] as { name?: string; version?: string },
-                  perRequest: true,
-                }
-              : { version: server.getClientVersion() },
+            client,
             log: {
               debug: sendLog('debug'),
               error: sendLog('error'),
@@ -795,14 +802,15 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
             result = ContentResultSchema.parse({ content: [value] });
           } else if (typeof value === 'object' && 'content' in value) {
             result = ContentResultSchema.parse(value);
-            if (result.structuredContent !== undefined && outputSchemaOf(tool)) {
+            if (result.structuredContent !== undefined && outputSchemaOf(tool, client)) {
               result.structuredContent = (await validateOutput(
                 tool,
+                client,
                 result.structuredContent
               )) as Record<string, unknown>;
             }
-          } else if (outputSchemaOf(tool)) {
-            const structuredContent = (await validateOutput(tool, value)) as Record<string, unknown>;
+          } else if (outputSchemaOf(tool, client)) {
+            const structuredContent = (await validateOutput(tool, client, value)) as Record<string, unknown>;
             result = ContentResultSchema.parse({
               content: [{ text: JSON.stringify(structuredContent), type: 'text' }],
               structuredContent,

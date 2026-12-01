@@ -9038,7 +9038,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "jobs_search@d8c6838c68ab": {
+  "jobs_search@206a7e3f525b": {
     "annotations": {
       "title": "Search job postings",
       "readOnlyHint": true,
@@ -9939,13 +9939,6 @@
           "items": {
             "type": "string"
           }
-        },
-        "columns": {
-          "description": "When the rows come back as an attached JSON file: the columns of its rows; results then holds the first three rows.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         }
       },
       "additionalProperties": false
@@ -10361,7 +10354,7 @@
       "additionalProperties": false
     }
   },
-  "people_company_search@d1b073cb830f": {
+  "people_company_search@f92da903a36f": {
     "annotations": {
       "title": "Find people or companies",
       "readOnlyHint": true,
@@ -10714,13 +10707,6 @@
         "stopped": {
           "description": "max_credits when a provider was not started for the cap, team_quota when the team ran out of credits.",
           "type": "string"
-        },
-        "columns": {
-          "description": "When the rows come back as an attached JSON file: the columns of its rows; results then holds the first three rows.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
         }
       },
       "additionalProperties": false
