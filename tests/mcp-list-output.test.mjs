@@ -81,6 +81,8 @@ function readCsv(text) {
   return records;
 }
 
+const fileText = (resource) => Buffer.from(resource.blob, 'base64').toString('utf8');
+
 const expectedCells = (list) => {
   const columns = [...new Set(list.flatMap((row) => Object.keys(row)))];
   return [columns, ...list.map((row) => columns.map((key) => (row[key] === undefined ? '' : typeof row[key] === 'object' ? JSON.stringify(row[key]) : String(row[key]))))];
@@ -138,8 +140,8 @@ test('output file attaches the whole table as text/csv and summarizes it', async
   const { resource } = result.content[1];
   assert.equal(resource.mimeType, 'text/csv');
   assert.match(resource.uri, /^firecrawl:\/\/results\/people_company_search-[0-9a-f]{8}\.csv$/);
-  assert.equal(resource.blob, undefined);
-  assert.deepEqual(readCsv(resource.text), expectedCells(PEOPLE.results));
+  assert.equal(resource.text, undefined);
+  assert.deepEqual(readCsv(fileText(resource)), expectedCells(PEOPLE.results));
   const filename = resource.uri.split('/').at(-1);
   const text = result.content[0].text;
   assert.match(text, /2 rows, columns: name, title, company_domain, headcount, source, extra\./);
@@ -153,7 +155,7 @@ test('file keeps only the first three rows in the text and structured content', 
   const { call } = await connect(t, 'file', JOBS);
   const result = await call('jobs_search', { query: 'data engineer' });
   assert.equal(result.content[1].resource.mimeType, 'text/csv');
-  assert.equal(readCsv(result.content[1].resource.text).length, 26);
+  assert.equal(readCsv(fileText(result.content[1].resource)).length, 26);
   assert.deepEqual(result.structuredContent.results, rows.slice(0, 3));
   assert.match(result.content[0].text, /25 rows, columns: .*\nFirst 3 rows:\n/);
   assert.ok(!result.content[0].text.includes('Data engineer 3'));
@@ -195,7 +197,7 @@ for (const [setting, shape] of [['csv-only', 'csv'], ['file-only', 'file']]) {
     } else {
       assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
       assert.equal(result.content[1].resource.mimeType, 'text/csv');
-      assert.deepEqual(readCsv(result.content[1].resource.text), expectedCells(rows));
+      assert.deepEqual(readCsv(fileText(result.content[1].resource)), expectedCells(rows));
     }
     const calls = api.calls.length;
     const refused = await client.callTool({ name: 'jobs_search', arguments: { query: 'data engineer', output: 'json' } });

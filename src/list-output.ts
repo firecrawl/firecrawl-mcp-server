@@ -104,7 +104,7 @@ export function listResult(tool: string, data: any, output: ListOutput): Content
   return {
     content: [
       { type: 'text', text: summary },
-      { type: 'resource', resource: { uri: 'firecrawl://results/' + filename, mimeType: 'text/csv', text: csv } },
+      { type: 'resource', resource: { uri: 'firecrawl://results/' + filename, mimeType: 'text/csv', blob: Buffer.from(csv).toString('base64') } },
     ],
     structuredContent: { ...rest, columns, results: results.slice(0, PREVIEW_ROWS) },
   };
