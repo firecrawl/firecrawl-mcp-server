@@ -133,20 +133,20 @@ test('output csv puts the other fields above a CSV of every row, with no structu
   assert.equal(result.structuredContent, undefined);
 });
 
-test('output file attaches the whole table as text/csv and summarizes it', async (t) => {
+test('output file attaches the whole result as application/json and summarizes it', async (t) => {
   const { call } = await connect(t, 'json', PEOPLE);
   const result = await call('people_company_search', { entity: 'person', filters: { titles: ['CFO'] }, output: 'file' });
   assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
   const { resource } = result.content[1];
-  assert.equal(resource.mimeType, 'text/csv');
-  assert.match(resource.uri, /^firecrawl:\/\/results\/people_company_search-[0-9a-f]{8}\.csv$/);
+  assert.equal(resource.mimeType, 'application/json');
+  assert.match(resource.uri, /^firecrawl:\/\/results\/people_company_search-[0-9a-f]{8}\.json$/);
   assert.equal(resource.text, undefined);
-  assert.deepEqual(readCsv(fileText(resource)), expectedCells(PEOPLE.results));
+  assert.equal(fileText(resource), JSON.stringify(PEOPLE));
   const filename = resource.uri.split('/').at(-1);
   const text = result.content[0].text;
   assert.match(text, /2 rows, columns: name, title, company_domain, headcount, source, extra\./);
   assert.ok(text.includes('Grace Hopper,CTO,,,leadsforge,"{""tags"":[""a"",""b""]}"'));
-  assert.ok(text.endsWith('The full table, all 2 rows, is in the attached file ' + filename + '.'));
+  assert.ok(text.endsWith('The full result, all 2 rows as JSON, is in the attached file ' + filename + '.'));
   assert.deepEqual(result.structuredContent.columns, ['name', 'title', 'company_domain', 'headcount', 'source', 'extra']);
   assert.equal(result.structuredContent.count, 2);
 });
@@ -154,8 +154,8 @@ test('output file attaches the whole table as text/csv and summarizes it', async
 test('file keeps only the first three rows in the text and structured content', async (t) => {
   const { call } = await connect(t, 'file', JOBS);
   const result = await call('jobs_search', { query: 'data engineer' });
-  assert.equal(result.content[1].resource.mimeType, 'text/csv');
-  assert.equal(readCsv(fileText(result.content[1].resource)).length, 26);
+  assert.equal(result.content[1].resource.mimeType, 'application/json');
+  assert.deepEqual(JSON.parse(fileText(result.content[1].resource)), JOBS);
   assert.deepEqual(result.structuredContent.results, rows.slice(0, 3));
   assert.match(result.content[0].text, /25 rows, columns: .*\nFirst 3 rows:\n/);
   assert.ok(!result.content[0].text.includes('Data engineer 3'));
@@ -196,8 +196,8 @@ for (const [setting, shape] of [['csv-only', 'csv'], ['file-only', 'file']]) {
       assert.equal(result.structuredContent, undefined);
     } else {
       assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
-      assert.equal(result.content[1].resource.mimeType, 'text/csv');
-      assert.deepEqual(readCsv(fileText(result.content[1].resource)), expectedCells(rows));
+      assert.equal(result.content[1].resource.mimeType, 'application/json');
+      assert.equal(fileText(result.content[1].resource), JSON.stringify(JOBS));
     }
     const calls = api.calls.length;
     const refused = await client.callTool({ name: 'jobs_search', arguments: { query: 'data engineer', output: 'json' } });

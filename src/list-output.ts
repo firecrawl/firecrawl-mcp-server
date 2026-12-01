@@ -91,20 +91,20 @@ export function listResult(tool: string, data: any, output: ListOutput): Content
 
   if (output === 'csv') return { content: [{ type: 'text', text: (head ? head + '\n\n' : '') + csv }] };
 
-  const filename = tool + '-' + randomUUID().slice(0, 8) + '.csv';
+  const filename = tool + '-' + randomUUID().slice(0, 8) + '.json';
   const summary = [
     head,
     results.length + ' rows, columns: ' + columns.join(', ') + '.',
     results.length > PREVIEW_ROWS ? 'First ' + PREVIEW_ROWS + ' rows:' : 'Rows:',
     toCsv(results.slice(0, PREVIEW_ROWS)).csv.trimEnd(),
-    'The full table, all ' + results.length + ' rows, is in the attached file ' + filename + '.',
+    'The full result, all ' + results.length + ' rows as JSON, is in the attached file ' + filename + '.',
   ]
     .filter(Boolean)
     .join('\n');
   return {
     content: [
       { type: 'text', text: summary },
-      { type: 'resource', resource: { uri: 'firecrawl://results/' + filename, mimeType: 'text/csv', blob: Buffer.from(csv).toString('base64') } },
+      { type: 'resource', resource: { uri: 'firecrawl://results/' + filename, mimeType: 'application/json', blob: Buffer.from(JSON.stringify(data)).toString('base64') } },
     ],
     structuredContent: { ...rest, columns, results: results.slice(0, PREVIEW_ROWS) },
   };
