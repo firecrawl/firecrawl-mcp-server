@@ -1841,8 +1841,7 @@ export function createFirecrawlMcpServer(
   // formats ["pdf"] returns the original file: the request asks for rawHtml with
   // an empty parsers list, under which the API sends a PDF's own bytes,
   // base64-encoded. Its cache does not yet tell parsed results from unparsed
-  // ones, so the request skips the cache; an API of the server's own, which
-  // keeps no cache, does not take maxAge at all.
+  // ones, so the request skips the cache.
   function pdfRequest(options: Record<string, unknown>): Record<string, unknown> {
     const refuse = (message: string) => {
       throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
@@ -1855,7 +1854,16 @@ export function createFirecrawlMcpServer(
     if (parsers?.length || Object.keys(pdfOptions).length > 0) {
       refuse('formats "pdf" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
     }
-    return { ...options, formats: ['rawHtml'], parsers: [], ...(config.ownApi ? {} : { maxAge: 0 }) };
+    return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
+  }
+
+  // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
+  // maxAge with a 400. A server outside safe mode that hears this, on stdio or
+  // HTTP, sends the request again without it, and leaves it out from then on.
+  let apiRefusesMaxAge = false;
+  function refusesMaxAge(error: unknown): boolean {
+    const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
+    return status === 400 && typeof message === 'string' && /unrecognized key\(s\)[^)]*\bmaxAge\b/i.test(message);
   }
 
   // The file reaches the client as an embedded PDF resource, and the text and
@@ -1983,14 +1991,26 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
-      const res = await relayTermsRequired(
-        () =>
-          client.scrape(String(url), {
-            ...cleaned,
-            origin,
-          } as any),
-        { tool: 'firecrawl_scrape', alexandriaTools }
-      );
+      const scrape = (body: Record<string, unknown>) =>
+        relayTermsRequired(
+          () =>
+            client.scrape(String(url), {
+              ...body,
+              origin,
+            } as any),
+          { tool: 'firecrawl_scrape', alexandriaTools }
+        );
+      const withoutMaxAge: Record<string, unknown> = { ...cleaned };
+      delete withoutMaxAge.maxAge;
+      const selfHostedPdf = pdf && !config.safeMode;
+      let res;
+      try {
+        res = await scrape(selfHostedPdf && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+      } catch (error) {
+        if (!selfHostedPdf || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        apiRefusesMaxAge = true;
+        res = await scrape(withoutMaxAge);
+      }
       const data = withoutDiscoveredToolPrices(res);
       return pdf ? pdfResult(String(url), data) : structuredText(data);
     },
