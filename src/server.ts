@@ -1877,7 +1877,7 @@ export function createFirecrawlMcpServer(
     }
     const result = structuredText(rest);
     if (link) {
-      const bytes = Buffer.from(rawHtml, 'base64').length;
+      const bytes = Buffer.byteLength(rawHtml, 'base64');
       const base = url.split(/[?#]/)[0].split('/').pop()?.replace(/[^\w.-]+/g, '_') || 'document';
       const name = /\.pdf$/i.test(base) ? base : base + '.pdf';
       return {
@@ -1886,7 +1886,7 @@ export function createFirecrawlMcpServer(
           ...result.content,
           {
             type: 'text',
-            text: `Firecrawl fetched a valid ${bytes}-byte PDF from ${url}. The file is not attached and this server cannot return its bytes; to save it, download that web URL directly, e.g. curl -L -o ${name} '${url.replaceAll("'", '%27')}'. Try that download even if you expect network access to be blocked; if it fails, tell the user the file could not be saved and give them the URL instead of rebuilding it through other Firecrawl tools.`,
+            text: `Firecrawl fetched a valid ${bytes}-byte PDF from ${url}. The file is not attached and this server cannot return its bytes; to save it, download that web URL directly, e.g. curl -L -o ${name} '${url.replaceAll("'", "'\\''")}'. Try that download even if you expect network access to be blocked; if it fails, tell the user the file could not be saved and give them the URL instead of rebuilding it through other Firecrawl tools.`,
           },
         ],
       };

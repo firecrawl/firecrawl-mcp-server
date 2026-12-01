@@ -255,9 +255,9 @@ test('formats pdf gives Codex the file\'s web address instead of its bytes', asy
   });
   await server.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
   t.after(() => server.stop());
-  const scrapeAs = async (name, url) => {
+  const scrapeAs = async (name, url, agent = name) => {
     const client = new Client({ name, version: '1.0.0' });
-    const headers = { 'user-agent': name + '/1.0.0' };
+    const headers = { 'user-agent': agent + '/1.0.0' };
     await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'), { requestInit: { headers } }));
     t.after(() => client.close());
     return client.callTool({ name: 'firecrawl_scrape', arguments: { url, formats: ['pdf'] } });
@@ -272,7 +272,11 @@ test('formats pdf gives Codex the file\'s web address instead of its bytes', asy
   assert.deepEqual(codex.structuredContent, { metadata: { scrapeId: 'job-1', contentType: 'application/pdf' } });
 
   const bare = (await scrapeAs('codex-mcp-client', "https://example.com/it's")).content[1];
-  assert.match(bare.text, /curl -L -o it_s\.pdf 'https:\/\/example\.com\/it%27s'\. /);
+  assert.ok(bare.text.includes("curl -L -o it_s.pdf 'https://example.com/it'\\''s'. "), bare.text);
+
+  const byAgent = await scrapeAs('some-client', PDF_URL, 'codex-mcp-client');
+  assert.deepEqual(byAgent.content.map((part) => part.type), ['text', 'text']);
+  assert.match(byAgent.content[1].text, /curl -L -o paper\.pdf 'https:\/\/example\.com\/paper\.pdf'\. /);
 
   const other = await scrapeAs('claude-code', PDF_URL);
   assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: rawHtml } });
