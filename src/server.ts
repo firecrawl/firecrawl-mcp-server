@@ -207,7 +207,7 @@ export interface SessionData {
    * The client a call names in its `_meta` clientInfo on a protocol revision
    * that does not pass it to tools. Set by an embedder that reads it.
    */
-  callClient?: { name?: string; version?: string };
+  callClient?: { name: string; version?: string };
   /**
    * The OAuth client id the access token was issued to. A metadata URL id
    * names the product; read only when the User-Agent names a runtime.
