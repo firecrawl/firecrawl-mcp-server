@@ -83,6 +83,7 @@ import {
   type AlexandriaTools,
 } from './alexandria';
 import { alexandriaOutput } from './alexandria-output';
+import { createSiteProviderLookup, siteProviderHint } from './site-providers.js';
 import { FeedbackTokenRegistry, FeedbackTokenStore, withFeedbackRefs } from './alexandria-feedback-tokens.js';
 import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
@@ -508,6 +509,11 @@ export interface FirecrawlMcpServerOptions {
    * before. Defaults to false.
    */
   modernProtocol?: boolean;
+  /**
+   * A keyed URL scrape looks up Alexandria providers for the page's host and
+   * names one in `agent_hints`. Defaults to false.
+   */
+  scrapeProviderHints?: boolean;
   /** Extension hooks. Unstable: may change in any release. */
   unstable_hooks?: FirecrawlMcpServerHooks;
 }
@@ -738,9 +744,11 @@ export function createFirecrawlMcpServer(
     searchFeedback: options.searchFeedback ?? true,
     endpointFeedback: options.endpointFeedback ?? true,
     integration: integrationFrom(options.integration),
+    scrapeProviderHints: options.scrapeProviderHints ?? false,
     librarySkills: options.librarySkills ?? true,
   };
   const logging = options.logging ?? config.transport === 'httpStream';
+  const lookupSiteProviders = createSiteProviderLookup();
 
   // Which names the Alexandria tools go by. `dedicated`: alexandria_library_search
   // and alexandria_library_read; firecrawl_scrape lists a page URL only and
@@ -1991,6 +1999,23 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
+      const hintDeadline = Date.now() + 500;
+      const siteProviders =
+        config.scrapeProviderHints &&
+        !pdf &&
+        !cleaned.lockdown &&
+        cleaned.domainTools !== true &&
+        cleaned.zeroDataRetention !== true
+          ? lookupSiteProviders(
+              String(url),
+              hooks.outboundRequest?.(session)?.credential ?? session?.firecrawlApiKey,
+              (body, timeoutMs) =>
+              (client as any).http.post('/exchange/skills/resolve', body, {
+                headers: originHeaders(origin),
+                timeoutMs,
+              })
+            )
+          : undefined;
       const scrape = (body: Record<string, unknown>) =>
         relayTermsRequired(
           () =>
@@ -2012,7 +2037,9 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         res = await scrape(withoutMaxAge);
       }
       const data = withoutDiscoveredToolPrices(res);
-      return pdf ? pdfResult(String(url), data) : structuredText(data);
+      if (pdf) return pdfResult(String(url), data);
+      const hint = siteProviders && (await siteProviderHint(siteProviders, hintDeadline, alexandriaTools));
+      return structuredText(hint ? { ...data, agent_hints: [hint] } : data);
     },
   };
   server.addTool({
