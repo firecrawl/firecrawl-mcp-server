@@ -30,8 +30,17 @@ export function listOutputSetting(value = process.env.FIRECRAWL_MCP_LIST_OUTPUT)
   return SHAPES.includes(shape as ListOutput) ? { offered: true, fallback: shape as ListOutput } : { offered: false, fallback: 'json' };
 }
 
-/** The output schema names the file shape's columns wherever that shape can be served. */
-export const servesColumns = (setting: ListOutputSetting) => setting.offered || setting.fallback === 'file';
+/**
+ * The output schema a list tool declares. A CSV answer carries its rows in the
+ * text block alone, with no structured content, and a client refuses a result
+ * without structured content from a tool that declares an output schema, so no
+ * schema is declared wherever a CSV answer can be served. The file shape's
+ * schema names its columns.
+ */
+export function listOutputSchema<T extends z.ZodObject>(setting: ListOutputSetting, schema: T) {
+  if (setting.offered || setting.fallback === 'csv') return undefined;
+  return setting.fallback === 'file' ? schema.extend({ columns: columnsField }) : schema;
+}
 
 export function outputParameter(setting: ListOutputSetting) {
   return z
@@ -80,7 +89,7 @@ export function listResult(tool: string, data: any, output: ListOutput): Content
   const { columns, csv } = toCsv(results);
   const head = metaLines(rest);
 
-  if (output === 'csv') return { content: [{ type: 'text', text: (head ? head + '\n\n' : '') + csv }], structuredContent: rest };
+  if (output === 'csv') return { content: [{ type: 'text', text: (head ? head + '\n\n' : '') + csv }] };
 
   const filename = tool + '-' + randomUUID().slice(0, 8) + '.csv';
   const summary = [

@@ -108,9 +108,18 @@ test('set to json, output is offered and the default answer is unchanged', async
   }
   const result = await call('jobs_search', { query: 'data engineer' });
   assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify(JOBS) }]);
+  assert.deepEqual(result.structuredContent, JOBS);
 });
 
-test('output csv puts the other fields above a CSV of every row, and structured content leaves the rows out', async (t) => {
+test('wherever a CSV answer can be served, the list tools declare no output schema', async (t) => {
+  for (const setting of ['json', 'csv', 'file', 'csv-only']) {
+    const { listed } = await connect(t, setting, JOBS);
+    for (const name of ['jobs_search', 'people_company_search'])
+      assert.equal(listed.find((entry) => entry.name === name).outputSchema, undefined, setting + ' ' + name);
+  }
+});
+
+test('output csv puts the other fields above a CSV of every row, with no structured content', async (t) => {
   const { call, api } = await connect(t, 'json', JOBS);
   const result = await call('jobs_search', { query: 'data engineer', limit: 25, output: 'csv' });
   assert.ok(!('output' in api.calls[0].options), 'output is not sent to the API');
@@ -119,13 +128,11 @@ test('output csv puts the other fields above a CSV of every row, and structured 
   assert.equal(head, ['mode: market', 'count: 25', 'next_cursor: c2', 'providers: ' + JSON.stringify(JOBS.providers), 'credits: 5', 'notes: ["Rows come from job sites."]'].join('\n'));
   assert.deepEqual(readCsv(csv), expectedCells(rows));
   assert.deepEqual(readCsv(csv)[0], ['status', 'title', 'company', 'location', 'remote', 'url', 'salary']);
-  const { results, ...rest } = JOBS;
-  assert.deepEqual(result.structuredContent, rest);
+  assert.equal(result.structuredContent, undefined);
 });
 
 test('output file attaches the whole table as text/csv and summarizes it', async (t) => {
-  const { call, listed } = await connect(t, 'json', PEOPLE);
-  assert.ok('columns' in listed.find((tool) => tool.name === 'people_company_search').outputSchema.properties);
+  const { call } = await connect(t, 'json', PEOPLE);
   const result = await call('people_company_search', { entity: 'person', filters: { titles: ['CFO'] }, output: 'file' });
   assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
   const { resource } = result.content[1];
@@ -177,13 +184,14 @@ for (const [setting, shape] of [['csv-only', 'csv'], ['file-only', 'file']]) {
       const tool = listed.find((entry) => entry.name === name);
       assert.ok(!('output' in tool.inputSchema.properties), name);
       assert.doesNotMatch(tool.description, /\boutput\b/, name);
-      assert.equal('columns' in tool.outputSchema.properties, shape === 'file', name);
+      if (shape === 'file') assert.ok('columns' in tool.outputSchema.properties, name);
+      else assert.equal(tool.outputSchema, undefined, name);
     }
     const result = await call('jobs_search', { query: 'data engineer', limit: 25 });
     if (shape === 'csv') {
       assert.equal(result.content.length, 1);
       assert.deepEqual(readCsv(result.content[0].text.split('\n\n')[1]), expectedCells(rows));
-      assert.equal(result.structuredContent.results, undefined);
+      assert.equal(result.structuredContent, undefined);
     } else {
       assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
       assert.equal(result.content[1].resource.mimeType, 'text/csv');
