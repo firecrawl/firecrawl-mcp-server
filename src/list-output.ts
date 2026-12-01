@@ -54,6 +54,14 @@ export function outputParameter(setting: ListOutputSetting) {
 export const columnsField = z.array(z.string()).optional().describe('When the rows come back as an attached CSV file: the columns of the table; results then holds its first three rows.');
 
 const PREVIEW_ROWS = 3;
+const RESULTS = 'firecrawl://results/';
+
+/** The attached file is never stored: a read of its URI says where its contents went. */
+export function unservedResultFile(uri: string): string | undefined {
+  if (!uri.startsWith(RESULTS)) return undefined;
+  const rows = new URL(uri).searchParams.get('rows');
+  return 'This file is not stored on the server; its full contents' + (rows ? ' (' + rows + ' rows)' : '') + ' were embedded in the tool result that named it.';
+}
 
 function cell(value: unknown): string {
   if (value === undefined || value === null) return '';
@@ -104,7 +112,7 @@ export function listResult(tool: string, data: any, output: ListOutput): Content
   return {
     content: [
       { type: 'text', text: summary },
-      { type: 'resource', resource: { uri: 'firecrawl://results/' + filename, mimeType: 'text/csv', text: csv } },
+      { type: 'resource', resource: { uri: RESULTS + filename + '?rows=' + results.length, mimeType: 'text/csv', text: csv } },
     ],
     structuredContent: { ...rest, columns, results: results.slice(0, PREVIEW_ROWS) },
   };

@@ -50,6 +50,7 @@ import {
   structuredText,
   withStructured,
 } from './tool-output';
+import { unservedResultFile } from './list-output';
 import {
   findToolsSchema,
   findToolsOptions,
@@ -826,6 +827,7 @@ export function createFirecrawlMcpServer(
     ...(hooks.oauth ? { oauth: { protectedResource: hooks.oauth.protectedResource } } : {}),
     authenticate,
     modern: options.modernProtocol ?? false,
+    unservedResource: unservedResultFile,
     extensions: [
       tasksExtension<SessionData>(
         {

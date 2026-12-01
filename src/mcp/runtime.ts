@@ -297,6 +297,8 @@ export interface RuntimeOptions<Auth> {
   modern?: boolean;
   /** Extensions of the 2026-07-28 revision. */
   extensions?: McpExtension<Auth>[];
+  /** Why a URI the server names but does not serve cannot be read, for the not-found error. */
+  unservedResource?: (uri: string) => string | undefined;
 }
 
 export type StartOptions =
@@ -856,8 +858,10 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       const resource = resources.get(request.params.uri);
       if (!resource) {
         throw mcpError(
-          -32601,
-          `Resource not found: '${request.params.uri}'. Available resources: ${[...resources.keys()].join(', ') || 'none'}`
+          -32602,
+          this.#options.unservedResource?.(request.params.uri) ??
+            `Resource not found: '${request.params.uri}'. Available resources: ${[...resources.keys()].join(', ') || 'none'}`,
+          { uri: request.params.uri }
         );
       }
       let loaded: ResourceResult | ResourceResult[];

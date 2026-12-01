@@ -137,10 +137,10 @@ test('output file attaches the whole table as text/csv and summarizes it', async
   assert.deepEqual(result.content.map((part) => part.type), ['text', 'resource']);
   const { resource } = result.content[1];
   assert.equal(resource.mimeType, 'text/csv');
-  assert.match(resource.uri, /^firecrawl:\/\/results\/people_company_search-[0-9a-f]{8}\.csv$/);
+  assert.match(resource.uri, /^firecrawl:\/\/results\/people_company_search-[0-9a-f]{8}\.csv\?rows=2$/);
   assert.equal(resource.blob, undefined);
   assert.deepEqual(readCsv(resource.text), expectedCells(PEOPLE.results));
-  const filename = resource.uri.split('/').at(-1);
+  const filename = resource.uri.split('/').at(-1).split('?')[0];
   const text = result.content[0].text;
   assert.match(text, /2 rows, columns: name, title, company_domain, headcount, source, extra\./);
   assert.ok(text.includes('Grace Hopper,CTO,,,leadsforge,"{""tags"":[""a"",""b""]}"'));
@@ -203,3 +203,34 @@ for (const [setting, shape] of [['csv-only', 'csv'], ['file-only', 'file']]) {
     assert.equal(api.calls.length, calls, 'a refused call reaches no API');
   });
 }
+
+test('a read of an attached file says its contents were embedded, with the not-found error', async (t) => {
+  const before = process.env.FIRECRAWL_MCP_LIST_OUTPUT;
+  process.env.FIRECRAWL_MCP_LIST_OUTPUT = 'file-only';
+  t.after(() => {
+    if (before === undefined) delete process.env.FIRECRAWL_MCP_LIST_OUTPUT;
+    else process.env.FIRECRAWL_MCP_LIST_OUTPUT = before;
+  });
+  const api = await startApi(t, JOBS);
+  const port = await getFreePort();
+  const instance = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    unstable_hooks: {
+      authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-test' }),
+      registerResources: (registrar) => registrar.addResource({ uri: 'ui://test/view.html', name: 'View', mimeType: 'text/html', load: async () => ({ text: '<html></html>' }) }),
+    },
+  });
+  await instance.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => instance.stop());
+  const client = new Client({ name: 'list-output-test', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp')));
+  t.after(() => client.close());
+  const { uri } = (await client.callTool({ name: 'jobs_search', arguments: { query: 'data engineer' } })).content[1].resource;
+  await assert.rejects(client.readResource({ uri }), (error) => {
+    assert.equal(error.code, -32602);
+    assert.match(error.message, /This file is not stored on the server; its full contents \(25 rows\) were embedded in the tool result that named it\.$/);
+    return true;
+  });
+  await assert.rejects(client.readResource({ uri: 'ui://test/other.html' }), (error) => error.code === -32602 && /Resource not found: 'ui:\/\/test\/other\.html'/.test(error.message));
+});
