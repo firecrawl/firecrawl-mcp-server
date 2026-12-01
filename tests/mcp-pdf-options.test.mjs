@@ -409,11 +409,11 @@ test('formats file on hosted surfaces asks for rawBase64 and does not retry a re
 
 
 // ChatGPT (openai-mcp, or "openai-mcp (ChatGPT)") gets an error for a file
-// larger than 1 MiB by its own size, naming the call that reads its contents;
+// larger than 1,500,000 bytes by its own size, naming the call that reads its contents;
 // at or below that it gets the embedded file. Every other client gets the
 // embedded file at every size.
 test('formats file refuses ChatGPT a file above the size limit and names the call that reads it', async (t) => {
-  const LIMIT = 1_048_576;
+  const LIMIT = 1_500_000;
   const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   const blobs = {
     above: Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(LIMIT + 1 - 9)]).toString('base64'),
@@ -452,14 +452,14 @@ test('formats file refuses ChatGPT a file above the size limit and names the cal
     for (const formats of [['file'], ['pdf']]) {
       const refused = await scrapeAs(name, urls.above, formats);
       assert.equal(refused.isError, true, name);
-      assert.equal(refused.content[0].text, 'This PDF is 1.0 MB, too large to return as a file in ChatGPT. To read its contents, call firecrawl_scrape on the same URL with formats ["rawHtml"] and parsers ["pdf"].', name);
+      assert.equal(refused.content[0].text, 'This PDF is 1.5 MB, too large to return as a file in ChatGPT. To read its contents, call firecrawl_scrape on the same URL with formats ["rawHtml"] and parsers ["pdf"].', name);
       assert.equal(refused.structuredContent?.error?.code, 'file_too_large', name);
       assert.ok(!JSON.stringify(refused).includes(blobs.above.slice(0, 64)), 'no file bytes reach ChatGPT');
     }
     embedded(await scrapeAs(name, urls.at), 'at', `${name} at the limit`);
     const office = await scrapeAs(name, urls.docx);
     assert.equal(office.isError, true, name);
-    assert.equal(office.content[0].text, 'This .docx file is 2.1 MB, too large to return as a file in ChatGPT. To read its contents, call firecrawl_scrape on the same URL with formats ["markdown"].', name);
+    assert.equal(office.content[0].text, 'This .docx file is 3.0 MB, too large to return as a file in ChatGPT. To read its contents, call firecrawl_scrape on the same URL with formats ["markdown"].', name);
   }
   for (const name of ['openai-mcp (Codex)', 'codex-mcp-client', 'claude-code']) {
     embedded(await scrapeAs(name, urls.above), 'above', name);

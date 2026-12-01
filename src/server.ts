@@ -1894,7 +1894,7 @@ export function createFirecrawlMcpServer(
   // known. A file larger than CHATGPT_FILE_LIMIT_BYTES, by its own size, is not
   // returned to ChatGPT; the error names the call that reads its contents.
   const CHATGPT_CLIENT_NAMES = ['openai-mcp', 'openai-mcp (ChatGPT)'];
-  const CHATGPT_FILE_LIMIT_BYTES = 1_048_576;
+  const CHATGPT_FILE_LIMIT_BYTES = 1_500_000;
   function fileLimitBytes(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): number | undefined {
     const name = client?.version?.name ?? session?.initializeClient?.name;
     const chatgpt = name === undefined ? /^openai-mcp\//.test(session?.clientUserAgent ?? '') : CHATGPT_CLIENT_NAMES.includes(name);
