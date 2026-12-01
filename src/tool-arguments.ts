@@ -56,6 +56,7 @@ const OPTION_FIELDS: Record<string, Record<string, string>> = {
     json: 'jsonOptions',
     query: 'queryOptions',
     screenshot: 'screenshotOptions',
+    video: 'videoOptions',
   },
   parsers: { pdf: 'pdfOptions' },
 };

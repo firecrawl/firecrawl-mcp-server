@@ -1186,6 +1186,9 @@ export function createFirecrawlMcpServer(
       } else if (fmt === 'screenshot' && args.screenshotOptions) {
         const ssOpts = args.screenshotOptions as Record<string, unknown>;
         result.push({ type: 'screenshot', ...ssOpts });
+      } else if (fmt === 'video' && args.videoOptions) {
+        const videoOpts = args.videoOptions as Record<string, unknown>;
+        result.push({ type: 'video', ...videoOpts });
       } else {
         result.push(fmt as unknown as Record<string, unknown>);
       }
@@ -1263,6 +1266,7 @@ export function createFirecrawlMcpServer(
     delete out.jsonOptions;
     delete out.queryOptions;
     delete out.screenshotOptions;
+    delete out.videoOptions;
     delete out.pdfOptions;
 
     return out;
@@ -1285,6 +1289,7 @@ export function createFirecrawlMcpServer(
           'json',
           'query',
           'audio',
+          'video',
         ])
       )
       .optional(),
@@ -1305,6 +1310,14 @@ export function createFirecrawlMcpServer(
         fullPage: z.boolean().optional(),
         quality: z.number().optional(),
         viewport: z.object({ width: z.number(), height: z.number() }).optional(),
+      })
+      .optional(),
+    videoOptions: z
+      .object({
+        maxResolution: z
+          .enum(['144p', '240p', '360p', '480p', '720p', '1080p', '1440p', '2160p'])
+          .optional()
+          .describe('Highest video resolution to return with the "video" format; best quality when omitted.'),
       })
       .optional(),
     parsers: z.array(z.enum(['pdf'])).optional(),

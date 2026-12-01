@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.43.0] - Unreleased
+
+### Added
+
+- The `video` format, with `videoOptions.maxResolution` to cap the resolution of the returned video at one of `144p`, `240p`, `360p`, `480p`, `720p`, `1080p`, `1440p` or `2160p`. It is sent to the API as `{ type: "video", maxResolution }` from `firecrawl_scrape`, `firecrawl_interact` and the `scrapeOptions` of `firecrawl_crawl`. Search results take no video, and the API refuses it there. A typed `{ type: "video", maxResolution }` entry in `formats` is read as `videoOptions`, as `screenshot` options are. Leaving `maxResolution` out keeps the best quality; a value outside the presets is refused before the API is called.
+
 ## [3.42.0] - 2026-11-27
 
 ### Added
