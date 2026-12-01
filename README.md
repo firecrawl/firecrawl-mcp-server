@@ -8,7 +8,9 @@
 
 # Firecrawl MCP Server
 
-A Model Context Protocol (MCP) server that brings [Firecrawl](https://github.com/firecrawl/firecrawl), the context API for AI agents, to MCP-compatible clients: search, scrape, and interact with the live web and get back clean Markdown or structured data.
+[Firecrawl](https://github.com/firecrawl/firecrawl) is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else. On the web, your agent can search, read any page and act on it. In Alexandria, it calls data providers for company filings, court records, research papers and more, and gets the answer from the source. It works with one Firecrawl account, through OAuth or an API key, in the tools you already use.
+
+This MCP server brings Firecrawl to any MCP client. Connect through the MCP server, the CLI, the SDKs or the API, all with one Firecrawl account. In Alexandria, discover a data tool, check its inputs, then run it.
 
 > Big thanks to [@vrknetha](https://github.com/vrknetha), [@knacklabs](https://www.knacklabs.ai) for the initial implementation!
 
@@ -1372,6 +1374,7 @@ Options mirror the CLI's environment variables: `apiUrl`, `apiKey`, `transport`,
 | `toolFilter(name)` | Leave built-in tools out of the instance. |
 | `skills` | Agent Skills to serve through the MCP Skills extension (`io.modelcontextprotocol/skills`) on protocol revision 2026-07-28 with `modernProtocol` on: each `{ path, files }` is listed by `skills/list` in the given order as `skill://<path>/SKILL.md`, and its files are read with `resources/read`. `serveSkills(session)` limits them to the sessions it returns true for. |
 | `configureHttp(app)` | Add HTTP routes. |
+| `extensions` | Extensions of protocol revision 2026-07-28 (`McpExtension`), advertised in `server/discover`. Set up only when the top-level `modernProtocol: true` option of `createFirecrawlMcpServer` is set. `nameHeaders` maps each method to the `params` field its `Mcp-Name` header must mirror. |
 | `oauth.protectedResource` | Serve OAuth protected-resource metadata. |
 
 The server is built on the official MCP TypeScript SDK (`@modelcontextprotocol/server`). Use the types exported from `firecrawl-mcp/server` (`Session`, `ToolDefinition`, `ToolRegistrar`, `FirecrawlMcpServerHooks` and others) rather than the SDK's own.
@@ -1515,7 +1518,7 @@ This uses authenticated `POST /v2/feedback`, without a job ID. It must arrive wi
 
 #### Per-call feedback tokens
 
-Alexandria provider call results can carry a `feedbackToken` so ratings are attributed to the calls they are about. The server keeps each token per MCP session (keyed by the `Mcp-Session-Id` and the caller's credential, or by the credential alone when the client sends no session id; at most 20 tokens, dropped after 24 hours) and shows the agent a short `feedbackRef` such as `c3` in its place, so long tokens never reach the model. `firecrawl_feedback` sends the session's tokens with every Alexandria rating, so the overall `rating` covers every retained tokenized call in the session, and accepts an optional `callRatings` array to rate individual calls by their ref:
+Alexandria provider call results can carry a `feedbackToken` so ratings are attributed to the calls they are about. A call that carries a token or an API-issued ref is shown with a short `feedbackRef` of at most 32 characters; a call with neither, such as a zero-data-retention result, has none. When the API issues one, it resolves on the API side, so a rating resolves on any server instance and under any of the team's credentials (the API accepts a ref only for the team it was issued to), which a stateless, multi-instance deployment needs. When the API issues none, the server shows a ref derived from the token, which only the server instance holding the token can resolve; a rating by a ref the instance does not hold is listed in the response note. The server also keeps each token per MCP session (keyed by the `Mcp-Session-Id` and the caller's credential, or by the credential alone when the client sends no session id; at most 20 tokens, dropped after 24 hours). `firecrawl_feedback` sends the session's tokens with every Alexandria rating, so the overall `rating` covers every retained tokenized call in the session, and accepts an optional `callRatings` array to rate individual calls by their ref:
 
 ```json
 {
@@ -1524,12 +1527,12 @@ Alexandria provider call results can carry a `feedbackToken` so ratings are attr
   "requestedWebsite": { "url": "https://example.com", "requestedFunctionality": "Find records" },
   "rationale": "The search call worked, the detail call failed",
   "callRatings": [
-    { "ref": "c1", "rating": "good" },
-    { "ref": "c2", "rating": "bad" }
+    { "ref": "<feedbackRef of the search call>", "rating": "good" },
+    { "ref": "<feedbackRef of the detail call>", "rating": "bad" }
   ]
 }
 ```
 
-Refs that are unknown or expired are ignored, and the result says so in `note`. A successful submission clears the tokens it sent, so the next rating covers only new calls. Results that carry no token (for example under zero data retention) keep working as before.
+Refs the API cannot verify (expired, malformed, or another team's) are counted in `rejectedTokens`. A successful submission clears the tokens it sent, so the next rating covers only new calls. Results that carry no token (for example under zero data retention) keep working as before.
 
 Eligible Alexandria execution and discovery results include a `feedbackTool` pointer with the tool name and a skeleton of the arguments. The pointer is omitted for Firecrawl-internal calls such as `bash` and when `firecrawl_feedback` is not registered (`FIRECRAWL_NO_ENDPOINT_FEEDBACK` or keyless startup).

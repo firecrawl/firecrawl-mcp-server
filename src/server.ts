@@ -14,6 +14,7 @@ import {
   type ContentResult,
   type DeferredResult,
   type Logger,
+  type McpExtension,
   McpRuntime,
   type ModernRequest,
   type Tool,
@@ -463,6 +464,11 @@ export interface FirecrawlMcpServerHooks {
   listEarlierAlexandriaTools?: boolean;
   /** Adds HTTP routes. Runs before the built-in routes, so its routes win. */
   configureHttp?: (app: HttpApp) => void;
+  /**
+   * Extensions of protocol revision 2026-07-28 served after the built-in ones,
+   * advertised in `server/discover`. Needs `modernProtocol`.
+   */
+  extensions?: McpExtension<SessionData>[];
   /** Serve OAuth protected-resource metadata for this instance. */
   oauth?: { protectedResource: ProtectedResourceMetadata };
 }
@@ -554,8 +560,8 @@ export interface FirecrawlMcpServer {
  * entry point.
  */
 export { normalizeHeader, withoutTrailingSlash } from './headers.js';
-export { acceptedContent, inputRequired, inputResponse } from '@modelcontextprotocol/server';
-export type { DeferredResult, ModernRequest } from './mcp/runtime.js';
+export { acceptedContent, inputRequired, inputResponse, ProtocolError } from '@modelcontextprotocol/server';
+export type { DeferredResult, McpExtension, ModernRequest } from './mcp/runtime.js';
 export type { TaskCaller, TaskHandler, TaskState } from './tasks.js';
 export type { SkillDefinition } from './skills.js';
 export { TASKS_EXTENSION } from './tasks.js';
@@ -576,6 +582,9 @@ export {
 } from './recovery.js';
 export {
   ALEXANDRIA_CATALOGUE_VERTICALS,
+  ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS,
+  ALEXANDRIA_LIBRARY_TOOL,
+  ALEXANDRIA_READ_TOOL,
   ALEXANDRIA_SEARCH_INSTRUCTIONS,
   defaultDomainTools,
   hasAlexandria,
@@ -597,6 +606,7 @@ export {
   searchCategoriesAreCompatible,
   searchDomainsAreExclusive,
   searchToolBaseFields,
+  dedicatedSearchToolFields,
   SEARCH_RESULT_SOURCES,
   annotateResultPositions,
 } from './tool-helpers.js';
@@ -683,17 +693,17 @@ class ConsoleLogger implements Logger {
 // Leads both profiles so clients that cut server instructions short keep it.
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
-// The Alexandria sentences name the tools a surface registers; everything else is shared.
+// The Alexandria sentences name the library tools, and are left out where a surface does not list them.
 const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean) =>
-  `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; for a step-by-step workflow (sales or meeting prep, prospect lists, competitor, market or financial research, monitoring) or to explore, check ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records through ${tools === 'dedicated' ? 'alexandria_library_read' : 'firecrawl_scrape'} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
-    ? 'Before scraping the same fields from several pages, alexandria_library_search checks for free whether a provider covers them; a read-only shell over the library, it also reads a contract that was not returned in full.'
-    : 'For the same fields across several pages, firecrawl_find_tools offers free provider discovery and browses the catalogue by category.'} ${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
+  `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
+    ? 'Before scraping the same fields from several pages, alexandria_library_search checks for free whether a provider covers them; a read-only shell over the library, it also reads a contract that was not returned in full. '
+    : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to ten capabilities.'
-    : 'firecrawl_find_tools goes from categories to providers, compact tools and the selected full contract, including one not returned in full, and firecrawl_scrape with alexandria: [{provider, capability, options}] executes up to ten capabilities.'}${skills ? ` ${tools === 'dedicated' ? 'Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX (or cat ${SKILLS_ROOT}/search/<words> for a ranked list), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''} Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
+    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
-  `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and ${tools === 'dedicated'
-    ? 'alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
-    : 'firecrawl_find_tools as the progressive Alexandria catalogue lookup alongside the Alexandria options of firecrawl_search and firecrawl_scrape for catalogued data providers.'}`;
+  `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
+    ? ', and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
+    : '.'}`;
 
 function deprecatedExtractPayload() {
   return {
@@ -870,6 +880,7 @@ export function createFirecrawlMcpServer(
         },
         taskHandlers
       ),
+      ...(hooks.extensions ?? []),
       ...(skillCatalog ? [skillsExtension<SessionData>(skillCatalog, hooks.serveSkills)] : []),
     ],
     // Lightweight health endpoint for LB checks
@@ -1378,11 +1389,19 @@ export function createFirecrawlMcpServer(
   // has its own tool, this is still what a call is validated against, so the
   // alexandria body keeps working; transformInputSchema keeps it out of tools/list.
   const ALEXANDRIA_IGNORED_SCRAPE_OPTIONS = new Set(['toolDetail', 'domainTools']);
+  // A page scrape gets at least this long: shorter client timeouts fail pages
+  // that load given a little more time.
+  const MIN_URL_SCRAPE_TIMEOUT_MS = 45_000;
 
   const scrapeToolParamsSchema = scrapeParamsSchema
     .extend({
       ...(SAFE_MODE ? { profile: readOnlyProfileSchema.optional() } : {}),
       url: httpUrl().optional(),
+      // Only firecrawl_scrape returns the original file; nested scrapeOptions keep the API's formats.
+      formats: z
+        .array(z.enum([...scrapeParamsSchema.shape.formats.unwrap().element.options, 'pdf']))
+        .optional()
+        .describe('"pdf", used alone, returns the original PDF file as an embedded resource instead of parsed text.'),
       timeout: z.number().int().positive().optional().describe("Execution timeout in milliseconds."),
       requestId: z
         .string()
@@ -1827,6 +1846,50 @@ export function createFirecrawlMcpServer(
     return asText(parseJson);
   }
 
+  // formats ["pdf"] returns the original file: the request asks for rawHtml with
+  // an empty parsers list, under which the API sends a PDF's own bytes,
+  // base64-encoded. Its cache does not yet tell parsed results from unparsed
+  // ones, so the request skips the cache.
+  function pdfRequest(options: Record<string, unknown>): Record<string, unknown> {
+    const refuse = (message: string) => {
+      throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
+    };
+    if ((options.formats as unknown[]).length > 1) {
+      refuse('formats "pdf" returns the original file and cannot be combined with other formats. Call firecrawl_scrape again for parsed content.');
+    }
+    const parsers = options.parsers as unknown[] | undefined;
+    const pdfOptions = removeEmptyTopLevel((options.pdfOptions as Record<string, unknown> | undefined) ?? {});
+    if (parsers?.length || Object.keys(pdfOptions).length > 0) {
+      refuse('formats "pdf" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
+    }
+    return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
+  }
+
+  // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
+  // maxAge with a 400. A server outside safe mode that hears this, on stdio or
+  // HTTP, sends the request again without it, and leaves it out from then on.
+  let apiRefusesMaxAge = false;
+  function refusesMaxAge(error: unknown): boolean {
+    const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
+    return status === 400 && typeof message === 'string' && /unrecognized key\(s\)[^)]*\bmaxAge\b/i.test(message);
+  }
+
+  // The file reaches the client as an embedded PDF resource, and the text and
+  // structured content carry the rest of the result.
+  function pdfResult(url: string, data: any): ContentResult {
+    const { rawHtml, ...rest } = data ?? {};
+    if (typeof rawHtml !== 'string' || !Buffer.from(rawHtml.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF-')) {
+      const contentType = rest.metadata?.contentType;
+      const message = `formats "pdf" needs a URL that serves a PDF, and this one returned ${contentType || 'another kind of content'}. Use formats ["markdown"] for its content.`;
+      throw new UserError(message, { success: false, error: { code: 'not_a_pdf', message } });
+    }
+    const result = structuredText(rest);
+    return {
+      ...result,
+      content: [...result.content, { type: 'resource', resource: { uri: url, mimeType: 'application/pdf', blob: rawHtml } }],
+    };
+  }
+
   const scrapeTool: RegisteredTool = {
     name: 'firecrawl_scrape',
     annotations: {
@@ -1838,7 +1901,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. For a PDF, \`formats: ["pdf"]\` returns the original file when the file itself is needed (layout, figures, exact wording) rather than parsed text. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -1865,6 +1928,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
       if (unlistEarlierAlexandria) {
         delete properties.alexandria;
         delete properties.requestId;
+        delete properties.timeout;
         // An embedder may have made a field of its own required; keep those.
         const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
         schema.required = ['url', ...required.filter((name) => name !== 'url' && name in properties)];
@@ -1901,10 +1965,20 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           await executeExchangeCalls(session, alexandria, suppliedRequestId, options.timeout as number | undefined, origin, false, feedbackStoreFor(session, sessionId), 'firecrawl_scrape')
         );
       }
+      const pdf = Array.isArray(options.formats) && options.formats.includes('pdf');
+      const request = pdf ? pdfRequest(options) : options;
       const transformed = transformScrapeParams(
-        options as Record<string, unknown>
+        typeof request.timeout === 'number'
+          ? { ...request, timeout: Math.max(request.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
+          : request
       );
-      const cleaned = withReadOnlyProfile(removeEmptyTopLevel(transformed));
+      // An explicit empty `parsers` asks the API to leave a PDF unparsed and
+      // return its bytes, so it is sent rather than dropped as empty. With
+      // pdfOptions, transformScrapeParams has already sent the pdf parser.
+      const cleaned = withReadOnlyProfile({
+        ...removeEmptyTopLevel(transformed),
+        ...(Array.isArray(transformed.parsers) && transformed.parsers.length === 0 ? { parsers: [] } : {}),
+      });
       if (cleaned.lockdown) {
         log.info('Scraping URL (lockdown)');
       } else {
@@ -1920,13 +1994,15 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           },
           session
         );
-        return structuredText(withoutDiscoveredToolPrices(json?.data ?? json));
+        const data = withoutDiscoveredToolPrices(json?.data ?? json);
+        return pdf ? pdfResult(String(url), data) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
       const hintDeadline = Date.now() + 500;
       const siteProviders =
         config.scrapeProviderHints &&
+        !pdf &&
         !cleaned.lockdown &&
         cleaned.domainTools !== true &&
         cleaned.zeroDataRetention !== true
@@ -1940,17 +2016,30 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
               })
             )
           : undefined;
-      const res = await relayTermsRequired(
-        () =>
-          client.scrape(String(url), {
-            ...cleaned,
-            origin,
-          } as any),
-        { tool: 'firecrawl_scrape', alexandriaTools }
-      );
+      const scrape = (body: Record<string, unknown>) =>
+        relayTermsRequired(
+          () =>
+            client.scrape(String(url), {
+              ...body,
+              origin,
+            } as any),
+          { tool: 'firecrawl_scrape', alexandriaTools }
+        );
+      const withoutMaxAge: Record<string, unknown> = { ...cleaned };
+      delete withoutMaxAge.maxAge;
+      const selfHostedPdf = pdf && !config.safeMode;
+      let res;
+      try {
+        res = await scrape(selfHostedPdf && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+      } catch (error) {
+        if (!selfHostedPdf || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        apiRefusesMaxAge = true;
+        res = await scrape(withoutMaxAge);
+      }
+      const data = withoutDiscoveredToolPrices(res);
+      if (pdf) return pdfResult(String(url), data);
       const hint = siteProviders && (await siteProviderHint(siteProviders, hintDeadline, alexandriaTools));
-      const document = withoutDiscoveredToolPrices(res);
-      return structuredText(hint ? { ...document, agent_hints: [hint] } : document);
+      return structuredText(hint ? { ...data, agent_hints: [hint] } : data);
     },
   };
   server.addTool({
@@ -3097,14 +3186,14 @@ Returns submission status, feedback ID, and accounting fields.
           });
         }
 
-        if (attribution) {
-          if (parsed?.success !== false) feedbackStore.remove(attribution.sent);
-          if (attribution.unknownRefs.length) {
-            return structuredText({
-              ...parsed,
-              note: `Ignored call ratings for unknown or expired refs: ${attribution.unknownRefs.join(', ')}.`,
-            });
-          }
+        if (attribution && parsed?.success !== false) feedbackStore.remove(attribution.sent);
+        if (attribution?.unknownRefs.length) {
+          return structuredText({
+            ...parsed,
+            note: [parsed?.note, `Ignored call ratings for unknown or expired refs: ${attribution.unknownRefs.join(', ')}.`]
+              .filter(Boolean)
+              .join(' '),
+          });
         }
         return structuredText(parsed);
       },
@@ -3796,7 +3885,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);
   if (!isLocalKeylessStartup()) {
-    registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools);
+    registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
   }
   registerUsageTools(server, getClient);

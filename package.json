@@ -1,7 +1,7 @@
 {
   "name": "firecrawl-mcp",
-  "version": "3.41.0",
-  "description": "Firecrawl MCP server, the context API for AI agents: search, scrape, parse, crawl, map, and interact with the web, run Agent and Monitor jobs, and search scientific papers (PubMed, bioRxiv, medRxiv, arXiv). Works with Firecrawl cloud or a self-hosted instance.",
+  "version": "3.42.0",
+  "description": "Firecrawl MCP server. Search, scrape and interact with the web, plus Firecrawl Alexandria, our library of everything else. Works with Firecrawl Cloud or a self-hosted instance.",
   "type": "module",
   "mcpName": "io.github.firecrawl/firecrawl-mcp-server",
   "bin": {
@@ -47,6 +47,10 @@
   "keywords": [
     "mcp",
     "firecrawl",
+    "ai-agents",
+    "knowledge-infrastructure",
+    "alexandria",
+    "data-providers",
     "web-search",
     "web-data",
     "web-interaction",
