@@ -1,0 +1,29 @@
+src/alexandria-feedback-tokens.ts
+  s_2a56bdb4351c48::t_557e950cd43b79 89-91,101-104,114-115
+src/enrich.ts
+  s_2a56bdb4351c48::t_557e950cd43b79 12,313-315,430
+tests/mcp-pdf-options.test.mjs
+  s_2a56bdb4351c48::t_557e950cd43b79 23,43-47,79,250-304
+tests/alexandria-feedback-tokens.test.mjs
+  s_2a56bdb4351c48::t_557e950cd43b79 78-93
+src/server.ts
+  ai_agent 1861-1869,2004-2028,3876
+tests/mcp-enrich-tools.test.mjs
+  s_2a56bdb4351c48::t_557e950cd43b79 282-296
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "fe3eb4762113645263cb9929e0a8bcf0f85909e3",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
