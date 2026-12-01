@@ -189,6 +189,12 @@ async function startFakeExchangeApi(options = {}) {
       if (parsedBody?.url === 'https://benzinga.example/news') {
         return json(403, options.providerRefusal ? { success: false, error: options.providerRefusal } : TERMS_REQUIRED_BODY);
       }
+      if (parsedBody?.url && Array.isArray(parsedBody.formats) && parsedBody.formats.includes('rawBase64')) {
+        return json(200, {
+          success: true,
+          data: { rawBase64: Buffer.from('%PDF-1.4\n').toString('base64'), metadata: { contentType: 'application/pdf' } },
+        });
+      }
       if (parsedBody?.url && Array.isArray(parsedBody.parsers) && parsedBody.parsers.length === 0) {
         return json(200, {
           success: true,
