@@ -204,6 +204,11 @@ export interface SessionData {
    */
   initializeClient?: { name?: string; version?: string };
   /**
+   * The client a call names in its `_meta` clientInfo on a protocol revision
+   * that does not pass it to tools. Set by an embedder that reads it.
+   */
+  callClient?: { name?: string; version?: string };
+  /**
    * The OAuth client id the access token was issued to. A metadata URL id
    * names the product; read only when the User-Agent names a runtime.
    */
@@ -1896,7 +1901,7 @@ export function createFirecrawlMcpServer(
   const CHATGPT_CLIENT_NAMES = ['openai-mcp', 'openai-mcp (ChatGPT)'];
   const CHATGPT_FILE_LIMIT_BYTES = 1_500_000;
   function fileLimitBytes(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): number | undefined {
-    const name = client?.version?.name ?? session?.initializeClient?.name;
+    const name = client?.version?.name ?? session?.callClient?.name ?? session?.initializeClient?.name;
     const chatgpt = name === undefined ? /^openai-mcp\//.test(session?.clientUserAgent ?? '') : CHATGPT_CLIENT_NAMES.includes(name);
     return chatgpt ? CHATGPT_FILE_LIMIT_BYTES : undefined;
   }

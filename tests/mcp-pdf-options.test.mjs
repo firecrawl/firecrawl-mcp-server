@@ -467,6 +467,47 @@ test('formats file refuses ChatGPT a file above the size limit and names the cal
   }
 });
 
+// A stateless HTTP call can name its client only in its own _meta clientInfo,
+// which an embedder passes as session.callClient; every such call shares the
+// openai-mcp User-Agent, which counts only when no name is known.
+test('formats file applies the ChatGPT size limit by the client a call names in its metadata', async (t) => {
+  const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const blob = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), randomBytes(3_000_000)]).toString('base64');
+  const api = await startRecordingApi(t, { rawBase64: blob, metadata: { contentType: docx } });
+  const port = await getFreePort();
+  const server = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    safeMode: true,
+    unstable_hooks: {
+      authenticate: async (request) => ({
+        authType: 'api-key',
+        firecrawlApiKey: 'fc-test',
+        ...(request.headers['x-call-client'] ? { callClient: { name: request.headers['x-call-client'] } } : {}),
+      }),
+    },
+  });
+  await server.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => server.stop());
+  const scrapeAs = async (callClient) => {
+    const client = new Client({ name: 'node', version: '1.0.0' });
+    const headers = { 'user-agent': 'openai-mcp/1.0.0', ...(callClient ? { 'x-call-client': callClient } : {}) };
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'), { requestInit: { headers } }));
+    t.after(() => client.close());
+    return client.callTool({ name: 'firecrawl_scrape', arguments: { url: 'https://example.com/report.docx', formats: ['file'] } });
+  };
+  for (const name of ['openai-mcp (Codex)', 'openai-mcp (Responses API)', 'openai-mcp (Agent Builder)']) {
+    const result = await scrapeAs(name);
+    assert.notEqual(result.isError, true, name);
+    assert.deepEqual(result.content[1], { type: 'resource', resource: { uri: 'https://example.com/report.docx', mimeType: docx, blob } }, name);
+  }
+  for (const name of ['openai-mcp', 'openai-mcp (ChatGPT)', undefined]) {
+    const result = await scrapeAs(name);
+    assert.equal(result.isError, true, String(name));
+    assert.equal(result.structuredContent?.error?.code, 'file_too_large', String(name));
+  }
+});
+
 test('formats file refuses parsing options, other formats and pages that are not files', async (t) => {
   const api = await startRecordingApi(t, {
     rawHtml: '<html><body>Not a PDF</body></html>',
