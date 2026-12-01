@@ -75,6 +75,22 @@ test('withFeedbackRefs shows provider tokens as refs and drops internal ones', (
   assert.equal(body.data.alexandria[0].feedbackToken, 'tok-1');
 });
 
+test('withFeedbackRefs keeps an enrich router token for the session rating without showing a ref', () => {
+  const store = new FeedbackTokenStore();
+  const out = withFeedbackRefs({
+    success: true,
+    data: {
+      alexandria: [
+        { provider: 'firecrawl', capability: 'enrich/auto', feedbackToken: 'tok-auto', data: {} },
+        { provider: 'firecrawl', capability: 'enrich/waterfall', feedbackToken: 'tok-waterfall', data: {} },
+        { provider: 'firecrawl', capability: 'search/auto', feedbackToken: 'tok-search', data: {} },
+      ],
+    },
+  }, store);
+  assert.deepEqual(out.data.alexandria.map((item) => [item.feedbackRef, item.feedbackToken]), [[undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+  assert.deepEqual(store.tokens(), ['tok-auto', 'tok-waterfall']);
+});
+
 test('withFeedbackRefs handles a flat single-call response', () => {
   const store = new FeedbackTokenStore();
   const out = withFeedbackRefs({ success: true, provider: 'fred', capability: 'x', feedbackToken: 'tok-1' }, store);

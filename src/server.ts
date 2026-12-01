@@ -1858,6 +1858,15 @@ export function createFirecrawlMcpServer(
     return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
   }
 
+  // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
+  // maxAge with a 400. A server outside safe mode that hears this, on stdio or
+  // HTTP, sends the request again without it, and leaves it out from then on.
+  let apiRefusesMaxAge = false;
+  function refusesMaxAge(error: unknown): boolean {
+    const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
+    return status === 400 && typeof message === 'string' && /unrecognized key\(s\)[^)]*\bmaxAge\b/i.test(message);
+  }
+
   // The file reaches the client as an embedded PDF resource, and the text and
   // structured content carry the rest of the result.
   function pdfResult(url: string, data: any): ContentResult {
@@ -1992,19 +2001,31 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         !cleaned.zeroDataRetention &&
         !cleaned.lockdown;
       if (implicitTools || cleaned.domainTools === true) cleaned.toolDetail ??= 'compact';
-      const res = await relayTermsRequired(
-        () =>
-          scrapeWithDomainToolsFallback(
-            (domainTools) =>
-              client.scrape(String(url), {
-                ...cleaned,
-                ...(implicitTools ? { domainTools } : {}),
-                origin,
-              } as any),
-            implicitTools
-          ),
-        { tool: 'firecrawl_scrape', alexandriaTools }
-      );
+      const scrape = (body: Record<string, unknown>) =>
+        relayTermsRequired(
+          () =>
+            scrapeWithDomainToolsFallback(
+              (domainTools) =>
+                client.scrape(String(url), {
+                  ...body,
+                  ...(implicitTools ? { domainTools } : {}),
+                  origin,
+                } as any),
+              implicitTools
+            ),
+          { tool: 'firecrawl_scrape', alexandriaTools }
+        );
+      const withoutMaxAge: Record<string, unknown> = { ...cleaned };
+      delete withoutMaxAge.maxAge;
+      const selfHostedPdf = pdf && !config.safeMode;
+      let res;
+      try {
+        res = await scrape(selfHostedPdf && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+      } catch (error) {
+        if (!selfHostedPdf || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        apiRefusesMaxAge = true;
+        res = await scrape(withoutMaxAge);
+      }
       const data = withoutDiscoveredToolPrices(res);
       return pdf ? pdfResult(String(url), data) : structuredText(data);
     },
@@ -3852,7 +3873,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);
   if (!isLocalKeylessStartup()) {
-    registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools);
+    registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
   }
   registerUsageTools(server, getClient);
