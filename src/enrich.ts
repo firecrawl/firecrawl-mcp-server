@@ -13,7 +13,6 @@ import { type FeedbackTokenStore } from './alexandria-feedback-tokens.js';
 import { requestOrigin } from './origin';
 import { relayExchangeError } from './tool-helpers.js';
 import { withStructured } from './tool-output';
-import { columnsField, isClaudeApp, listResult } from './list-file';
 
 export interface SessionData {
   firecrawlApiKey?: string;
@@ -328,8 +327,6 @@ export function registerEnrichTools(
       'Each provider call is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
     outputSchema: searchResultSchema,
-    // Claude's apps get the file answer, whose structured content adds columns.
-    outputSchemaFor: (client, session) => (isClaudeApp(client, session) ? searchResultSchema.extend({ columns: columnsField }) : searchResultSchema),
     parameters: searchParameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
@@ -371,7 +368,7 @@ export function registerEnrichTools(
         const code = str(entry.error.code);
         throw new UserError(str(entry.error.message) ?? 'Search failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
-      return listResult('people_company_search', entry.data, isClaudeApp(mcpClient as any, session));
+      return withStructured(JSON.stringify(entry.data), entry.data);
     },
   });
 

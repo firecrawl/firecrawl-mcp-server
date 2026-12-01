@@ -189,8 +189,6 @@ export interface Tool<Auth> {
   parameters?: StandardSchemaV1;
   transformInputSchema?: (schema: JsonObject) => JsonObject;
   outputSchema?: StandardSchemaV1;
-  /** The output schema for one caller, in place of outputSchema. */
-  outputSchemaFor?: (client: ToolExecuteContext<Auth>['client'], auth: Auth | undefined) => StandardSchemaV1 | undefined;
   annotations?: { title?: string; [key: string]: unknown };
   _meta?: Record<string, unknown>;
   canAccess?: (auth: Auth) => boolean;
@@ -299,6 +297,20 @@ export interface RuntimeOptions<Auth> {
   modern?: boolean;
   /** Extensions of the 2026-07-28 revision. */
   extensions?: McpExtension<Auth>[];
+  /**
+   * Callers that get each tool result as a file: tools are listed to them
+   * without output schemas, and `result` reshapes each successful result.
+   * Tools that render their structured content in an app view are left out.
+   */
+  resultFiles?: {
+    applies: (client: ToolExecuteContext<Auth>['client'], session: Auth | undefined) => boolean;
+    result: (tool: string, result: ContentResult) => ContentResult;
+  };
+}
+
+function rendersView(tool: { _meta?: Record<string, unknown> }): boolean {
+  const ui = tool._meta?.ui as { resourceUri?: unknown } | undefined;
+  return typeof ui?.resourceUri === 'string' || typeof tool._meta?.['openai/outputTemplate'] === 'string';
 }
 
 export type StartOptions =
@@ -647,12 +659,9 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       {},
       ...extensions.map((extension) => extension.outputSchemas?.())
     );
-    const outputSchemaOf = (tool: Tool<Auth>, client: ToolExecuteContext<Auth>['client']) =>
-      Object.hasOwn(outputSchemas, tool.name)
-        ? outputSchemas[tool.name]
-        : tool.outputSchemaFor
-          ? tool.outputSchemaFor(client, session)
-          : tool.outputSchema;
+    const outputSchemaOf = (tool: Tool<Auth>) =>
+      Object.hasOwn(outputSchemas, tool.name) ? outputSchemas[tool.name] : tool.outputSchema;
+    const resultFiles = this.#options.resultFiles;
     const clientOf = (envelope: Record<string, unknown> | undefined): ToolExecuteContext<Auth>['client'] =>
       envelope?.[CLIENT_INFO_META_KEY]
         ? { version: envelope[CLIENT_INFO_META_KEY] as { name?: string; version?: string }, perRequest: true }
@@ -660,7 +669,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
     let toolList: Record<string, unknown>[] | undefined;
 
     server.setRequestHandler('tools/list', async (_request, context) => {
-      const client = clientOf(context.mcpReq.envelope as Record<string, unknown> | undefined);
+      const files = resultFiles?.applies(clientOf(context.mcpReq.envelope as Record<string, unknown> | undefined), session) ?? false;
       toolList ??= await Promise.all(
         listed.map(async (tool) => ({
           annotations: tool.annotations,
@@ -673,8 +682,8 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
               )))
             : { additionalProperties: false, properties: {}, type: 'object' },
           name: tool.name,
-          ...(outputSchemaOf(tool, client) && {
-            outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool, client) as never)),
+          ...(outputSchemaOf(tool) && (!files || rendersView(tool)) && {
+            outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)),
           }),
           ...(tool._meta && { _meta: tool._meta }),
         }))
@@ -682,8 +691,8 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       return { tools: toolList } as never;
     });
 
-    const validateOutput = async (tool: Tool<Auth>, client: ToolExecuteContext<Auth>['client'], value: unknown) => {
-      const outputSchema = outputSchemaOf(tool, client);
+    const validateOutput = async (tool: Tool<Auth>, value: unknown) => {
+      const outputSchema = outputSchemaOf(tool);
       if (!outputSchema) return value;
       const parsed = await outputSchema['~standard'].validate(value);
       if (parsed.issues) {
@@ -742,6 +751,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           }
         : undefined;
       const client = clientOf(envelope);
+      const asFile = !rendersView(tool) && resultFiles?.applies(client, session) ? resultFiles.result : undefined;
       const run = async (
         extra: Pick<ToolExecuteContext<Auth>, 'task'> = {}
       ): Promise<ToolCallResult> => {
@@ -802,15 +812,14 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
             result = ContentResultSchema.parse({ content: [value] });
           } else if (typeof value === 'object' && 'content' in value) {
             result = ContentResultSchema.parse(value);
-            if (result.structuredContent !== undefined && outputSchemaOf(tool, client)) {
+            if (result.structuredContent !== undefined && outputSchemaOf(tool)) {
               result.structuredContent = (await validateOutput(
                 tool,
-                client,
                 result.structuredContent
               )) as Record<string, unknown>;
             }
-          } else if (outputSchemaOf(tool, client)) {
-            const structuredContent = (await validateOutput(tool, client, value)) as Record<string, unknown>;
+          } else if (outputSchemaOf(tool)) {
+            const structuredContent = (await validateOutput(tool, value)) as Record<string, unknown>;
             result = ContentResultSchema.parse({
               content: [{ text: JSON.stringify(structuredContent), type: 'text' }],
               structuredContent,
@@ -833,7 +842,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
             isError: true,
           } as ContentResult;
         }
-        return result;
+        return asFile ? asFile(name, result as ContentResult) : result;
       };
       for (const extension of extensions) {
         const answered = await extension.callTool?.({ name, run }, context, session);

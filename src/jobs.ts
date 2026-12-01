@@ -22,7 +22,7 @@ import {
 import { requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { relayExchangeError } from './tool-helpers.js';
-import { columnsField, isClaudeApp, listResult } from './list-file';
+import { withStructured } from './tool-output';
 
 const JOBS_TIMEOUT_MS = 120_000;
 const JOBS_MAX_LIMIT = 100;
@@ -165,8 +165,6 @@ export function registerJobsTools(
       'Each provider read is charged its listed price; max_credits caps the call. ' +
       'Example: ' + JSON.stringify(JOBS_EXAMPLE) + '.',
     outputSchema: jobsResultSchema,
-    // Claude's apps get the file answer, whose structured content adds columns.
-    outputSchemaFor: (client, session) => (isClaudeApp(client, session) ? jobsResultSchema.extend({ columns: columnsField }) : jobsResultSchema),
     parameters: jobsParameters,
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
@@ -208,7 +206,7 @@ export function registerJobsTools(
         if (code === 'unknown_capability') throw unavailable();
         throw new UserError(str(entry.error.message) ?? 'Job search failed.', compact({ code, retryable: RETRYABLE.has(code ?? '') || undefined }));
       }
-      return listResult('jobs_search', entry.data, isClaudeApp(mcpClient as any, session));
+      return withStructured(JSON.stringify(entry.data), entry.data);
     },
   });
 }

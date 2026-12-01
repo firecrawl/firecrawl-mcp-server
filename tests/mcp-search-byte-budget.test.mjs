@@ -157,7 +157,7 @@ test('every other client gets the large result byte for byte unchanged', async (
   const payload = largeSearchResponse();
   const expected = withStamps(payload);
   const search = await startServer(t, payload);
-  for (const userAgent of [undefined, 'node', 'Claude-User/1.0', 'python-httpx/0.28.1', 'baseten/1.0', 'tool-bank/1.0']) {
+  for (const userAgent of [undefined, 'node', 'python-httpx/0.28.1', 'baseten/1.0', 'tool-bank/1.0']) {
     const result = await search(userAgent);
     assert.equal(result.content[0].text, JSON.stringify(expected), String(userAgent));
     assert.deepEqual(result.structuredContent, expected, String(userAgent));

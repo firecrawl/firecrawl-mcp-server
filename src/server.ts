@@ -98,6 +98,8 @@ import {
   requestOrigin,
   type McpClient,
 } from './origin';
+import { isClaudeApp } from './claude-apps';
+import { resultAsFile } from './result-file';
 import { integrationFrom, withIntegration } from './integration';
 import { apiErrorDetails, CoreHttpError } from './core-http-error.js';
 import { normalizeHeader } from './headers.js';
@@ -826,6 +828,7 @@ export function createFirecrawlMcpServer(
     ...(hooks.oauth ? { oauth: { protectedResource: hooks.oauth.protectedResource } } : {}),
     authenticate,
     modern: options.modernProtocol ?? false,
+    resultFiles: { applies: (client, session) => isClaudeApp(client, session), result: resultAsFile },
     extensions: [
       tasksExtension<SessionData>(
         {
