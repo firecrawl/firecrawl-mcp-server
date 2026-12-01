@@ -408,6 +408,93 @@ test('formats file on hosted surfaces asks for rawBase64 and does not retry a re
 });
 
 
+// Above chatgptFileLinkAboveBytes, ChatGPT (openai-mcp, or "openai-mcp (ChatGPT)") gets the PDF's web
+// address; at or below it, and for every other client, the PDF is embedded.
+test('formats pdf gives ChatGPT the web address of a PDF above the size limit', async (t) => {
+  const scrapeData = { rawHtml: '', metadata: { contentType: 'application/pdf' } };
+  const api = await startRecordingApi(t, scrapeData);
+  const startWith = async (chatgptFileLinkAboveBytes) => {
+    const port = await getFreePort();
+    const server = createFirecrawlMcpServer({
+      transport: 'httpStream',
+      apiUrl: api.url,
+      safeMode: true,
+      chatgptFileLinkAboveBytes,
+      unstable_hooks: {
+        authenticate: async (request) => ({
+          authType: 'api-key',
+          firecrawlApiKey: 'fc-test',
+          initializeClient: { name: request.headers['x-client-name'] },
+        }),
+      },
+    });
+    await server.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+    t.after(() => server.stop());
+    return async (name, size) => {
+      scrapeData.rawHtml = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(size - 9)]).toString('base64');
+      const client = new Client({ name, version: '1.0.0' });
+      await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'), { requestInit: { headers: { 'user-agent': 'openai-mcp/1.0.0', 'x-client-name': name } } }));
+      t.after(() => client.close());
+      return client.callTool({ name: 'firecrawl_scrape', arguments: { url: PDF_URL, formats: ['pdf'] } });
+    };
+  };
+  const embedded = (result, label) =>
+    assert.deepEqual(result.content[1], { type: 'resource', resource: { uri: PDF_URL, mimeType: 'application/pdf', blob: scrapeData.rawHtml } }, label);
+  const linked = (result, size) => {
+    assert.deepEqual(result.content.map((part) => part.type), ['text', 'text']);
+    assert.equal(
+      result.content[1].text,
+      `Firecrawl fetched a valid ${size}-byte PDF from ${PDF_URL}, but it is too large to attach here; give the user that web URL so they can download it directly, instead of rebuilding it through other Firecrawl tools.`
+    );
+    assert.ok(!JSON.stringify(result).includes(scrapeData.rawHtml.slice(0, 64)), 'no PDF bytes reach ChatGPT');
+  };
+
+  const limited = await startWith(1000);
+  linked(await limited('openai-mcp', 1001), 1001);
+  embedded(await limited('openai-mcp', 1000), 'ChatGPT at the limit');
+  linked(await limited('openai-mcp (ChatGPT)', 1001), 1001);
+  embedded(await limited('openai-mcp (Codex)', 1001), 'another OpenAI surface');
+  embedded(await limited('claude-code', 1001), 'another client');
+  embedded(await limited('codex-mcp-client', 1001), 'Codex');
+
+  linked(await (await startWith(0))('openai-mcp', 200), 200);
+  embedded(await (await startWith(undefined))('openai-mcp', 4096), 'no limit set');
+});
+
+
+// The size rule applies to every file type formats "file" returns, by the
+// size of the file itself.
+test('formats file gives ChatGPT the web address of an Office file above the size limit', async (t) => {
+  const url = 'https://example.com/files/report.docx';
+  const type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const zip = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), randomBytes(1997)]).toString('base64');
+  const api = await startRecordingApi(t, fileData(zip, { contentType: type }));
+  const port = await getFreePort();
+  const server = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    safeMode: true,
+    chatgptFileLinkAboveBytes: 1000,
+    unstable_hooks: {
+      authenticate: async (request) => ({ authType: 'api-key', firecrawlApiKey: 'fc-test', initializeClient: { name: request.headers['x-client-name'] } }),
+    },
+  });
+  await server.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => server.stop());
+  const scrapeAs = async (name) => {
+    const client = new Client({ name, version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'), { requestInit: { headers: { 'user-agent': 'openai-mcp/1.0.0', 'x-client-name': name } } }));
+    t.after(() => client.close());
+    return client.callTool({ name: 'firecrawl_scrape', arguments: { url, formats: ['file'] } });
+  };
+  const chatgpt = await scrapeAs('openai-mcp');
+  assert.deepEqual(chatgpt.content.map((part) => part.type), ['text', 'text']);
+  assert.equal(chatgpt.content[1].text, `Firecrawl fetched a valid 2001-byte .docx file from ${url}, but it is too large to attach here; give the user that web URL so they can download it directly, instead of rebuilding it through other Firecrawl tools.`);
+  assert.ok(!JSON.stringify(chatgpt).includes(zip.slice(0, 64)), 'no file bytes reach ChatGPT');
+  const other = await scrapeAs('claude-code');
+  assert.deepEqual(other.content[1], { type: 'resource', resource: { uri: url, mimeType: type, blob: zip } });
+});
+
 test('formats file refuses parsing options, other formats and pages that are not files', async (t) => {
   const api = await startRecordingApi(t, {
     rawHtml: '<html><body>Not a PDF</body></html>',
