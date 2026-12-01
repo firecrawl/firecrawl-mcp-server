@@ -41,6 +41,7 @@ const TERMS_REQUIRED_BODY = {
 };
 
 const callToken = (call, index) => `fbk.${'x'.repeat(300)}.${call}.${index}`;
+const apiRef = (call, index) => `a${`ref${call}_${index}`.padEnd(10, '0')}`;
 
 async function startFakeExchangeApi(options = {}) {
   const requests = [];
@@ -163,6 +164,7 @@ async function startFakeExchangeApi(options = {}) {
                 capability: 'series/observations',
                 creditsCost: 1,
                 ...(options.feedbackTokens ? { feedbackToken: callToken(call, 0) } : {}),
+                ...(options.feedbackRefs ? { feedbackRef: apiRef(call, 0) } : {}),
                 data: {
                   observations: [{ date: '2026-01-01', value: '320.1' }],
                 },
@@ -173,6 +175,7 @@ async function startFakeExchangeApi(options = {}) {
                 provider: 'fred',
                 capability: 'series/missing',
                 ...(options.feedbackTokens ? { feedbackToken: callToken(call, 1) } : {}),
+                ...(options.feedbackRefs ? { feedbackRef: apiRef(call, 1) } : {}),
                 error: {
                   code: 'capability_not_found',
                   message: 'Unknown capability',
@@ -186,6 +189,12 @@ async function startFakeExchangeApi(options = {}) {
       }
       if (parsedBody?.url === 'https://benzinga.example/news') {
         return json(403, options.providerRefusal ? { success: false, error: options.providerRefusal } : TERMS_REQUIRED_BODY);
+      }
+      if (parsedBody?.url && Array.isArray(parsedBody.parsers) && parsedBody.parsers.length === 0) {
+        return json(200, {
+          success: true,
+          data: { rawHtml: Buffer.from('%PDF-1.4\n').toString('base64'), metadata: { contentType: 'application/pdf' } },
+        });
       }
       if (parsedBody?.url) {
         return json(200, {
@@ -256,4 +265,4 @@ async function startFakeExchangeApi(options = {}) {
 }
 
 
-export { callToken, CAPABILITY_HIT, EXCHANGE_CALL, TERMS_REQUIRED_BODY, startFakeExchangeApi };
+export { apiRef, callToken, CAPABILITY_HIT, EXCHANGE_CALL, TERMS_REQUIRED_BODY, startFakeExchangeApi };

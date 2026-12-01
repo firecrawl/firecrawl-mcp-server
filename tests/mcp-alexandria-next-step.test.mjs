@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { LEGACY_SURFACE, startStdioWithApi, toolText } from './helpers/exchange-mcp.mjs';
 import { EXCHANGE_CALL } from './helpers/exchange-api.mjs';
+import { localFeedbackRef } from '../dist/alexandria-feedback-tokens.js';
 
 // The API attaches nextStep to a provider answer. This server does not model the
 // field, so it has to reach the agent unchanged inside data.alexandria.
@@ -35,7 +36,7 @@ for (const [surface, name, args] of [
     assert.deepEqual(payload.data.alexandria[0].nextStep, nextStep);
     assert.deepEqual(result.structuredContent.data.alexandria[0].nextStep, nextStep);
     assert.equal(payload.data.alexandria[0].feedbackToken, undefined);
-    assert.equal(payload.data.alexandria[0].feedbackRef, 'v1.token.signature');
+    assert.equal(payload.data.alexandria[0].feedbackRef, localFeedbackRef('v1.token.signature'));
     assert.deepEqual(payload.data.alexandria[0].data, { price: 1 });
     // One pointer at feedback per result: the API's replaces this server's own.
     assert.equal(payload.feedbackTool, undefined);
