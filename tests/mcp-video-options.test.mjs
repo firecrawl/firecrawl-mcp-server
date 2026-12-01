@@ -72,18 +72,16 @@ test('scrape refuses a maxResolution outside the presets before calling the API'
   const call = await startLocal(t, api);
   const before = api.count('/v2/scrape');
 
-  let refused;
-  try {
-    const result = await call('firecrawl_scrape', {
-      url: VIDEO_URL,
-      formats: ['video'],
-      videoOptions: { maxResolution: '500p' },
-    });
-    refused = result.isError === true;
-  } catch {
-    refused = true;
+  for (const args of [
+    { formats: ['video'], videoOptions: { maxResolution: '500p' } },
+    { formats: [{ type: 'video', maxResolution: '500p' }] },
+  ]) {
+    await assert.rejects(
+      call('firecrawl_scrape', { url: VIDEO_URL, ...args }),
+      /-32602.*videoOptions\.maxResolution: Invalid option/,
+      JSON.stringify(args)
+    );
   }
-  assert.equal(refused, true);
   assert.equal(api.count('/v2/scrape'), before);
 });
 

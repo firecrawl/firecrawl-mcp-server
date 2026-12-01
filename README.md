@@ -477,7 +477,7 @@ Scrape content from a single URL with advanced options.
 {
   "name": "firecrawl_scrape",
   "arguments": {
-    "url": "https://example.com/watch",
+    "url": "https://www.youtube.com/watch?v=jNQXAC9IVRw",
     "formats": ["video"],
     "videoOptions": { "maxResolution": "480p" }
   }
@@ -485,6 +485,7 @@ Scrape content from a single URL with advanced options.
 ```
 
 **Video format:** Returns a link to the page's video file. `videoOptions.maxResolution` caps the resolution at one of `144p`, `240p`, `360p`, `480p`, `720p`, `1080p`, `1440p` or `2160p`; leave it out for the best available quality. When no version fits under the cap, the smallest one is returned. The same option works in `scrapeOptions` for `firecrawl_crawl`. The `audio` format returns the page's audio track.
+
 **Privacy:** Set `redactPII: true` to return content with personally identifiable information redacted.
 **With `CLOUD_SERVICE=true`:** scrape is read-only. It takes no browser `actions` and cannot accept provider terms. A named `profile` loads saved browser state without saving changes to it, and the full endpoint's `firecrawl_search` treats `scrapeOptions.profile` the same way. To save browser state to a profile, open the page with `firecrawl_interact` (see below). An organization admin accepts terms in the dashboard.
 
