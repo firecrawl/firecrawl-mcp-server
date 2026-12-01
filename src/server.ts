@@ -1390,10 +1390,11 @@ export function createFirecrawlMcpServer(
       ...(SAFE_MODE ? { profile: readOnlyProfileSchema.optional() } : {}),
       url: httpUrl().optional(),
       // Only firecrawl_scrape returns the original file; nested scrapeOptions keep the API's formats.
+      // "pdf" is the earlier name of "file" and stays accepted, unlisted.
       formats: z
-        .array(z.enum([...scrapeParamsSchema.shape.formats.unwrap().element.options, 'pdf']))
+        .array(z.enum([...scrapeParamsSchema.shape.formats.unwrap().element.options, 'file', 'pdf']))
         .optional()
-        .describe('"pdf", used alone, returns the original PDF file as an embedded resource instead of parsed text.'),
+        .describe('"file", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.'),
       timeout: z.number().int().positive().optional().describe("Execution timeout in milliseconds."),
       requestId: z
         .string()
@@ -1838,47 +1839,106 @@ export function createFirecrawlMcpServer(
     return asText(parseJson);
   }
 
-  // formats ["pdf"] returns the original file: the request asks for rawHtml with
-  // an empty parsers list, under which the API sends a PDF's own bytes,
-  // base64-encoded. Its cache does not yet tell parsed results from unparsed
-  // ones, so the request skips the cache.
-  function pdfRequest(options: Record<string, unknown>): Record<string, unknown> {
+  // formats ["file"] returns the original file. On the Firecrawl cloud API the
+  // request asks for rawBase64, the response body as sent, base64-encoded. A
+  // self-hosted API may not serve rawBase64, so there it asks for rawHtml with an
+  // empty parsers list, under which the API sends a PDF's own bytes; its cache
+  // does not tell parsed results from unparsed ones, so the request skips it.
+  const selfHostedApi = Boolean(config.apiUrl) && !config.safeMode;
+  function fileRequest(options: Record<string, unknown>): Record<string, unknown> {
     const refuse = (message: string) => {
       throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
     };
     if ((options.formats as unknown[]).length > 1) {
-      refuse('formats "pdf" returns the original file and cannot be combined with other formats. Call firecrawl_scrape again for parsed content.');
+      refuse('formats "file" returns the original file and cannot be combined with other formats. Call firecrawl_scrape again for parsed content.');
     }
     const parsers = options.parsers as unknown[] | undefined;
     const pdfOptions = removeEmptyTopLevel((options.pdfOptions as Record<string, unknown> | undefined) ?? {});
     if (parsers?.length || Object.keys(pdfOptions).length > 0) {
-      refuse('formats "pdf" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
+      refuse('formats "file" returns the file unparsed and cannot be combined with parsers or pdfOptions.');
     }
-    return { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 };
+    return selfHostedApi
+      ? { ...options, formats: ['rawHtml'], parsers: [], maxAge: 0 }
+      : { ...options, formats: ['rawBase64'], parsers: undefined };
   }
 
   // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
-  // maxAge with a 400. A server outside safe mode that hears this, on stdio or
-  // HTTP, sends the request again without it, and leaves it out from then on.
+  // maxAge with a 400. A server on one that hears this, on stdio or HTTP, sends
+  // the request again without it, and leaves it out from then on.
   let apiRefusesMaxAge = false;
   function refusesMaxAge(error: unknown): boolean {
     const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
     return status === 400 && typeof message === 'string' && /unrecognized key\(s\)[^)]*\bmaxAge\b/i.test(message);
   }
 
-  // The file reaches the client as an embedded PDF resource, and the text and
-  // structured content carry the rest of the result.
-  function pdfResult(url: string, data: any): ContentResult {
-    const { rawHtml, ...rest } = data ?? {};
-    if (typeof rawHtml !== 'string' || !Buffer.from(rawHtml.slice(0, 8), 'base64').toString('latin1').startsWith('%PDF-')) {
-      const contentType = rest.metadata?.contentType;
-      const message = `formats "pdf" needs a URL that serves a PDF, and this one returned ${contentType || 'another kind of content'}. Use formats ["markdown"] for its content.`;
-      throw new UserError(message, { success: false, error: { code: 'not_a_pdf', message } });
+  // Document types by extension, for a document the server labels generically.
+  const DOCUMENT_TYPES: Record<string, string> = {
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    odt: 'application/vnd.oasis.opendocument.text',
+    ods: 'application/vnd.oasis.opendocument.spreadsheet',
+    odp: 'application/vnd.oasis.opendocument.presentation',
+    rtf: 'application/rtf',
+    epub: 'application/epub+zip',
+    csv: 'text/csv',
+  };
+
+  // ChatGPT names itself openai-mcp, or "openai-mcp (ChatGPT)" on some
+  // sessions, in its browser chat and its desktop app alike. Other OpenAI
+  // surfaces add another suffix, such as "(Codex)", and are not listed. The user
+  // agent alone does not tell them apart, so it counts only when no name is
+  // known. A file larger than CHATGPT_FILE_LIMIT_BYTES, by its own size, is not
+  // returned to ChatGPT; the error names the call that reads its contents.
+  const CHATGPT_CLIENT_NAMES = ['openai-mcp', 'openai-mcp (ChatGPT)'];
+  const CHATGPT_FILE_LIMIT_BYTES = 1_500_000;
+  function fileLimitBytes(client: { version?: { name?: string } | null } | undefined, session: SessionData | undefined): number | undefined {
+    const name = client?.version?.name ?? session?.initializeClient?.name;
+    const chatgpt = name === undefined ? /^openai-mcp\//.test(session?.clientUserAgent ?? '') : CHATGPT_CLIENT_NAMES.includes(name);
+    return chatgpt ? CHATGPT_FILE_LIMIT_BYTES : undefined;
+  }
+
+  // The file reaches the client as an embedded resource, and the text and
+  // structured content carry the rest of the result. rawBase64 carries any response body,
+  // so only a PDF (by its signature) or a document (by its type, or by its URL's
+  // extension when the server labels it generically) passes. Under rawHtml, a
+  // parsed document is not base64, which tells it from the original.
+  function fileResult(url: string, data: any, errorCode: string, limitBytes?: number): ContentResult {
+    const { rawBase64, rawHtml, ...rest } = data ?? {};
+    const blob = typeof rawBase64 === 'string' ? rawBase64 : rawHtml;
+    const contentType: string | undefined = rest.metadata?.contentType;
+    const mediaType = contentType?.split(';')[0].trim().toLowerCase();
+    const head = typeof blob === 'string' ? Buffer.from(blob.slice(0, 12), 'base64').toString('latin1') : '';
+    const pdf = head.startsWith('%PDF-');
+    const generic = !mediaType || mediaType === 'application/octet-stream' || mediaType === 'binary/octet-stream';
+    const extension = new URL(typeof rest.metadata?.url === 'string' ? rest.metadata.url : url).pathname.toLowerCase().match(/\.([a-z]+)$/)?.[1];
+    const documentType = mediaType && (Object.values(DOCUMENT_TYPES).includes(mediaType) || mediaType === 'text/rtf')
+      ? mediaType
+      : generic && extension
+        ? (Object.hasOwn(DOCUMENT_TYPES, extension) ? DOCUMENT_TYPES[extension] : undefined)
+        : undefined;
+    const original = typeof blob === 'string' && (pdf || (documentType !== undefined && /^[A-Za-z0-9+/]*={0,2}$/.test(blob)));
+    if (!original) {
+      const parsedType = documentType ?? (mediaType === 'application/pdf' ? mediaType : undefined);
+      const message = parsedType
+        ? `The Firecrawl API returned this ${parsedType} file parsed rather than as the original, so formats "file" cannot return it. To get the file, download it directly from ${url}. To read its content, use formats ["markdown"].`
+        : `formats "file" needs a URL that serves a PDF or a document file, and this one returned ${contentType || 'another kind of content'}. Use formats ["markdown"] for its content.`;
+      throw new UserError(message, { success: false, error: { code: errorCode, message } });
+    }
+    const mimeType = pdf ? 'application/pdf' : documentType!;
+    const bytes = Buffer.byteLength(blob, 'base64');
+    if (limitBytes !== undefined && bytes > limitBytes) {
+      const type = mimeType === 'text/rtf' ? 'rtf' : (Object.keys(DOCUMENT_TYPES).find((key) => DOCUMENT_TYPES[key] === mimeType) ?? extension ?? 'document');
+      const message = `This ${pdf ? 'PDF' : `.${type} file`} is ${(bytes / 1_000_000).toFixed(1)} MB, too large to return as a file in ChatGPT. To read its contents, call firecrawl_scrape on the same URL with ${pdf ? 'formats ["rawHtml"] and parsers ["pdf"]' : 'formats ["markdown"]'}.`;
+      throw new UserError(message, { success: false, error: { code: 'file_too_large', message } });
     }
     const result = structuredText(rest);
     return {
       ...result,
-      content: [...result.content, { type: 'resource', resource: { uri: url, mimeType: 'application/pdf', blob: rawHtml } }],
+      content: [...result.content, { type: 'resource', resource: { uri: url, mimeType, blob } }],
     };
   }
 
@@ -1943,7 +2003,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. For a PDF, \`formats: ["pdf"]\` returns the original file when the file itself is needed (layout, figures, exact wording) rather than parsed text. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -1964,7 +2024,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         [key: string]: unknown;
       };
       delete properties.jsonOptions;
-      properties.formats.items.enum = properties.formats.items.enum.filter((format) => format !== 'json');
+      properties.formats.items.enum = properties.formats.items.enum.filter((format) => format !== 'json' && format !== 'pdf');
       // The alexandria body is no longer listed where alexandria_library_read
       // exists, and still runs for clients and prompts that learned it.
       if (unlistEarlierAlexandria) {
@@ -2007,8 +2067,9 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           await executeExchangeCalls(session, alexandria, suppliedRequestId, options.timeout as number | undefined, origin, false, feedbackStoreFor(session, sessionId), 'firecrawl_scrape')
         );
       }
-      const pdf = Array.isArray(options.formats) && options.formats.includes('pdf');
-      const request = pdf ? pdfRequest(options) : options;
+      const file = Array.isArray(options.formats) && (options.formats.includes('file') || options.formats.includes('pdf'));
+      const notFileCode = Array.isArray(options.formats) && options.formats.includes('pdf') ? 'not_a_pdf' : 'not_a_file';
+      const request = file ? fileRequest(options) : options;
       const transformed = transformScrapeParams(
         typeof request.timeout === 'number'
           ? { ...request, timeout: Math.max(request.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
@@ -2037,7 +2098,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           session
         );
         const data = withQueryResultMetadata(options.formats, withoutDiscoveredToolPrices(json?.data ?? json));
-        return pdf ? pdfResult(String(url), data) : structuredText(data);
+        return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : structuredText(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
@@ -2052,17 +2113,17 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         );
       const withoutMaxAge: Record<string, unknown> = { ...cleaned };
       delete withoutMaxAge.maxAge;
-      const selfHostedPdf = pdf && !config.safeMode;
+      const selfHostedFile = file && selfHostedApi;
       let res;
       try {
-        res = await scrape(selfHostedPdf && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+        res = await scrape(selfHostedFile && apiRefusesMaxAge ? withoutMaxAge : cleaned);
       } catch (error) {
-        if (!selfHostedPdf || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        if (!selfHostedFile || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
         apiRefusesMaxAge = true;
         res = await scrape(withoutMaxAge);
       }
       const data = withQueryResultMetadata(options.formats, withoutDiscoveredToolPrices(res));
-      return pdf ? pdfResult(String(url), data) : structuredText(data);
+      return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : structuredText(data);
     },
   };
   server.addTool({
