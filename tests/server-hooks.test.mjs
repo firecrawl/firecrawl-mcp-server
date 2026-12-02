@@ -348,10 +348,23 @@ test('toolFilter blocks built-in and module registrations but not extra tools', 
   });
   const tools = await listTools(port);
   assert.equal(tools.includes('firecrawl_map'), false);
-  assert.equal(tools.includes('firecrawl_monitor_create'), false);
   assert.ok(tools.includes('firecrawl_scrape'));
-  assert.ok(tools.includes('firecrawl_monitor_list'));
+  assert.ok(tools.includes('firecrawl_monitor'));
   assert.ok(tools.includes('embed_extra'));
+  // A blocked monitor tool also leaves its action out of firecrawl_monitor.
+  const { tools: definitions } = await rpc(port, 'tools/list');
+  const monitor = definitions.find((tool) => tool.name === 'firecrawl_monitor');
+  assert.deepEqual(monitor.inputSchema.properties.action.enum, ['list', 'get', 'update', 'delete', 'run', 'checks', 'check']);
+  const refusal = async (name, args) => {
+    const response = await fetch(`http://127.0.0.1:${port}${ENDPOINT}`, {
+      method: 'POST',
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/call', params: { name, arguments: args } }),
+    });
+    return parseSseJson(await response.text()).error?.code;
+  };
+  assert.equal(await refusal('firecrawl_monitor', { action: 'create', page: 'https://example.com', goal: 'Track it' }), -32602);
+  assert.equal(await refusal('firecrawl_monitor_create', { page: 'https://example.com', goal: 'Track it' }), -32601);
 });
 
 test('a toolFilter that leaves alexandria_library_read out keeps firecrawl_scrape listing an alexandria body', async (t) => {

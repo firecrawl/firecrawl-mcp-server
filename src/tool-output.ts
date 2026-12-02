@@ -292,7 +292,8 @@ export const interactOutputSchema = z
     success,
     error: unknown('Why the interaction or the session could not run.'),
     url: str('The URL the session was opened from, when opening failed.'),
-    scrapeId: str('Session identifier; pass it to reuse the session or to `firecrawl_interact_stop`.'),
+    scrapeId: str('Session identifier; pass it to reuse the session, or with `stop: true` to stop it.'),
+    message: str('Confirmation that the session was stopped, for `stop: true`.'),
     result: unknown('Interaction result, when it is not an object of its own.'),
     output: unknown('Execution output.'),
     stdout: str('Standard output of the executed code.'),
@@ -303,7 +304,7 @@ export const interactOutputSchema = z
     liveViewUrl: str('Read-only live view of the browser session.'),
     interactiveLiveViewUrl: str('Live view the user can use to control the browser session.'),
   })
-  .describe('Result of a browser interaction, with the session identifier to continue or stop it.');
+  .describe('Result of a browser interaction, with the session identifier to continue or stop it, or the confirmation that it stopped.');
 
 export const interactStopOutputSchema = z
   .object({
@@ -407,6 +408,18 @@ export const monitorCheckOutputSchema = z
     next: str('URL of the next page of results, when more exist.'),
   })
   .describe('One monitor check with its page-level diff results.');
+
+export const monitorActionOutputSchema = z
+  .object({
+    success,
+    error,
+    data: unknown(
+      'By action: the monitor (create, get, update), one page of monitors (list), deletion details (delete), the queued check (run), one page of check summaries (checks), or the check and its page-level results (check).'
+    ),
+    pagination: unknown('Pagination metadata, for list, checks and check.'),
+    next: str('URL of the next page of check results, when more exist.'),
+  })
+  .describe('Result of the monitor action.');
 
 // --- src/research.ts, src/developer.ts and src/gov.ts tools -----------------
 

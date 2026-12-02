@@ -1517,8 +1517,8 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
     /mode.*defaults to.*similar.*citers.*references/is
   );
   assert.match(
-    byName.get('firecrawl_monitor_create').description,
-    /queries.*create the search target.*page targets are ignored/is
+    byName.get('firecrawl_monitor').description,
+    /queries.*create a search target.*page targets are then ignored/is
   );
 
   const renderedLanguage = [
@@ -1841,12 +1841,14 @@ test('monitor update pauses and reschedules from top-level parameters', async (t
   client.notify('notifications/initialized');
 
   const { tools } = await client.request('tools/list');
-  const update = tools.find((tool) => tool.name === 'firecrawl_monitor_update');
-  assert.deepEqual(update.inputSchema.required, ['id']);
-  for (const key of ['body', 'status', 'scheduleText', 'cron', 'timezone']) {
-    assert.ok(update.inputSchema.properties[key], `${key} is advertised`);
+  const monitor = tools.find((tool) => tool.name === 'firecrawl_monitor');
+  assert.deepEqual(monitor.inputSchema.required, ['action']);
+  for (const key of ['id', 'body', 'status', 'scheduleText', 'cron', 'timezone']) {
+    assert.ok(monitor.inputSchema.properties[key], `${key} is advertised`);
   }
-  assert.deepEqual(update.inputSchema.properties.status.enum, ['active', 'paused']);
+  for (const status of ['active', 'paused']) {
+    assert.ok(monitor.inputSchema.properties.status.enum.includes(status), `status ${status} is advertised`);
+  }
 
   for (const args of [
     { id: 'mon_001', status: 'paused' },
@@ -1870,8 +1872,8 @@ test('monitor update pauses and reschedules from top-level parameters', async (t
     },
   ]) {
     const result = await client.request('tools/call', {
-      arguments: args,
-      name: 'firecrawl_monitor_update',
+      arguments: { action: 'update', ...args },
+      name: 'firecrawl_monitor',
     });
     assert.notEqual(result.isError, true, JSON.stringify(result));
   }

@@ -2618,76 +2618,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_interact_stop@dd086832c8a2": {
-    "annotations": {
-      "title": "Stop Firecrawl interact session",
-      "readOnlyHint": false,
-      "openWorldHint": false,
-      "destructiveHint": true,
-      "idempotentHint": true
-    },
-    "title": "Stop Firecrawl interact session",
-    "description": "Stop the live interact session associated with a `scrapeId` and release its resources. Returns a success confirmation.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "scrapeId": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "scrapeId"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_interact_stop",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Confirmation that the interact session was stopped.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "message": {
-          "description": "Confirmation that the session was stopped.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "scrapeId": {
-          "description": "Session that was stopped.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_interact@4561054f2d94": {
+  "firecrawl_interact@6adfc668ca79": {
     "annotations": {
       "title": "Firecrawl interact",
       "readOnlyHint": false,
@@ -2696,365 +2627,7 @@
       "idempotentHint": false
     },
     "title": "Firecrawl interact",
-    "description": "Open or reuse a live browser session to navigate a page, click controls, fill and submit forms, or run browser code. Provide either `url` (the scheme may be omitted) or `scrapeId`, and either a natural-language `prompt` or executable `code`; code can run as Bash, Python, or Node with a bounded timeout.\n\nThe session runs in an isolated Firecrawl-hosted browser that never receives the end user's own browser cookies or credentials. By default it starts with no cookies or saved sessions; an optional team-scoped `scrapeOptions.profile` reuses state saved by the team's earlier sessions. Actions run on the live site, so submitting a form can have effects on that site. Returns execution output, stdout/stderr, exit status, and session viewing URLs. When the page needs the user to act, share `interactiveLiveViewUrl` with the user only, so they can take over the session.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "scrapeId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "url": {
-          "type": "string"
-        },
-        "prompt": {
-          "type": "string",
-          "minLength": 1
-        },
-        "code": {
-          "type": "string",
-          "minLength": 1
-        },
-        "language": {
-          "type": "string",
-          "enum": [
-            "bash",
-            "python",
-            "node"
-          ]
-        },
-        "timeout": {
-          "type": "number",
-          "minimum": 1,
-          "maximum": 300
-        },
-        "scrapeOptions": {
-          "type": "object",
-          "properties": {
-            "formats": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "markdown",
-                  "html",
-                  "rawHtml",
-                  "screenshot",
-                  "links",
-                  "images",
-                  "summary",
-                  "changeTracking",
-                  "branding",
-                  "json",
-                  "query",
-                  "audio"
-                ]
-              }
-            },
-            "jsonOptions": {
-              "type": "object",
-              "properties": {
-                "prompt": {
-                  "type": "string"
-                },
-                "schema": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": true
-                }
-              },
-              "additionalProperties": false
-            },
-            "queryOptions": {
-              "type": "object",
-              "properties": {
-                "prompt": {
-                  "type": "string",
-                  "maxLength": 10000
-                },
-                "mode": {
-                  "default": "freeform",
-                  "type": "string",
-                  "enum": [
-                    "directQuote",
-                    "freeform"
-                  ]
-                }
-              },
-              "required": [
-                "prompt"
-              ],
-              "additionalProperties": false
-            },
-            "screenshotOptions": {
-              "type": "object",
-              "properties": {
-                "fullPage": {
-                  "type": "boolean"
-                },
-                "quality": {
-                  "type": "number"
-                },
-                "viewport": {
-                  "type": "object",
-                  "properties": {
-                    "width": {
-                      "type": "number"
-                    },
-                    "height": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "width",
-                    "height"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "parsers": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "pdf"
-                ]
-              }
-            },
-            "pdfOptions": {
-              "type": "object",
-              "properties": {
-                "maxPages": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 10000
-                }
-              },
-              "additionalProperties": false
-            },
-            "onlyMainContent": {
-              "type": "boolean"
-            },
-            "redactPII": {
-              "type": "boolean"
-            },
-            "includeTags": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "excludeTags": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "waitFor": {
-              "type": "number"
-            },
-            "mobile": {
-              "type": "boolean"
-            },
-            "skipTlsVerification": {
-              "type": "boolean"
-            },
-            "removeBase64Images": {
-              "type": "boolean"
-            },
-            "location": {
-              "type": "object",
-              "properties": {
-                "country": {
-                  "type": "string"
-                },
-                "languages": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "storeInCache": {
-              "type": "boolean"
-            },
-            "zeroDataRetention": {
-              "type": "boolean"
-            },
-            "maxAge": {
-              "type": "number"
-            },
-            "lockdown": {
-              "type": "boolean"
-            },
-            "proxy": {
-              "type": "string",
-              "enum": [
-                "basic",
-                "stealth",
-                "enhanced",
-                "auto"
-              ]
-            },
-            "profile": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "saveChanges": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        }
-      },
-      "additionalProperties": false
-    },
-    "name": "firecrawl_interact",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Result of a browser interaction, with the session identifier to continue or stop it.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Why the interaction or the session could not run."
-        },
-        "url": {
-          "description": "The URL the session was opened from, when opening failed.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "scrapeId": {
-          "description": "Session identifier; pass it to reuse the session or to `firecrawl_interact_stop`.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "result": {
-          "description": "Interaction result, when it is not an object of its own."
-        },
-        "output": {
-          "description": "Execution output."
-        },
-        "stdout": {
-          "description": "Standard output of the executed code.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "stderr": {
-          "description": "Standard error of the executed code.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "exitCode": {
-          "description": "Exit status of the executed code.",
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "data": {
-          "description": "Payload returned by the interaction."
-        },
-        "sessionId": {
-          "description": "Browser session behind this scrape.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "liveViewUrl": {
-          "description": "Read-only live view of the browser session.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "interactiveLiveViewUrl": {
-          "description": "Live view the user can use to control the browser session.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_interact@eb4a97206187": {
-    "annotations": {
-      "title": "Firecrawl interact",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false
-    },
-    "title": "Firecrawl interact",
-    "description": "Open or reuse a live browser session to navigate a page, click controls, fill and submit forms, or run browser code. Provide either `url` (the scheme may be omitted) or `scrapeId`, and either a natural-language `prompt` or executable `code`; code can run as Bash, Python, or Node with a bounded timeout.\n\nThe session runs in an isolated Firecrawl-hosted browser that never receives the end user's own browser cookies or credentials. By default it starts with no cookies or saved sessions; an optional team-scoped `scrapeOptions.profile` reuses state saved by the team's earlier sessions. Actions run on the live site, so submitting a form can have effects on that site. Returns execution output, stdout/stderr, exit status, and session viewing URLs. When the page needs the user to act, share `interactiveLiveViewUrl` with the user only, so they can take over the session.",
+    "description": "Open or reuse a live browser session to navigate a page, click controls, fill and submit forms, or run browser code. Provide either `url` (the scheme may be omitted) or `scrapeId`, and either a natural-language `prompt` or executable `code`; code can run as Bash, Python, or Node with a bounded timeout.\n\nThe session runs in an isolated Firecrawl-hosted browser that never receives the end user's own browser cookies or credentials. By default it starts with no cookies or saved sessions; an optional team-scoped `scrapeOptions.profile` reuses state saved by the team's earlier sessions. Actions run on the live site, so submitting a form can have effects on that site. Returns execution output, stdout/stderr, exit status, and session viewing URLs. When the page needs the user to act, share `interactiveLiveViewUrl` with the user only, so they can take over the session.\n\nWhen done, pass `stop: true` with the `scrapeId` alone to stop the session and release its resources; a session that saves to a profile saves its state then. Returns a confirmation.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3328,6 +2901,9 @@
             }
           },
           "additionalProperties": false
+        },
+        "stop": {
+          "type": "boolean"
         }
       },
       "additionalProperties": false
@@ -3335,7 +2911,7 @@
     "name": "firecrawl_interact",
     "outputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Result of a browser interaction, with the session identifier to continue or stop it.",
+      "description": "Result of a browser interaction, with the session identifier to continue or stop it, or the confirmation that it stopped.",
       "type": "object",
       "properties": {
         "success": {
@@ -3364,7 +2940,390 @@
           ]
         },
         "scrapeId": {
-          "description": "Session identifier; pass it to reuse the session or to `firecrawl_interact_stop`.",
+          "description": "Session identifier; pass it to reuse the session, or with `stop: true` to stop it.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "description": "Confirmation that the session was stopped, for `stop: true`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "description": "Interaction result, when it is not an object of its own."
+        },
+        "output": {
+          "description": "Execution output."
+        },
+        "stdout": {
+          "description": "Standard output of the executed code.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stderr": {
+          "description": "Standard error of the executed code.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exitCode": {
+          "description": "Exit status of the executed code.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data": {
+          "description": "Payload returned by the interaction."
+        },
+        "sessionId": {
+          "description": "Browser session behind this scrape.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "liveViewUrl": {
+          "description": "Read-only live view of the browser session.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "interactiveLiveViewUrl": {
+          "description": "Live view the user can use to control the browser session.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_interact@76c06701f3b8": {
+    "annotations": {
+      "title": "Firecrawl interact",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false
+    },
+    "title": "Firecrawl interact",
+    "description": "Open or reuse a live browser session to navigate a page, click controls, fill and submit forms, or run browser code. Provide either `url` (the scheme may be omitted) or `scrapeId`, and either a natural-language `prompt` or executable `code`; code can run as Bash, Python, or Node with a bounded timeout.\n\nThe session runs in an isolated Firecrawl-hosted browser that never receives the end user's own browser cookies or credentials. By default it starts with no cookies or saved sessions; an optional team-scoped `scrapeOptions.profile` reuses state saved by the team's earlier sessions. Actions run on the live site, so submitting a form can have effects on that site. Returns execution output, stdout/stderr, exit status, and session viewing URLs. When the page needs the user to act, share `interactiveLiveViewUrl` with the user only, so they can take over the session.\n\nWhen done, pass `stop: true` with the `scrapeId` alone to stop the session and release its resources; a session that saves to a profile saves its state then. Returns a confirmation.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "scrapeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1
+        },
+        "language": {
+          "type": "string",
+          "enum": [
+            "bash",
+            "python",
+            "node"
+          ]
+        },
+        "timeout": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 300
+        },
+        "scrapeOptions": {
+          "type": "object",
+          "properties": {
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "html",
+                  "rawHtml",
+                  "screenshot",
+                  "links",
+                  "images",
+                  "summary",
+                  "changeTracking",
+                  "branding",
+                  "json",
+                  "query",
+                  "audio"
+                ]
+              }
+            },
+            "jsonOptions": {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "type": "string"
+                },
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": false
+            },
+            "queryOptions": {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "mode": {
+                  "default": "freeform",
+                  "type": "string",
+                  "enum": [
+                    "directQuote",
+                    "freeform"
+                  ]
+                }
+              },
+              "required": [
+                "prompt"
+              ],
+              "additionalProperties": false
+            },
+            "screenshotOptions": {
+              "type": "object",
+              "properties": {
+                "fullPage": {
+                  "type": "boolean"
+                },
+                "quality": {
+                  "type": "number"
+                },
+                "viewport": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "parsers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "pdf"
+                ]
+              }
+            },
+            "pdfOptions": {
+              "type": "object",
+              "properties": {
+                "maxPages": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                }
+              },
+              "additionalProperties": false
+            },
+            "onlyMainContent": {
+              "type": "boolean"
+            },
+            "redactPII": {
+              "type": "boolean"
+            },
+            "includeTags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "excludeTags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "waitFor": {
+              "type": "number"
+            },
+            "mobile": {
+              "type": "boolean"
+            },
+            "skipTlsVerification": {
+              "type": "boolean"
+            },
+            "removeBase64Images": {
+              "type": "boolean"
+            },
+            "location": {
+              "type": "object",
+              "properties": {
+                "country": {
+                  "type": "string"
+                },
+                "languages": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "storeInCache": {
+              "type": "boolean"
+            },
+            "zeroDataRetention": {
+              "type": "boolean"
+            },
+            "maxAge": {
+              "type": "number"
+            },
+            "lockdown": {
+              "type": "boolean"
+            },
+            "proxy": {
+              "type": "string",
+              "enum": [
+                "basic",
+                "stealth",
+                "enhanced",
+                "auto"
+              ]
+            },
+            "profile": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "saveChanges": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "stop": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_interact",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Result of a browser interaction, with the session identifier to continue or stop it, or the confirmation that it stopped.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Why the interaction or the session could not run."
+        },
+        "url": {
+          "description": "The URL the session was opened from, when opening failed.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scrapeId": {
+          "description": "Session identifier; pass it to reuse the session, or with `stop: true` to stop it.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "description": "Confirmation that the session was stopped, for `stop: true`.",
           "anyOf": [
             {
               "type": "string"
@@ -3544,180 +3503,39 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_monitor_check@b1cd50babee8": {
+  "firecrawl_monitor@661dab4b1b26": {
     "annotations": {
-      "title": "Get Firecrawl monitor check",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
+      "title": "Firecrawl monitors",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": true,
+      "idempotentHint": false
     },
-    "title": "Get Firecrawl monitor check",
-    "description": "Retrieve one monitor check and its page-level results, optionally filtered by page status. Pages report `same`, `new`, `changed`, `removed`, or `error`; configured goal judging can add a meaningful-change decision.\n\nMarkdown tracking returns a unified text diff, JSON tracking returns field paths with previous/current values and a current snapshot, and mixed tracking returns both. Returns one page of results plus a `next` URL when more pages exist.",
+    "title": "Firecrawl monitors",
+    "description": "Manage recurring monitors that re-check pages, sites, or searches on a schedule and compare each check with the previous one. `action`:\n- `create`: `page`/`pages` or `queries` plus a plain-language `goal` (required); optional `name`, `scheduleText` (default \"every 30 minutes\"), `timezone`, `email`, `includeDiffs`, `webhookUrl`, and for searches `searchWindow`, `maxResults`, `includeDomains`, `excludeDomains`. Non-empty `queries` create a search target and page targets are then ignored. Or an advanced `body` (targets, schedule, change-tracking formats, judging, retention, webhook, notifications). Schedules network checks and can send email or webhook notifications.\n- `list` (`limit`, `offset`); `get` monitor `id`.\n- `update` monitor `id`, at least one change: `status` paused or active; `scheduleText` (e.g. \"every 6 hours\") or `cron`, plus `timezone` (UTC if omitted); other fields in `body`, a partial create-shape monitor (name, targets, goal, judgeEnabled, webhook, notification, retentionDays). Parameters override the same keys in `body`.\n- `delete` monitor `id` and its schedule permanently.\n- `run`: queue a check of `id` now.\n- `checks` of `id` (`limit`, `offset`, `status`).\n- `check` `checkId` of `id` with page results (`limit`, `skip`, `pageStatus`). Pages are same, new, changed, removed, or error; markdown tracking gives a unified diff, JSON tracking field paths with previous/current values and a current snapshot, mixed both; goal judging can add a meaningful-change decision; `next` links more pages.\nlist, get, checks and check only read.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "create",
+            "list",
+            "get",
+            "update",
+            "delete",
+            "run",
+            "checks",
+            "check"
+          ]
+        },
         "id": {
           "type": "string"
         },
         "checkId": {
           "type": "string"
         },
-        "limit": {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
-        },
-        "skip": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "pageStatus": {
-          "type": "string",
-          "enum": [
-            "same",
-            "new",
-            "changed",
-            "removed",
-            "error"
-          ]
-        }
-      },
-      "required": [
-        "id",
-        "checkId"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_check",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor check with its page-level diff results.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The check and its page-level results: each page reports `same`, `new`, `changed`, `removed`, or `error`, with diffs and any goal judgment."
-        },
-        "pagination": {
-          "description": "Pagination metadata for the page results."
-        },
-        "next": {
-          "description": "URL of the next page of results, when more exist.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_checks@6d055dacd7be": {
-    "annotations": {
-      "title": "List Firecrawl monitor checks",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
-    },
-    "title": "List Firecrawl monitor checks",
-    "description": "List historical checks for a monitor, optionally filtered by status and bounded by a result limit. Returns one page of check summaries and pagination metadata.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "exclusiveMinimum": 0,
-          "maximum": 9007199254740991
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9007199254740991
-        },
-        "status": {
-          "type": "string",
-          "enum": [
-            "queued",
-            "running",
-            "completed",
-            "failed",
-            "partial",
-            "skipped_overlap"
-          ]
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_checks",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One page of historical checks for the monitor.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "One page of check summaries."
-        },
-        "pagination": {
-          "description": "Pagination metadata for the listing."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_create@06a8bf8ac017": {
-    "annotations": {
-      "title": "Create Firecrawl monitor",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false
-    },
-    "title": "Create Firecrawl monitor",
-    "description": "Create a recurring scrape, crawl, or search monitor that compares each check with its retained predecessor. The simple form accepts `page`/`pages` or `queries` plus a plain-language `goal`; the advanced `body` form controls targets, schedule, change-tracking formats, judging, retention, webhook, and notifications.\n\nIn the simple form, a `goal` is required. If `queries` contains one or more non-empty values and is supplied with `page`/`pages`, `queries` create the search target and page targets are ignored. A monitor schedules future network checks and can send configured email or webhook notifications. Returns the created monitor.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
         "body": {
           "type": "object",
           "propertyNames": {
@@ -3777,6 +3595,9 @@
         "scheduleText": {
           "type": "string"
         },
+        "cron": {
+          "type": "string"
+        },
         "timezone": {
           "type": "string"
         },
@@ -3788,149 +3609,21 @@
         },
         "webhookUrl": {
           "type": "string"
-        }
-      },
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_create",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor record.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
+        },
+        "status": {
+          "description": "update: active or paused. checks: only checks in this state.",
+          "type": "string",
+          "enum": [
+            "active",
+            "paused",
+            "queued",
+            "running",
+            "completed",
+            "failed",
+            "partial",
+            "skipped_overlap"
           ]
         },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The monitor record: configuration, schedule, targets, and current state."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_delete@f3907d8db7ce": {
-    "annotations": {
-      "title": "Delete Firecrawl monitor",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": true,
-      "idempotentHint": true
-    },
-    "title": "Delete Firecrawl monitor",
-    "description": "Permanently delete a monitor by ID and stop its future schedule. This operation cannot be undone and returns deletion status.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_delete",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Deletion status for the monitor.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "Deletion details, when the API returns any."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_get@029bd6431aab": {
-    "annotations": {
-      "title": "Get Firecrawl monitor",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
-    },
-    "title": "Get Firecrawl monitor",
-    "description": "Retrieve one monitor by ID, including its configuration and current state. This does not run or modify the monitor.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_get",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor record.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The monitor record: configuration, schedule, targets, and current state."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_list@ecc7e32ef24c": {
-    "annotations": {
-      "title": "List Firecrawl monitors",
-      "readOnlyHint": true,
-      "openWorldHint": false,
-      "destructiveHint": false
-    },
-    "title": "List Firecrawl monitors",
-    "description": "List monitors for the authenticated account with optional pagination controls. Returns one page of monitor records and pagination metadata.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
         "limit": {
           "type": "integer",
           "exclusiveMinimum": 0,
@@ -3940,140 +3633,32 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
-        }
-      },
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_list",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One page of monitors for the authenticated account.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
         },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
+        "skip": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
-        "data": {
-          "description": "One page of monitor records."
-        },
-        "pagination": {
-          "description": "Pagination metadata for the listing."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_run@f4236bc9215a": {
-    "annotations": {
-      "title": "Run Firecrawl monitor now",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false
-    },
-    "title": "Run Firecrawl monitor now",
-    "description": "Queue an immediate check for a monitor outside its normal schedule. This starts network work for the monitor's configured targets and returns the queued check.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_monitor_run",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "The check queued outside the monitor schedule.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "data": {
-          "description": "The queued check."
-        }
-      },
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_monitor_update@acaa5d7f1a58": {
-    "annotations": {
-      "title": "Update Firecrawl monitor",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": true,
-      "idempotentHint": true
-    },
-    "title": "Update Firecrawl monitor",
-    "description": "Patch an existing monitor by ID; changes affect future scheduled checks. Pause or resume it with `status` (\"paused\" or \"active\"). Reschedule it with `scheduleText` (plain language, e.g. \"every 6 hours\") or `cron`, plus `timezone`; a new schedule without `timezone` runs in UTC. For other fields pass `body`, a partial monitor in the create shape (name, targets, goal, judgeEnabled, webhook, notification, retentionDays), e.g. `{\"name\": \"Pricing watch\"}`. The parameters are merged into `body` as `{\"status\": ..., \"schedule\": {\"text\" or \"cron\": ..., \"timezone\": ...}}` and override the same keys there. At least one change is required.\n\nReturns the updated monitor.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "body": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": true
-        },
-        "status": {
+        "pageStatus": {
           "type": "string",
           "enum": [
-            "active",
-            "paused"
+            "same",
+            "new",
+            "changed",
+            "removed",
+            "error"
           ]
-        },
-        "scheduleText": {
-          "type": "string"
-        },
-        "cron": {
-          "type": "string"
-        },
-        "timezone": {
-          "type": "string"
         }
       },
       "required": [
-        "id"
+        "action"
       ],
       "additionalProperties": false
     },
-    "name": "firecrawl_monitor_update",
+    "name": "firecrawl_monitor",
     "outputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "One monitor record.",
+      "description": "Result of the monitor action.",
       "type": "object",
       "properties": {
         "success": {
@@ -4091,7 +3676,21 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "data": {
-          "description": "The monitor record: configuration, schedule, targets, and current state."
+          "description": "By action: the monitor (create, get, update), one page of monitors (list), deletion details (delete), the queued check (run), one page of check summaries (checks), or the check and its page-level results (check)."
+        },
+        "pagination": {
+          "description": "Pagination metadata, for list, checks and check."
+        },
+        "next": {
+          "description": "URL of the next page of check results, when more exist.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
