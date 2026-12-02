@@ -16,17 +16,17 @@
     "tools": [
       "alexandria_library_search@fbc29c914185",
       "alexandria_library_read@1455f18d2189",
-      "firecrawl_research_search_papers@4778e1d0ea9b",
-      "firecrawl_research_inspect_paper@411cfef56572",
-      "firecrawl_research_related_papers@0dea59a6c585",
-      "firecrawl_research_read_paper@c26da349e44e",
+      "firecrawl_research_search_papers@6d5555d4a81f",
+      "firecrawl_research_inspect_paper@cdcbf0b822b7",
+      "firecrawl_research_related_papers@530ca9018fd6",
+      "firecrawl_research_read_paper@35318fe4c224",
       "firecrawl_developer_search@10c89c8f8c30",
       "firecrawl_gov_search@75d315dc41e7",
       "people_company_search@f92da903a36f",
       "people_company_enrich@f6764587c933",
       "jobs_search@206a7e3f525b",
       "firecrawl_search@ca0780361d15",
-      "firecrawl_scrape@97b29d378d3c"
+      "firecrawl_scrape@5103b6182a5f"
     ]
   },
   "unauthenticated": {

@@ -86,10 +86,24 @@ interface PaperHit {
   title?: string;
   abstract?: string;
   passage?: string;
+  fullTextLicensed?: boolean;
   authors?: string | string[];
   categories?: string[];
   createdDate?: string;
   updateDate?: string;
+}
+
+interface ReadPaperPayload {
+  paper?: PaperHit;
+  paperId?: string;
+  query?: string;
+  passages?: { text: string; score?: number }[];
+  fullText?: 'indexed' | 'not_licensed' | 'not_indexed' | string;
+  text?: string;
+  textOffset?: number;
+  textNextOffset?: number;
+  textSource?: string | null;
+  textVersion?: string | null;
 }
 
 /** Display id supplied by the API, already ordered for citation/fetch use. */
@@ -137,6 +151,11 @@ function fmtHits(results?: PaperHit[]): string {
       if (authors) lines.push(authors);
       const dates = fmtDates(r);
       if (dates) lines.push(dates);
+      if (r.fullTextLicensed === true) {
+        lines.push('Full text: licensed');
+      } else if (r.fullTextLicensed === false) {
+        lines.push('Full text: not licensed (abstract only)');
+      }
       lines.push(
         (r.abstract || '(no abstract)')
           .replace(/\s+/g, ' ')
@@ -179,14 +198,6 @@ async function paperRequest<T>(
 
 function paperNotFound(paperId: string): string {
   return `(paper not found: no indexed paper has the ID ${JSON.stringify(paperId)}. Use a paperId or primaryId from firecrawl_research_search_papers results.)`;
-}
-
-interface PaperReadResponse {
-  passages?: { text: string; score?: number }[];
-  fullText?: string;
-  textSource?: string | null;
-  textVersion?: string | null;
-  paper?: PaperHit;
 }
 
 const CITE_INSTRUCTION =
@@ -259,7 +270,7 @@ function buildReadCitation(paperId: string, paper?: PaperHit) {
   };
 }
 
-function buildReadProvenance(data: PaperReadResponse, hasPassages: boolean) {
+function buildReadProvenance(data: ReadPaperPayload, hasPassages: boolean) {
   const fullTextStatus = data.fullText ?? (hasPassages ? 'indexed' : 'unavailable');
   const textSource = data.textSource ?? undefined;
   const textVersion = data.textVersion ?? undefined;
@@ -279,7 +290,7 @@ function buildReadProvenance(data: PaperReadResponse, hasPassages: boolean) {
   };
 }
 
-function fmtPublisherSafeRead(paperId: string, data: PaperReadResponse): ContentResult {
+function fmtPublisherSafeRead(paperId: string, data: ReadPaperPayload): ContentResult {
   const passages = data.passages ?? [];
   const citation = buildReadCitation(paperId, data.paper);
   const provenance = buildReadProvenance(data, passages.length > 0);
@@ -329,6 +340,89 @@ function fmtPublisherSafeRead(paperId: string, data: PaperReadResponse): Content
     citeInstruction: CITE_INSTRUCTION,
     passages,
   });
+}
+
+function fmtReadPaperBriefHeader(paper?: PaperHit): string[] {
+  if (!paper) return [];
+  const lines: string[] = [];
+  if (paper.title) lines.push(`Title: ${paper.title}`);
+  const dates = fmtDates(paper);
+  if (dates) lines.push(dates);
+  if (paper.abstract) {
+    lines.push(
+      `Abstract: ${paper.abstract.replace(/\s+/g, ' ').slice(0, MAX_ABSTRACT_CHARS)}`
+    );
+  }
+  return lines;
+}
+
+function fmtReadPaper(
+  data: ReadPaperPayload,
+  wantText: boolean,
+  requestedOffset?: number
+): string {
+  const passages = data.passages ?? [];
+
+  if (data.fullText === 'not_licensed') {
+    const lines = [
+      'Full text is not licensed for commercial serving in the Firecrawl Research Index for this paper (fullText: not_licensed). Do not retry firecrawl_research_read_paper for this paper.',
+      ...fmtReadPaperBriefHeader(data.paper),
+    ];
+    return lines.join('\n');
+  }
+
+  if (data.fullText === 'not_indexed') {
+    const lines = [
+      'Full text is not indexed yet for this paper in the Firecrawl Research Index (fullText: not_indexed). No full-text passages are available to read.',
+      ...fmtReadPaperBriefHeader(data.paper),
+    ];
+    return lines.join('\n');
+  }
+
+  const sections: string[] = [];
+  if (passages.length > 0 && (!wantText || (requestedOffset ?? 0) === 0)) {
+    sections.push(passages.map((p) => p.text).join('\n---\n'));
+  }
+
+  if (wantText) {
+    if (typeof data.text === 'string' && data.text.length > 0) {
+      const offset = data.textOffset ?? requestedOffset ?? 0;
+      const meta = [
+        `offset ${offset}`,
+        data.textSource ? `source ${data.textSource}` : '',
+        data.textVersion ? `version ${data.textVersion}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      sections.push(`## Full text (${meta})\n\n${data.text}`);
+      if (data.textNextOffset != null) {
+        sections.push(
+          `[More full text available: call firecrawl_research_read_paper with includeText: true and offset: ${data.textNextOffset}]`
+        );
+      }
+    } else if (sections.length > 0) {
+      sections.push(
+        '[Reading-order full text is not available for this paper; only matched passages are indexed.]'
+      );
+    } else {
+      sections.push(
+        requestedOffset != null && requestedOffset > 0
+          ? `[No reading-order text available at offset ${requestedOffset}.]`
+          : '(no full-text passages available for this paper)'
+      );
+    }
+  } else {
+    if (sections.length === 0) {
+      sections.push('(no full-text passages available for this paper)');
+    }
+    if (typeof data.text === 'string' && data.text.length > 0) {
+      sections.push(
+        `[Reading-order full text is available (${data.text.length} chars on page 0); pass includeText: true to retrieve it for tables, equations, or complete sections.]`
+      );
+    }
+  }
+
+  return sections.join('\n\n');
 }
 
 function fmtPaperMetadata(paper?: PaperHit): string {
@@ -572,7 +666,7 @@ Search paper metadata and abstracts with a natural-language query across the ind
 
 Several distinct framings of the same question surface different papers than a single query does.
 
-Returns ranked papers with canonical IDs, titles, authors, and abstracts. Papers with licensed full text also carry the body passage that best matches the query.
+Returns ranked papers with canonical IDs, titles, authors, abstracts, and full-text license availability (\`fullTextLicensed\`). Papers with licensed full text also carry the body passage that best matches the query.
 `,
     outputSchema: researchSearchOutputSchema,
     parameters: z.object({
@@ -771,9 +865,9 @@ Returns ranked candidates and the evaluated pool size.
       destructiveHint: false, // Read-only passage retrieval.
     },
     description: `
-Retrieve in-body passages from one paper that are relevant to a specific question. Full text is available only for indexed papers; \`k\` controls the number of passages.
+Retrieve in-body passages from one paper that are relevant to a specific question. Full text is available only for licensed indexed papers; \`k\` controls the number of passages. Pass \`includeText: true\` (and \`offset\` from \`textNextOffset\` to paginate) to also return reading-order body text for tables, equations, or complete sections.
 
-Returns matching passages or a notice when full text is unavailable.
+Returns matching passages, full-text availability status (\`indexed\`, \`not_licensed\`, or \`not_indexed\`), and optional reading-order text.
 `,
     outputSchema: researchReadOutputSchema,
     parameters: z.object({
@@ -791,37 +885,68 @@ Returns matching passages or a notice when full text is unavailable.
         .max(50)
         .optional()
         .describe('Number of passages to return (default 4).'),
+      includeText: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include reading-order article body text when available (default false to keep responses compact).'
+        ),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          'Chunk offset for paginating reading-order body text (pass `textNextOffset` from the previous call). Setting `offset` implies `includeText: true`.'
+        ),
     }),
     execute: async (
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { paperId, question, k } = args as {
+      const { paperId, question, k, includeText, offset } = args as {
         paperId: string;
         question: string;
         k?: number;
+        includeText?: boolean;
+        offset?: number;
       };
+      const wantText = includeText === true || offset != null;
       const params = new URLSearchParams();
       appendParam(params, 'query', question);
       appendParam(params, 'k', k);
+      if (offset != null) appendParam(params, 'offset', offset);
       const client = getClient(session) as ClientLike;
       const res = await paperRequest(() =>
-        client.http.get<PaperReadResponse>(
+        client.http.get<ReadPaperPayload>(
           withQuery(`${BASE}/papers/${encodeURIComponent(paperId)}`, params),
           originHeaders(requestOrigin(mcpClient, session))
         )
       );
       if (!res) return withStructured(paperNotFound(paperId), { passages: [] });
+      const data = res.data ?? {};
       if (isPublisherSafeResearchEnabled()) {
-        return fmtPublisherSafeRead(paperId, res.data ?? {});
+        return fmtPublisherSafeRead(paperId, data);
       }
-      const passages = res.data?.passages ?? [];
-      return withStructured(
-        passages.length
-          ? passages.map((p) => p.text).join('\n---\n')
-          : '(no full-text passages available for this paper)',
-        { passages }
-      );
+      const passages = data.passages ?? [];
+      const structured: Record<string, unknown> = { passages };
+      if (data.fullText != null) structured.fullText = data.fullText;
+      if (
+        data.paper != null &&
+        (data.fullText === 'not_licensed' || data.fullText === 'not_indexed')
+      ) {
+        structured.paper = data.paper;
+      }
+      if (data.textSource != null) structured.textSource = data.textSource;
+      if (data.textVersion != null) structured.textVersion = data.textVersion;
+      if (wantText) {
+        if (data.text != null) structured.text = data.text;
+        if (data.textOffset != null) structured.textOffset = data.textOffset;
+        if (data.textNextOffset != null) {
+          structured.textNextOffset = data.textNextOffset;
+        }
+      }
+      return withStructured(fmtReadPaper(data, wantText, offset), structured);
     },
   });
 

@@ -93,8 +93,8 @@ test('a paper search prints authors and dates, and sends sort', async (t) => {
   assert.equal(url.searchParams.get('query'), 'transformer attention');
 });
 
-async function readPaper(t, { paperRead, env = {}, args }) {
-  const api = await startFakeExchangeApi({ paperRead });
+async function callResearchTool(t, apiOptions, name, args, env = {}) {
+  const api = await startFakeExchangeApi(apiOptions);
   t.after(() => api.close());
   const port = await getFreePort();
   const child = spawnServer({
@@ -114,7 +114,7 @@ async function readPaper(t, { paperRead, env = {}, args }) {
       id: 1,
       jsonrpc: '2.0',
       method: 'tools/call',
-      params: { name: 'firecrawl_research_read_paper', arguments: args },
+      params: { name, arguments: args },
     }),
     headers: {
       accept: 'application/json, text/event-stream',
@@ -128,11 +128,179 @@ async function readPaper(t, { paperRead, env = {}, args }) {
   const message = parseSseJson(await response.text());
   assert.equal(message.error, undefined, JSON.stringify(message.error));
   assert.notEqual(message.result.isError, true, JSON.stringify(message.result));
+  const request = api.requests.find(
+    (entry) =>
+      entry.method === 'GET' &&
+      entry.url.startsWith('/v2/search/research/papers')
+  );
   return {
     text: message.result.content.map((part) => part.text).join('\n'),
     structured: message.result.structuredContent,
+    url: new URL(request.url, 'http://127.0.0.1'),
   };
 }
+
+test('search_papers renders fullTextLicensed flag clearly when present and omits when absent', async (t) => {
+  const { text, structured } = await callResearchTool(
+    t,
+    {
+      papers: {
+        results: [
+          { ...PAPER, primaryId: 'pmcid:PMC100', fullTextLicensed: true },
+          { ...PAPER, primaryId: 'pmcid:PMC200', fullTextLicensed: false },
+          { ...PAPER, primaryId: 'web:https://example.org/p3' },
+        ],
+      },
+    },
+    'firecrawl_research_search_papers',
+    { query: 'crispr' }
+  );
+
+  const blocks = text.split('\n\n');
+  assert.equal(blocks.length, 3);
+  assert.match(blocks[0], /^## \[pmcid:PMC100\]/);
+  assert.match(blocks[0], /\nFull text: licensed\n/);
+  assert.match(blocks[1], /^## \[pmcid:PMC200\]/);
+  assert.match(blocks[1], /\nFull text: not licensed \(abstract only\)\n/);
+  assert.match(blocks[2], /^## \[web:https:\/\/example\.org\/p3\]/);
+  assert.doesNotMatch(blocks[2], /Full text:/);
+  assert.equal(structured.results[0].fullTextLicensed, true);
+  assert.equal(structured.results[1].fullTextLicensed, false);
+  assert.equal(structured.results[2].fullTextLicensed, undefined);
+});
+
+test('read_paper surfaces not_licensed and not_indexed plainly without retry loop', async (t) => {
+  const notLicensed = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        success: true,
+        paper: {
+          paperId: '101',
+          title: 'Paywalled Study',
+          abstract: 'Short served abstract...',
+          createdDate: '2025-02-01',
+        },
+        paperId: '101',
+        query: 'methods',
+        passages: [],
+        fullText: 'not_licensed',
+        textOffset: 0,
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC123456', question: 'What methods were used?' }
+  );
+  assert.match(notLicensed.text, /not licensed for commercial serving/i);
+  assert.match(notLicensed.text, /Do not retry firecrawl_research_read_paper/);
+  assert.match(notLicensed.text, /Title: Paywalled Study/);
+  assert.equal(notLicensed.structured.fullText, 'not_licensed');
+  assert.deepEqual(notLicensed.structured.passages, []);
+  assert.equal(notLicensed.structured.paper.title, 'Paywalled Study');
+
+  const notIndexed = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        success: true,
+        paper: {
+          paperId: '102',
+          title: 'Unindexed Preprint',
+          abstract: 'Preprint abstract.',
+        },
+        paperId: '102',
+        query: 'results',
+        passages: [],
+        fullText: 'not_indexed',
+        textOffset: 0,
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmid:99999', question: 'What were the results?' }
+  );
+  assert.match(notIndexed.text, /not indexed yet/i);
+  assert.equal(notIndexed.structured.fullText, 'not_indexed');
+});
+
+test('read_paper keeps reading-order text opt-in and supports includeText + offset pagination', async (t) => {
+  const fullBody = 'Table 1: Concentration values 42.5 uM across cohorts.';
+  const paperRead = (url) => {
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    return {
+      success: true,
+      paper: {
+        paperId: '103',
+        title: 'Open Access Study',
+        abstract: 'Full open access abstract.',
+      },
+      paperId: '103',
+      query: 'table 1',
+      passages: [{ text: 'Matched passage snippet.', score: 0.95 }],
+      fullText: 'indexed',
+      text: offset === 0 ? fullBody : 'Page 2 discussion text.',
+      textOffset: offset,
+      ...(offset === 0 ? { textNextOffset: 12 } : {}),
+      textSource: 'pmc',
+      textVersion: 'PMC12345.1',
+    };
+  };
+
+  // Default call: compact passages only, no 20K-100K text blob, brief hint that includeText is available.
+  const defaultRes = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC12345', question: 'table 1' }
+  );
+  assert.match(defaultRes.text, /Matched passage snippet\./);
+  assert.doesNotMatch(defaultRes.text, /42\.5 uM/);
+  assert.match(defaultRes.text, /pass includeText: true/);
+  assert.equal(defaultRes.structured.fullText, 'indexed');
+  assert.equal(defaultRes.structured.textSource, 'pmc');
+  assert.equal(defaultRes.structured.textVersion, 'PMC12345.1');
+  assert.equal(defaultRes.structured.paper, undefined);
+  assert.equal(defaultRes.structured.text, undefined);
+  assert.equal(defaultRes.url.searchParams.get('offset'), null);
+
+  // Opt-in includeText=true: returns full reading-order text and next offset hint.
+  const withText = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC12345', question: 'table 1', includeText: true }
+  );
+  assert.match(withText.text, /Matched passage snippet\./);
+  assert.match(withText.text, /## Full text \(offset 0, source pmc, version PMC12345\.1\)/);
+  assert.match(withText.text, /42\.5 uM/);
+  assert.match(withText.text, /offset: 12/);
+  assert.equal(withText.structured.text, fullBody);
+  assert.equal(withText.structured.textOffset, 0);
+  assert.equal(withText.structured.textNextOffset, 12);
+
+  // Pagination via offset=12 implies includeText and sends offset query param.
+  const page2 = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC12345', question: 'table 1', offset: 12 }
+  );
+  assert.equal(page2.url.searchParams.get('offset'), '12');
+  assert.doesNotMatch(page2.text, /Matched passage snippet\./);
+  assert.match(page2.text, /Page 2 discussion text\./);
+  assert.equal(page2.structured.text, 'Page 2 discussion text.');
+  assert.equal(page2.structured.textOffset, 12);
+  assert.equal(page2.structured.textNextOffset, undefined);
+
+  // Legacy backend response without fullText still returns the fallback text.
+  const legacy = await callResearchTool(
+    t,
+    { paperRead: { passages: [] } },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmid:12345', question: 'methods' }
+  );
+  assert.equal(legacy.text, '(no full-text passages available for this paper)');
+  assert.deepEqual(legacy.structured, { passages: [] });
+});
 
 const LOCKED_PAPER_RESPONSE = {
   fullText: 'not_licensed',
@@ -162,30 +330,41 @@ const INDEXED_PMC_RESPONSE = {
 };
 
 test('read_paper keeps existing default output when publisher-safe flag is off', async (t) => {
-  const locked = await readPaper(t, {
-    paperRead: LOCKED_PAPER_RESPONSE,
-    args: { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' },
-  });
-  assert.equal(locked.text, '(no full-text passages available for this paper)');
-  assert.deepEqual(locked.structured, { passages: [] });
+  const locked = await callResearchTool(
+    t,
+    { paperRead: LOCKED_PAPER_RESPONSE },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' }
+  );
+  assert.match(locked.text, /not licensed for commercial serving/i);
+  assert.equal(locked.structured.fullText, 'not_licensed');
+  assert.deepEqual(locked.structured.passages, []);
+  assert.equal(locked.structured.status, undefined);
+  assert.equal(locked.structured.access, undefined);
 
-  const indexed = await readPaper(t, {
-    paperRead: INDEXED_PMC_RESPONSE,
-    args: { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'How accurate is AlphaFold?' },
-  });
+  const indexed = await callResearchTool(
+    t,
+    { paperRead: INDEXED_PMC_RESPONSE },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'How accurate is AlphaFold?' }
+  );
   assert.equal(
     indexed.text,
     'AlphaFold structures had a median backbone accuracy of 0.96 A.'
   );
   assert.equal(indexed.structured.status, undefined);
+  assert.equal(indexed.structured.citation, undefined);
+  assert.equal(indexed.structured.provenance, undefined);
 });
 
 test('read_paper returns citation, provenance, and cite instruction when flag is on', async (t) => {
-  const { text, structured } = await readPaper(t, {
-    paperRead: INDEXED_PMC_RESPONSE,
-    env: { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' },
-    args: { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'How accurate is AlphaFold?' },
-  });
+  const { text, structured } = await callResearchTool(
+    t,
+    { paperRead: INDEXED_PMC_RESPONSE },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'How accurate is AlphaFold?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
 
   assert.equal(structured.status, 'ok');
   assert.equal(structured.citation.doi, '10.1038/s41586-021-03819-2');
@@ -199,11 +378,13 @@ test('read_paper returns citation, provenance, and cite instruction when flag is
 });
 
 test('read_paper returns structured locked state for not_licensed when flag is on', async (t) => {
-  const { text, structured } = await readPaper(t, {
-    paperRead: LOCKED_PAPER_RESPONSE,
-    env: { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' },
-    args: { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' },
-  });
+  const { text, structured } = await callResearchTool(
+    t,
+    { paperRead: LOCKED_PAPER_RESPONSE },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
 
   assert.equal(structured.status, 'locked');
   assert.equal(structured.reason, 'not_licensed');
