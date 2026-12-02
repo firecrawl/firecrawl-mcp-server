@@ -56,7 +56,7 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
     const scrape = tools.find((tool) => tool.name === 'firecrawl_scrape');
     assert.deepEqual(scrape.inputSchema.properties.formats.items.enum, [
       'markdown', 'html', 'rawHtml', 'screenshot', 'links', 'images',
-      'summary', 'changeTracking', 'branding', 'query', 'audio', 'file',
+      'summary', 'changeTracking', 'branding', 'query', 'audio', 'video', 'file',
     ]);
     assert.equal('jsonOptions' in scrape.inputSchema.properties, false);
     assert.ok(scrape.inputSchema.properties.queryOptions);
