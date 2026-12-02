@@ -92,3 +92,211 @@ test('a paper search prints authors and dates, and sends sort', async (t) => {
   assert.equal(url.searchParams.get('sort'), 'date_desc');
   assert.equal(url.searchParams.get('query'), 'transformer attention');
 });
+
+async function callResearchTool(t, apiOptions, name, args) {
+  const api = await startFakeExchangeApi(apiOptions);
+  t.after(() => api.close());
+  const port = await getFreePort();
+  const child = spawnServer({
+    HTTP_STREAMABLE_SERVER: 'true',
+    FASTMCP_ENDPOINT: '/v2/mcp',
+    HOST: '127.0.0.1',
+    FIRECRAWL_API_KEY: 'fc-test',
+    FIRECRAWL_API_URL: api.url,
+    PORT: String(port),
+  });
+  t.after(() => stopChild(child));
+  await waitForHealth(port, child);
+
+  const response = await fetch(`http://127.0.0.1:${port}/v2/mcp`, {
+    body: JSON.stringify({
+      id: 1,
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name, arguments: args },
+    }),
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'x-api-key': 'fc-test',
+    },
+    method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200);
+  const message = parseSseJson(await response.text());
+  assert.equal(message.error, undefined, JSON.stringify(message.error));
+  assert.notEqual(message.result.isError, true, JSON.stringify(message.result));
+  const request = api.requests.find(
+    (entry) =>
+      entry.method === 'GET' &&
+      entry.url.startsWith('/v2/search/research/papers')
+  );
+  return {
+    text: message.result.content.map((part) => part.text).join('\n'),
+    structured: message.result.structuredContent,
+    url: new URL(request.url, 'http://127.0.0.1'),
+  };
+}
+
+test('search_papers renders fullTextLicensed flag clearly when present and omits when absent', async (t) => {
+  const { text, structured } = await callResearchTool(
+    t,
+    {
+      papers: {
+        results: [
+          { ...PAPER, primaryId: 'pmcid:PMC100', fullTextLicensed: true },
+          { ...PAPER, primaryId: 'pmcid:PMC200', fullTextLicensed: false },
+          { ...PAPER, primaryId: 'web:https://example.org/p3' },
+        ],
+      },
+    },
+    'firecrawl_research_search_papers',
+    { query: 'crispr' }
+  );
+
+  const blocks = text.split('\n\n');
+  assert.equal(blocks.length, 3);
+  assert.match(blocks[0], /^## \[pmcid:PMC100\]/);
+  assert.match(blocks[0], /\nFull text: licensed\n/);
+  assert.match(blocks[1], /^## \[pmcid:PMC200\]/);
+  assert.match(blocks[1], /\nFull text: not licensed \(abstract only\)\n/);
+  assert.match(blocks[2], /^## \[web:https:\/\/example\.org\/p3\]/);
+  assert.doesNotMatch(blocks[2], /Full text:/);
+  assert.equal(structured.results[0].fullTextLicensed, true);
+  assert.equal(structured.results[1].fullTextLicensed, false);
+  assert.equal(structured.results[2].fullTextLicensed, undefined);
+});
+
+test('read_paper surfaces not_licensed and not_indexed plainly without retry loop', async (t) => {
+  const notLicensed = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        success: true,
+        paper: {
+          paperId: '101',
+          title: 'Paywalled Study',
+          abstract: 'Short served abstract...',
+          createdDate: '2025-02-01',
+        },
+        paperId: '101',
+        query: 'methods',
+        passages: [],
+        fullText: 'not_licensed',
+        textOffset: 0,
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC123456', question: 'What methods were used?' }
+  );
+  assert.match(notLicensed.text, /not licensed for commercial serving/i);
+  assert.match(notLicensed.text, /Do not retry firecrawl_research_read_paper/);
+  assert.match(notLicensed.text, /Title: Paywalled Study/);
+  assert.equal(notLicensed.structured.fullText, 'not_licensed');
+  assert.deepEqual(notLicensed.structured.passages, []);
+  assert.equal(notLicensed.structured.paper.title, 'Paywalled Study');
+
+  const notIndexed = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        success: true,
+        paper: {
+          paperId: '102',
+          title: 'Unindexed Preprint',
+          abstract: 'Preprint abstract.',
+        },
+        paperId: '102',
+        query: 'results',
+        passages: [],
+        fullText: 'not_indexed',
+        textOffset: 0,
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmid:99999', question: 'What were the results?' }
+  );
+  assert.match(notIndexed.text, /not indexed yet/i);
+  assert.equal(notIndexed.structured.fullText, 'not_indexed');
+});
+
+test('read_paper keeps reading-order text opt-in and supports includeText + offset pagination', async (t) => {
+  const fullBody = 'Table 1: Concentration values 42.5 uM across cohorts.';
+  const paperRead = (url) => {
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    return {
+      success: true,
+      paper: {
+        paperId: '103',
+        title: 'Open Access Study',
+        abstract: 'Full open access abstract.',
+      },
+      paperId: '103',
+      query: 'table 1',
+      passages: [{ text: 'Matched passage snippet.', score: 0.95 }],
+      fullText: 'indexed',
+      text: offset === 0 ? fullBody : 'Page 2 discussion text.',
+      textOffset: offset,
+      ...(offset === 0 ? { textNextOffset: 12 } : {}),
+      textSource: 'pmc',
+      textVersion: 'PMC12345.1',
+    };
+  };
+
+  // Default call: compact passages only, no 20K-100K text blob, brief hint that includeText is available.
+  const defaultRes = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC12345', question: 'table 1' }
+  );
+  assert.match(defaultRes.text, /Matched passage snippet\./);
+  assert.doesNotMatch(defaultRes.text, /42\.5 uM/);
+  assert.match(defaultRes.text, /pass includeText: true/);
+  assert.equal(defaultRes.structured.fullText, 'indexed');
+  assert.equal(defaultRes.structured.textSource, 'pmc');
+  assert.equal(defaultRes.structured.textVersion, 'PMC12345.1');
+  assert.equal(defaultRes.structured.paper, undefined);
+  assert.equal(defaultRes.structured.text, undefined);
+  assert.equal(defaultRes.url.searchParams.get('offset'), null);
+
+  // Opt-in includeText=true: returns full reading-order text and next offset hint.
+  const withText = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC12345', question: 'table 1', includeText: true }
+  );
+  assert.match(withText.text, /Matched passage snippet\./);
+  assert.match(withText.text, /## Full text \(offset 0, source pmc, version PMC12345\.1\)/);
+  assert.match(withText.text, /42\.5 uM/);
+  assert.match(withText.text, /offset: 12/);
+  assert.equal(withText.structured.text, fullBody);
+  assert.equal(withText.structured.textOffset, 0);
+  assert.equal(withText.structured.textNextOffset, 12);
+
+  // Pagination via offset=12 implies includeText and sends offset query param.
+  const page2 = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmcid:PMC12345', question: 'table 1', offset: 12 }
+  );
+  assert.equal(page2.url.searchParams.get('offset'), '12');
+  assert.doesNotMatch(page2.text, /Matched passage snippet\./);
+  assert.match(page2.text, /Page 2 discussion text\./);
+  assert.equal(page2.structured.text, 'Page 2 discussion text.');
+  assert.equal(page2.structured.textOffset, 12);
+  assert.equal(page2.structured.textNextOffset, undefined);
+
+  // Legacy backend response without fullText still returns the fallback text.
+  const legacy = await callResearchTool(
+    t,
+    { paperRead: { passages: [] } },
+    'firecrawl_research_read_paper',
+    { paperId: 'pmid:12345', question: 'methods' }
+  );
+  assert.equal(legacy.text, '(no full-text passages available for this paper)');
+  assert.deepEqual(legacy.structured, { passages: [] });
+});

@@ -4721,7 +4721,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_research_inspect_paper@411cfef56572": {
+  "firecrawl_research_inspect_paper@cdcbf0b822b7": {
     "annotations": {
       "title": "Firecrawl inspect research paper",
       "readOnlyHint": true,
@@ -4807,6 +4807,17 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fullTextLicensed": {
+              "description": "Whether this paper's full text is licensed for serving via firecrawl_research_read_paper.",
+              "anyOf": [
+                {
+                  "type": "boolean"
                 },
                 {
                   "type": "null"
@@ -5474,7 +5485,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_research_read_paper@ed42c5997595": {
+  "firecrawl_research_read_paper@9abbed932bdf": {
     "annotations": {
       "title": "Firecrawl read research paper",
       "readOnlyHint": true,
@@ -5482,7 +5493,7 @@
       "destructiveHint": false
     },
     "title": "Firecrawl read research paper",
-    "description": "Retrieve in-body passages from one paper that are relevant to a specific question. Full text is available only for indexed papers; `k` controls the number of passages.\n\nReturns matching passages or a notice when full text is unavailable.",
+    "description": "Retrieve in-body passages from one paper that are relevant to a specific question. Full text is available only for licensed indexed papers; `k` controls the number of passages. Pass `includeText: true` (and `offset` from `textNextOffset` to paginate) to also return reading-order body text for tables, equations, or complete sections.\n\nReturns matching passages, full-text availability status (`indexed`, `not_licensed`, or `not_indexed`), and optional reading-order text.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5501,6 +5512,16 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50
+        },
+        "includeText": {
+          "description": "Include reading-order article body text when available (default false to keep responses compact).",
+          "type": "boolean"
+        },
+        "offset": {
+          "description": "Chunk offset for paginating reading-order body text (pass `textNextOffset` from the previous call). Setting `offset` implies `includeText: true`.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       },
       "required": [
@@ -5512,11 +5533,11 @@
     "name": "firecrawl_research_read_paper",
     "outputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Full-text passages from one paper.",
+      "description": "Full-text passages and optional reading-order text from one paper, with full-text availability status.",
       "type": "object",
       "properties": {
         "passages": {
-          "description": "In-body passages relevant to the question; empty when no full text is indexed.",
+          "description": "In-body passages relevant to the question; empty when full text is not licensed or not indexed.",
           "type": "array",
           "items": {
             "type": "object",
@@ -5535,6 +5556,187 @@
             },
             "additionalProperties": {}
           }
+        },
+        "fullText": {
+          "description": "Full-text availability status: `indexed`, `not_licensed`, or `not_indexed`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "paper": {
+          "description": "Canonical metadata and served abstract for the paper, when returned by the backend.",
+          "type": "object",
+          "properties": {
+            "paperId": {
+              "description": "Canonical paper identifier.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "primaryId": {
+              "description": "Display identifier, ordered for citation and fetch use.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ids": {
+              "description": "Source identifiers by namespace, such as `arxiv`, `doi`, or `pmid`."
+            },
+            "title": {
+              "description": "Paper title.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "abstract": {
+              "description": "Paper abstract.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "passage": {
+              "description": "Body passage that best matches the query, present only for papers with licensed full text.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fullTextLicensed": {
+              "description": "Whether this paper's full text is licensed for serving via firecrawl_research_read_paper.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "authors": {
+              "description": "Authors, as a list of names or a comma-joined string."
+            },
+            "categories": {
+              "description": "Paper categories, such as `cs.LG`.",
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "createdDate": {
+              "description": "Date the paper was first indexed or published (`YYYY-MM-DD`).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "updateDate": {
+              "description": "Date the paper was last updated (`YYYY-MM-DD`).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "text": {
+          "description": "Reading-order article body page, returned only when `includeText` is true or `offset` is set.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textOffset": {
+          "description": "Chunk offset where `text` starts.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textNextOffset": {
+          "description": "Next `offset` to pass to read the following page of `text`; absent on the last page.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textSource": {
+          "description": "Source of the indexed full text (`pmc`, `publisher`, `biorxiv`, `medrxiv`, or `arxiv`).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textVersion": {
+          "description": "Version of the indexed full text, such as a PMC version or preprint version.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -5543,7 +5745,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_research_related_papers@0dea59a6c585": {
+  "firecrawl_research_related_papers@530ca9018fd6": {
     "annotations": {
       "title": "Firecrawl related research papers",
       "readOnlyHint": true,
@@ -5662,6 +5864,17 @@
                   }
                 ]
               },
+              "fullTextLicensed": {
+                "description": "Whether this paper's full text is licensed for serving via firecrawl_research_read_paper.",
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "authors": {
                 "description": "Authors, as a list of names or a comma-joined string."
               },
@@ -5728,7 +5941,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_research_search_papers@4778e1d0ea9b": {
+  "firecrawl_research_search_papers@6d5555d4a81f": {
     "annotations": {
       "title": "Firecrawl research paper search",
       "readOnlyHint": true,
@@ -5736,7 +5949,7 @@
       "destructiveHint": false
     },
     "title": "Firecrawl research paper search",
-    "description": "Search paper metadata and abstracts with a natural-language query across the indexed corpus, which spans biomedical, life-science, and clinical literature (PubMed, bioRxiv, medRxiv) alongside arXiv and other scientific sources. Optional author, category, date, and sort options constrain or reorder results.\n\nSeveral distinct framings of the same question surface different papers than a single query does.\n\nReturns ranked papers with canonical IDs, titles, authors, and abstracts. Papers with licensed full text also carry the body passage that best matches the query.",
+    "description": "Search paper metadata and abstracts with a natural-language query across the indexed corpus, which spans biomedical, life-science, and clinical literature (PubMed, bioRxiv, medRxiv) alongside arXiv and other scientific sources. Optional author, category, date, and sort options constrain or reorder results.\n\nSeveral distinct framings of the same question surface different papers than a single query does.\n\nReturns ranked papers with canonical IDs, titles, authors, abstracts, and full-text license availability (`fullTextLicensed`). Papers with licensed full text also carry the body passage that best matches the query.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -5852,6 +6065,17 @@
                 "anyOf": [
                   {
                     "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "fullTextLicensed": {
+                "description": "Whether this paper's full text is licensed for serving via firecrawl_research_read_paper.",
+                "anyOf": [
+                  {
+                    "type": "boolean"
                   },
                   {
                     "type": "null"
