@@ -110,6 +110,26 @@ test('oversized Alexandria results hand off only after retention is confirmed an
   assert.equal(api.requests.length, 3);
 });
 
+test('calls to one capability are handed off only when the workspace holds them in request order', async (t) => {
+  const payload = {
+    success: true,
+    data: { creditsCost: 10, alexandria: [
+      { ...EXCHANGE_CALL, data: { city: 'Tucson', text: 'x'.repeat(50_000) } },
+      { ...EXCHANGE_CALL, data: { city: 'Omaha', text: 'y'.repeat(40_000) } },
+    ] },
+  };
+  const args = { alexandria: [EXCHANGE_CALL, { ...EXCHANGE_CALL, options: { series_id: 'UNRATE' } }] };
+  const swapped = await startStdioWithApi(t, { largeResult: payload, bashRecovery: 'available', bashStored: [...payload.data.alexandria].reverse() });
+  const fallback = toolText(await swapped.client.request('tools/call', { name: 'firecrawl_scrape', arguments: args }));
+  assert.equal(fallback.delivery, undefined);
+  assert.deepEqual(fallback.data, payload.data);
+
+  const ordered = await startStdioWithApi(t, { largeResult: payload, bashRecovery: 'available' });
+  const retained = toolText(await ordered.client.request('tools/call', { name: 'firecrawl_scrape', arguments: args }));
+  assert.equal(retained.delivery, 'retained');
+  assert.deepEqual(retained.data.alexandria.map(item => item.head.city), ['Tucson', 'Omaha']);
+});
+
 test('unavailable or partially retained responses remain intact', async (t) => {
   for (const bashRecovery of ['missing', 'partial']) {
     const payload = largeAlexandria();

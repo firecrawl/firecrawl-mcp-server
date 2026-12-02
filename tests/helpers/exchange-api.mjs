@@ -117,7 +117,13 @@ async function startFakeExchangeApi(options = {}) {
 
       if (options.bashRecovery && termsCall?.capability === 'bash') {
         if (options.bashRecovery === 'missing') return json(200, { success: true, data: { alexandria: [{ error: { code: 'result_unavailable' } }] } });
-        const identities = options.bashRecovery === 'partial' ? [] : options.largeResult.data.alexandria.map(item => [item.provider, item.capability]);
+        // Rows as the workspace's jq prints them, in the order it stores the calls; a probe that also asks
+        // for the length of each call's strings gets that as a third column.
+        const stringLength = (value) => typeof value === 'string' ? value.length : value && typeof value === 'object' ? Object.values(value).reduce((sum, entry) => sum + stringLength(entry), 0) : 0;
+        const stored = options.bashStored ?? options.largeResult.data.alexandria;
+        const identities = options.bashRecovery === 'partial' ? [] : stored.map(item => termsCall.options?.command?.includes('strings | length')
+          ? [item.provider, item.capability, stringLength(item.data)]
+          : [item.provider, item.capability]);
         return json(200, { success: true, data: { alexandria: [{ provider: 'firecrawl', capability: 'bash', data: { workspaceId: 'retained-workspace', exitCode: 0, stdout: [JSON.stringify(identities), ...(options.bashFiles ?? [])].join('\n'), idleTtlSeconds: 300 } }] } });
       }
       if (options.largeResult) return json(200, options.largeResult);

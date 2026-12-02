@@ -66,6 +66,14 @@ function clip(value: unknown, limits: Limits, depth = 0): unknown {
   return value;
 }
 
+// The total length of a value's strings, as the workspace's `[.. | strings | length] | add` counts it.
+function stringLength(value: unknown): number | null {
+  if (typeof value === 'string') return value.length;
+  if (!Array.isArray(value) && !isObject(value)) return null;
+  const lengths = Object.values(value).map(stringLength).filter((length): length is number => length !== null);
+  return lengths.length ? lengths.reduce((sum, length) => sum + length, 0) : null;
+}
+
 // Shape and first rows of one call's data, cut to fit maxBytes.
 function previewItem(item: any, maxBytes: number) {
   const data = item.data;
@@ -132,7 +140,7 @@ export async function alexandriaOutput(
             requestId: payload.requestId,
             // Also lists the transcript text files the workspace holds, if any.
             command:
-              "jq -c '[.data.alexandria[] | [.provider,.capability]]' response.json && { ls -1 transcripts 2>/dev/null || true; }",
+              "jq -c '[.data.alexandria[] | [.provider,.capability,([.data | .. | strings | length] | add)]]' response.json && { ls -1 transcripts 2>/dev/null || true; }",
           },
         },
         timeout: 10_000,
@@ -143,16 +151,20 @@ export async function alexandriaOutput(
     const workspace = result?.data;
     const [identities = '', ...listed] = String(workspace?.stdout ?? '').trim().split('\n');
     const transcripts = listed.filter((name) => /^[\w.-]+\.txt$/.test(name)).map((name) => `transcripts/${name}`);
+    // The workspace may hold the calls in another order. Calls to one capability can only be told
+    // apart by their data, so those are matched on the length of their strings as well.
+    const identity = (row: unknown[]) => JSON.stringify(row.slice(0, 2));
+    const asked = items.map((item: any) => identity([item.provider, item.capability]));
+    const key = (row: unknown[]) =>
+      asked.filter((id: string) => id === identity(row)).length > 1 ? JSON.stringify(row) : identity(row);
+    const expected = items.map((item: any) => key([item.provider, item.capability, stringLength(item.data)]));
     if (
       probe?.success !== true ||
       result?.error ||
       workspace?.exitCode !== 0 ||
       typeof workspace?.workspaceId !== 'string' ||
       !workspace.workspaceId ||
-      JSON.stringify(JSON.parse(identities)) !==
-        JSON.stringify(
-          items.map((item: any) => [item.provider, item.capability])
-        )
+      JSON.stringify(JSON.parse(identities).map(key)) !== JSON.stringify(expected)
     )
       return serialized;
 
