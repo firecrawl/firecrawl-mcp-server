@@ -222,6 +222,19 @@ async function startFakeExchangeApi(options = {}) {
 
     if (
       req.method === 'GET' &&
+      url.pathname.startsWith('/v2/search/research/papers/') &&
+      url.searchParams.has('query') &&
+      options.paperRead
+    ) {
+      const body =
+        typeof options.paperRead === 'function'
+          ? options.paperRead(url)
+          : options.paperRead;
+      return json(200, body);
+    }
+
+    if (
+      req.method === 'GET' &&
       url.pathname === '/v2/search/research/proteins' &&
       options.protein
     ) {
