@@ -2345,9 +2345,25 @@ Returns result groups in \`data\` and an operation \`id\`.
       );
     } catch (error) {
       if ((error as any)?.response?.status === 401) throw error;
+      const extras = error instanceof UserError ? (error.extras ?? {}) : {};
+      const refusal = extras.error as { code?: unknown; status?: unknown; retryAfterSeconds?: unknown } | undefined;
+      let detail = '';
+      let resend = resendsRequestId;
+      if (resendsRequestId && typeof refusal?.code === 'string' && typeof refusal.status === 'number') {
+        const calls = Array.isArray(alexandria) ? alexandria : [alexandria];
+        const refused = calls.length === 1 ? `${calls[0].provider}/${calls[0].capability}` : `This batch of ${calls.length} calls`;
+        const final = refusal.status >= 400 && refusal.status < 500 && ![408, 409, 429].includes(refusal.status) && extras.retryable !== true;
+        detail = ` ${refused}: ${refusal.code} (HTTP ${refusal.status}).` + (
+          typeof refusal.retryAfterSeconds === 'number' ? ` Retry after ${refusal.retryAfterSeconds} s.`
+            : final ? ' The same call will be refused again.'
+              : extras.retryable === true ? ' The API marks this refusal retryable.'
+                : ''
+        );
+        resend = !final;
+      }
       throw new UserError(
-        `${error instanceof Error ? error.message : String(error)} Request ID: ${requestId}.${resendsRequestId ? ' Reuse this ID only with the identical payload.' : ''}`,
-        { ...(error instanceof UserError ? error.extras : {}), requestId }
+        `${error instanceof Error ? error.message : String(error)}${detail} Request ID: ${requestId}.${resend ? ' Reuse this ID only with the identical payload.' : ''}`,
+        { ...extras, requestId }
       );
     }
   }
