@@ -5474,7 +5474,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_research_read_paper@ed42c5997595": {
+  "firecrawl_research_read_paper@c26da349e44e": {
     "annotations": {
       "title": "Firecrawl read research paper",
       "readOnlyHint": true,
@@ -5535,6 +5535,229 @@
             },
             "additionalProperties": {}
           }
+        },
+        "status": {
+          "description": "Present when publisher-safe mode is enabled (`ok` or `locked`).",
+          "type": "string",
+          "enum": [
+            "ok",
+            "locked"
+          ]
+        },
+        "reason": {
+          "description": "Reason full text is unavailable when `status` is `locked` (e.g. `not_licensed`).",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "citation": {
+          "description": "Structured citation metadata when publisher-safe mode is enabled.",
+          "type": "object",
+          "properties": {
+            "title": {
+              "description": "Paper title.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "authors": {
+              "description": "Author list.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "year": {
+              "description": "Publication year.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "doi": {
+              "description": "Digital Object Identifier.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "url": {
+              "description": "Canonical DOI URL.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "citeAs": {
+              "description": "Formatted one-line citation.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "provenance": {
+          "description": "Source provenance when publisher-safe mode is enabled.",
+          "type": "object",
+          "properties": {
+            "fullTextStatus": {
+              "description": "Backend fullText status (`indexed`, `not_licensed`, `not_indexed`).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "textSource": {
+              "description": "Raw repository source code (e.g. `pmc`, `arxiv`).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "textVersion": {
+              "description": "Source version identifier (e.g. `PMC8371605.2`).",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "bodySource": {
+              "description": "Plain-English description of where body text came from.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "crawledFromPublisherSite": {
+              "description": "Always false; publisher sites are not crawled for body text.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "access": {
+          "description": "Access and licence-slot metadata when `status` is `locked`.",
+          "type": "object",
+          "properties": {
+            "requiresLicense": {
+              "description": "True when full text requires a publisher licence.",
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pricingSlot": {
+              "description": "Placeholder for publisher-set per-read or tier pricing.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "subscriptionCheckSlot": {
+              "description": "Placeholder for institutional subscription check.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "articleUrl": {
+              "description": "Canonical article URL.",
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "abstract": {
+          "description": "Public abstract returned when `status` is `locked`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "citeInstruction": {
+          "description": "Attribution instruction for agents and handoffs.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

@@ -460,7 +460,7 @@ export const researchReadOutputSchema = z
       .describe('Present when publisher-safe mode is enabled (`ok` or `locked`).'),
     reason: str('Reason full text is unavailable when `status` is `locked` (e.g. `not_licensed`).'),
     citation: z
-      .looseObject({
+      .object({
         title: str('Paper title.'),
         authors: z.array(z.string()).optional().describe('Author list.'),
         year: str('Publication year.'),
@@ -471,7 +471,7 @@ export const researchReadOutputSchema = z
       .optional()
       .describe('Structured citation metadata when publisher-safe mode is enabled.'),
     provenance: z
-      .looseObject({
+      .object({
         fullTextStatus: str('Backend fullText status (`indexed`, `not_licensed`, `not_indexed`).'),
         textSource: str('Raw repository source code (e.g. `pmc`, `arxiv`).'),
         textVersion: str('Source version identifier (e.g. `PMC8371605.2`).'),
@@ -481,7 +481,7 @@ export const researchReadOutputSchema = z
       .optional()
       .describe('Source provenance when publisher-safe mode is enabled.'),
     access: z
-      .looseObject({
+      .object({
         requiresLicense: bool('True when full text requires a publisher licence.'),
         pricingSlot: str('Placeholder for publisher-set per-read or tier pricing.'),
         subscriptionCheckSlot: str('Placeholder for institutional subscription check.'),
