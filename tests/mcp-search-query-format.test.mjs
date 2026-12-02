@@ -18,7 +18,7 @@ async function startRecordingApi(t) {
       res.end(JSON.stringify(payload));
     };
     if (req.method === 'POST' && req.url === '/v2/search') {
-      return json({ success: true, data: { web: [] }, creditsUsed: 0, id: 'search-1' });
+      return json({ success: true, data: { web: [{ url: 'https://example.com/paper', title: 'Paper', answer: 'Vaswani et al.' }] }, creditsUsed: 0, id: 'search-1' });
     }
     if (req.method === 'POST' && req.url === '/v2/crawl') {
       return json({ success: true, id: 'crawl-1' });
@@ -69,6 +69,9 @@ test('search lists no query format in scrapeOptions and still honours one when s
     const body = api.lastBody('/v2/search');
     assert.deepEqual(body.scrapeOptions.formats, formats, JSON.stringify(scrapeOptions));
     assert.equal('queryOptions' in body.scrapeOptions, false);
+    if (formats.some((format) => format.type === 'query')) {
+      assert.ok(JSON.stringify(result.content).includes('Vaswani et al.'), JSON.stringify(result));
+    }
   }
 
   const result = await client.request('tools/call', {
