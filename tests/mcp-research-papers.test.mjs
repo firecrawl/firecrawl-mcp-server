@@ -364,7 +364,7 @@ test('read_paper returns citation, provenance, and cite instruction when flag is
     { paperRead: INDEXED_PMC_RESPONSE },
     'firecrawl_research_read_paper',
     { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'How accurate is AlphaFold?' },
-    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: 'true' }
   );
 
   assert.equal(structured.status, 'ok');
@@ -459,6 +459,24 @@ test('read_paper does not mislabel not_indexed or zero-passage indexed papers as
   );
   assert.equal(cappedUnavailable.structured.abstract.length, 600);
   assert.doesNotMatch(cappedUnavailable.text, /A{601}/);
+  assert.match(cappedUnavailable.structured.citeInstruction, /not indexed yet/i);
+
+  const legacyUnavailable = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        paper: { ...LOCKED_PAPER_RESPONSE.paper },
+        passages: [],
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+  assert.equal(legacyUnavailable.structured.status, 'unavailable');
+  assert.equal(legacyUnavailable.structured.reason, 'unavailable');
+  assert.match(legacyUnavailable.structured.citeInstruction, /Full text is unavailable for this paper/i);
+  assert.doesNotMatch(legacyUnavailable.structured.citeInstruction, /not indexed yet/i);
 
   const zeroPassages = await callResearchTool(
     t,
@@ -556,7 +574,9 @@ test('read_paper hides publisher-safe output schema fields when flag is off', as
   assert.equal(response.status, 200);
   const message = parseSseJson(await response.text());
   const readPaper = message.result.tools.find((tool) => tool.name === 'firecrawl_research_read_paper');
-  const props = readPaper?.outputSchema?.properties ?? {};
+  assert.ok(readPaper?.outputSchema?.properties, 'firecrawl_research_read_paper should expose outputSchema.properties');
+  const props = readPaper.outputSchema.properties;
+  assert.ok(props.passages);
   assert.equal(props.access, undefined);
   assert.equal(props.citation, undefined);
   assert.equal(props.provenance, undefined);
