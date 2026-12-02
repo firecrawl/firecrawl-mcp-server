@@ -1,0 +1,43 @@
+src/server.ts
+  s_2a56bdb4351c48::t_151381068e09fb 1272-1283,1311-1317,1972,1993-1994,2196-2204
+tests/mcp-scrape-content.test.mjs
+  s_2a56bdb4351c48::t_151381068e09fb 59,62,65-66,134-144
+tests/contract-snapshots/tool-definitions.json
+  ai_agent 6150,6153,6158,6255-6304,6355-6357,6675,6678,6683,6826,7148,7156,7923,8161-8210,8258-8260,8557,8838
+tests/contract-snapshots/hosted-search-companion.json
+  ai_agent 29
+tests/contract-snapshots/hosted-full.json
+  ai_agent 18,20,69-70
+src/service/search-surface.ts
+  s_2a56bdb4351c48::t_151381068e09fb 42
+tests/mcp-search-query-format.test.mjs
+  s_2a56bdb4351c48::t_151381068e09fb 1-83
+tests/contract-snapshots/hosted-search-primary.json
+  ai_agent 29
+tests/contract-snapshots/hosted-account.json
+  ai_agent 17,19
+tests/contract-snapshots/http-self-hosted.json
+  ai_agent 16,18
+tests/contract-snapshots/stdio-api-key.json
+  ai_agent 16,18
+tests/contract-snapshots/stdio-keyless.json
+  ai_agent 16,18
+tests/contract-snapshots/stdio-self-hosted.json
+  ai_agent 16,18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c1306bbe8e17041e1e06fdc97e474828a0f876ce",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
