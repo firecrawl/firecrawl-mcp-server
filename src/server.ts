@@ -1268,22 +1268,6 @@ export function createFirecrawlMcpServer(
     return out;
   }
 
-  // firecrawl_scrape and firecrawl_search no longer offer the query format.
-  // A client holding an earlier tool list may still send it with
-  // queryOptions; that request returns the page's markdown instead.
-  function withoutQueryFormat(
-    options: Record<string, unknown>
-  ): Record<string, unknown> {
-    const out = { ...options };
-    delete out.queryOptions;
-    if (Array.isArray(out.formats)) {
-      out.formats = [
-        ...new Set(out.formats.map((format) => (format === 'query' ? 'markdown' : format))),
-      ];
-    }
-    return out;
-  }
-
   const scrapeParamsSchema = z.object({
     url: httpUrl(),
     formats: z
@@ -2034,10 +2018,9 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           await executeExchangeCalls(session, alexandria, suppliedRequestId, options.timeout as number | undefined, origin, false, feedbackStoreFor(session, sessionId), 'firecrawl_scrape')
         );
       }
-      const page = withoutQueryFormat(options);
-      const file = Array.isArray(page.formats) && (page.formats.includes('file') || page.formats.includes('pdf'));
-      const notFileCode = Array.isArray(page.formats) && page.formats.includes('pdf') ? 'not_a_pdf' : 'not_a_file';
-      const request = file ? fileRequest(page) : page;
+      const file = Array.isArray(options.formats) && (options.formats.includes('file') || options.formats.includes('pdf'));
+      const notFileCode = Array.isArray(options.formats) && options.formats.includes('pdf') ? 'not_a_pdf' : 'not_a_file';
+      const request = file ? fileRequest(options) : options;
       const transformed = transformScrapeParams(
         typeof request.timeout === 'number'
           ? { ...request, timeout: Math.max(request.timeout, MIN_URL_SCRAPE_TIMEOUT_MS) }
@@ -2213,7 +2196,7 @@ Returns result groups in \`data\` and an operation \`id\`.
 
       if (searchOpts.scrapeOptions) {
         searchOpts.scrapeOptions = withReadOnlyProfile(
-          transformScrapeParams(withoutQueryFormat(searchOpts.scrapeOptions as Record<string, unknown>))
+          transformScrapeParams(searchOpts.scrapeOptions as Record<string, unknown>)
         );
       }
 

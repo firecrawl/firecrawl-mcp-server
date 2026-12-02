@@ -1,6 +1,6 @@
 // firecrawl_search no longer lists the query format in scrapeOptions. A client
-// holding an earlier tool list may still send it; the search then fetches the
-// results' markdown. Other tools' scrapeOptions keep the query format.
+// that still sends it gets the query answer as before. Other tools'
+// scrapeOptions keep listing the query format.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
@@ -37,7 +37,7 @@ async function startRecordingApi(t) {
   };
 }
 
-test('search lists no query format in scrapeOptions and fetches markdown when sent one', async (t) => {
+test('search lists no query format in scrapeOptions and still honours one when sent', async (t) => {
   const api = await startRecordingApi(t);
   const { client } = await startStdio(t, {
     CLOUD_SERVICE: 'false',
@@ -55,9 +55,9 @@ test('search lists no query format in scrapeOptions and fetches markdown when se
   assert.ok(crawl.inputSchema.properties.scrapeOptions.properties.queryOptions);
 
   for (const [scrapeOptions, formats] of [
-    [{ formats: ['query'], queryOptions: { prompt: 'Who wrote it?' } }, ['markdown']],
-    [{ formats: ['markdown', 'query'], queryOptions: { prompt: 'Who wrote it?', mode: 'directQuote' } }, ['markdown']],
-    [{ formats: ['query', 'links'], queryOptions: { prompt: 'Who wrote it?' } }, ['markdown', 'links']],
+    [{ formats: ['query'], queryOptions: { prompt: 'Who wrote it?' } }, [{ type: 'query', prompt: 'Who wrote it?', mode: 'freeform' }]],
+    [{ formats: ['markdown', 'query'], queryOptions: { prompt: 'Who wrote it?', mode: 'directQuote' } }, ['markdown', { type: 'query', prompt: 'Who wrote it?', mode: 'directQuote' }]],
+    [{ formats: ['query', 'links'], queryOptions: { prompt: 'Who wrote it?' } }, [{ type: 'query', prompt: 'Who wrote it?', mode: 'freeform' }, 'links']],
     [{ formats: ['links'] }, ['links']],
   ]) {
     const result = await client.request('tools/call', {

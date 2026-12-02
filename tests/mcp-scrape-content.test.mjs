@@ -132,16 +132,15 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
       }
     }
     for (const [options, expectedFormats] of [
-      [{ formats: ['query'], queryOptions: { prompt: 'Read the title' } }, ['markdown']],
-      [{ formats: ['query', 'markdown', 'links'], queryOptions: { prompt: 'Read the title', mode: 'directQuote' } }, ['markdown', 'links']],
-      [{ formats: [{ type: 'query', prompt: 'Read the title' }] }, ['markdown']],
-      [{ formats: ['query'] }, ['markdown']],
+      [{ formats: ['query'], queryOptions: { prompt: 'Read the title' } }, [{ type: 'query', prompt: 'Read the title', mode: 'freeform' }]],
+      [{ formats: ['query', 'markdown', 'links'], queryOptions: { prompt: 'Read the title', mode: 'directQuote' } }, [{ type: 'query', prompt: 'Read the title', mode: 'directQuote' }, 'markdown', 'links']],
     ]) {
       const result = await call(options);
       assert.notEqual(result.isError, true, JSON.stringify(result));
       const body = api.requests.at(-1).body;
       assert.deepEqual(body.formats, expectedFormats, JSON.stringify(options));
       assert.equal('queryOptions' in body, false);
+      assert.equal(result.structuredContent.answer, data.answer);
     }
     const [legacy, normal] = await Promise.all([call({ formats: ['json'], jsonOptions: { prompt } }), call({ formats: ['markdown'] })]);
     assert.equal(legacy.structuredContent.warning, data.warning);
