@@ -465,11 +465,16 @@ export const researchReadOutputSchema = z
     textNextOffset: num('Next `offset` to pass to read the following page of `text`; absent on the last page.'),
     textSource: str('Source of the indexed full text (`pmc`, `publisher`, `biorxiv`, `medrxiv`, or `arxiv`).'),
     textVersion: str('Version of the indexed full text, such as a PMC version or preprint version.'),
+  })
+  .describe('Full-text passages and optional reading-order text from one paper, with full-text availability status.');
+
+export const researchReadPublisherSafeOutputSchema = researchReadOutputSchema
+  .extend({
     status: z
-      .enum(['ok', 'locked'])
+      .enum(['ok', 'locked', 'unavailable'])
       .optional()
-      .describe('Present when publisher-safe mode is enabled (`ok` or `locked`).'),
-    reason: str('Reason full text is unavailable when `status` is `locked` (e.g. `not_licensed`).'),
+      .describe('Publisher-safe read status: `ok`, `locked` (licence required), or `unavailable` (not indexed).'),
+    reason: str('Reason full text is unavailable when `status` is `locked` or `unavailable` (e.g. `not_licensed`, `not_indexed`).'),
     citation: z
       .object({
         title: str('Paper title.'),
@@ -500,10 +505,10 @@ export const researchReadOutputSchema = z
       })
       .optional()
       .describe('Access and licence-slot metadata when `status` is `locked`.'),
-    abstract: str('Public abstract returned when `status` is `locked`.'),
+    abstract: str('Public abstract returned when `status` is `locked` or `unavailable`.'),
     citeInstruction: str('Attribution instruction for agents and handoffs.'),
   })
-  .describe('Full-text passages and optional reading-order text from one paper, with full-text availability status.');
+  .describe('Full-text passages and optional reading-order text from one paper, with publisher-safe attribution, provenance, and licence status.');
 
 const proteinStatementSchema = z.looseObject({
   text: str('The statement as UniProt writes it: a location term, a note, or a function description.'),

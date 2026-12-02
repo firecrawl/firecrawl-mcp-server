@@ -18,6 +18,7 @@ import {
   researchPaperOutputSchema,
   researchProteinOutputSchema,
   researchReadOutputSchema,
+  researchReadPublisherSafeOutputSchema,
   researchRelatedOutputSchema,
   researchSearchOutputSchema,
   withStructured,
@@ -210,6 +211,11 @@ const LOCKED_INSTRUCTION =
   'in-body results. State clearly that only the abstract and metadata are available, cite the ' +
   'paper with its authors, title, year and DOI, and note that full text requires a licensed channel.';
 
+const UNAVAILABLE_INSTRUCTION =
+  'Full text is not indexed yet for this paper. Do not guess or invent in-body results. ' +
+  'State clearly that only the abstract and metadata are available, and cite the paper with ' +
+  'its authors, title, year and DOI.';
+
 const TEXT_SOURCE_LABELS: Record<string, string> = {
   pmc: 'PubMed Central (open-access copy)',
   arxiv: 'arXiv (preprint)',
@@ -270,16 +276,20 @@ function buildReadCitation(paperId: string, paper?: PaperHit) {
   };
 }
 
-function buildReadProvenance(data: ReadPaperPayload, hasPassages: boolean) {
-  const fullTextStatus = data.fullText ?? (hasPassages ? 'indexed' : 'unavailable');
+function buildReadProvenance(data: ReadPaperPayload, hasContent: boolean) {
+  const fullTextStatus = data.fullText ?? (hasContent ? 'indexed' : 'unavailable');
   const textSource = data.textSource ?? undefined;
   const textVersion = data.textVersion ?? undefined;
   const bodySource =
-    fullTextStatus === 'not_licensed' || (!hasPassages && fullTextStatus !== 'indexed')
+    fullTextStatus === 'not_licensed'
       ? 'None (full text locked, publisher licence required)'
-      : textSource
-        ? (TEXT_SOURCE_LABELS[textSource] ?? `Repository source (${textSource})`)
-        : 'Research index (source tag not set)';
+      : fullTextStatus === 'not_indexed'
+        ? 'None (full text not indexed yet)'
+        : !hasContent && fullTextStatus !== 'indexed'
+          ? 'None (full text unavailable)'
+          : textSource
+            ? (TEXT_SOURCE_LABELS[textSource] ?? `Repository source (${textSource})`)
+            : 'Research index (source tag not set)';
 
   return {
     fullTextStatus,
@@ -290,14 +300,20 @@ function buildReadProvenance(data: ReadPaperPayload, hasPassages: boolean) {
   };
 }
 
-function fmtPublisherSafeRead(paperId: string, data: ReadPaperPayload): ContentResult {
+function fmtPublisherSafeRead(
+  paperId: string,
+  data: ReadPaperPayload,
+  wantText: boolean,
+  requestedOffset?: number
+): ContentResult {
   const passages = data.passages ?? [];
+  const hasReadingText = typeof data.text === 'string' && data.text.length > 0;
+  const hasContent = passages.length > 0 || hasReadingText;
   const citation = buildReadCitation(paperId, data.paper);
-  const provenance = buildReadProvenance(data, passages.length > 0);
-  const isLocked = data.fullText === 'not_licensed' || passages.length === 0;
+  const provenance = buildReadProvenance(data, hasContent);
 
-  if (isLocked) {
-    const reason = data.fullText ?? 'not_licensed';
+  if (data.fullText === 'not_licensed') {
+    const reason = 'not_licensed';
     const abstract = data.paper?.abstract?.replace(/\s+/g, ' ').trim();
     const access = {
       requiresLicense: true,
@@ -317,6 +333,7 @@ function fmtPublisherSafeRead(paperId: string, data: ReadPaperPayload): ContentR
     return withStructured(lines.join('\n'), {
       status: 'locked' as const,
       reason,
+      fullText: data.fullText,
       citation,
       provenance,
       access,
@@ -326,20 +343,100 @@ function fmtPublisherSafeRead(paperId: string, data: ReadPaperPayload): ContentR
     });
   }
 
+  if (
+    data.fullText === 'not_indexed' ||
+    (!hasContent && data.fullText !== 'indexed')
+  ) {
+    const reason = data.fullText ?? 'unavailable';
+    const abstract = data.paper?.abstract?.replace(/\s+/g, ' ').trim();
+    const lines = [
+      `Status: UNAVAILABLE (${reason})`,
+      `Citation: ${citation.citeAs}`,
+      `Source: ${provenance.bodySource}`,
+    ];
+    if (abstract) lines.push('', 'Abstract (public metadata only):', abstract);
+    lines.push('', UNAVAILABLE_INSTRUCTION);
+
+    return withStructured(lines.join('\n'), {
+      status: 'unavailable' as const,
+      reason,
+      ...(data.fullText != null ? { fullText: data.fullText } : {}),
+      citation,
+      provenance,
+      ...(abstract ? { abstract } : {}),
+      citeInstruction: UNAVAILABLE_INSTRUCTION,
+      passages: [],
+    });
+  }
+
   const header = [
     `Citation: ${citation.citeAs}`,
     `Source: ${provenance.bodySource}${provenance.textVersion ? ` (${provenance.textVersion})` : ''}`,
     CITE_INSTRUCTION,
   ].join('\n');
-  const body = passages.map((p) => p.text).join('\n---\n');
 
-  return withStructured(`${header}\n\n${body}`, {
+  const sections: string[] = [header];
+  if (passages.length > 0 && (!wantText || (requestedOffset ?? 0) === 0)) {
+    sections.push(passages.map((p) => p.text).join('\n---\n'));
+  }
+
+  if (wantText) {
+    if (hasReadingText) {
+      const offset = data.textOffset ?? requestedOffset ?? 0;
+      const meta = [
+        `offset ${offset}`,
+        data.textSource ? `source ${data.textSource}` : '',
+        data.textVersion ? `version ${data.textVersion}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      sections.push(`## Full text (${meta})\n\n${data.text}`);
+      if (data.textNextOffset != null) {
+        sections.push(
+          `[More full text available: call firecrawl_research_read_paper with includeText: true and offset: ${data.textNextOffset}]`
+        );
+      }
+    } else if (passages.length > 0) {
+      sections.push(
+        '[Reading-order full text is not available for this paper; only matched passages are indexed.]'
+      );
+    } else {
+      sections.push(
+        requestedOffset != null && requestedOffset > 0
+          ? `[No reading-order text available at offset ${requestedOffset}.]`
+          : '(no matching full-text passages for this query)'
+      );
+    }
+  } else {
+    if (passages.length === 0) {
+      sections.push('(no matching full-text passages for this query)');
+    }
+    if (hasReadingText) {
+      sections.push(
+        `[Reading-order full text is available (${data.text!.length} chars on page 0); pass includeText: true to retrieve it for tables, equations, or complete sections.]`
+      );
+    }
+  }
+
+  const structured: Record<string, unknown> = {
     status: 'ok' as const,
     citation,
     provenance,
     citeInstruction: CITE_INSTRUCTION,
     passages,
-  });
+  };
+  if (data.fullText != null) structured.fullText = data.fullText;
+  if (data.textSource != null) structured.textSource = data.textSource;
+  if (data.textVersion != null) structured.textVersion = data.textVersion;
+  if (wantText) {
+    if (data.text != null) structured.text = data.text;
+    if (data.textOffset != null) structured.textOffset = data.textOffset;
+    if (data.textNextOffset != null) {
+      structured.textNextOffset = data.textNextOffset;
+    }
+  }
+
+  return withStructured(sections.join('\n\n'), structured);
 }
 
 function fmtReadPaperBriefHeader(paper?: PaperHit): string[] {
@@ -856,6 +953,7 @@ Returns ranked candidates and the evaluated pool size.
   });
 
   // --- read_paper ---
+  const publisherSafeRead = isPublisherSafeResearchEnabled();
   server.addTool({
     name: 'firecrawl_research_read_paper',
     annotations: {
@@ -869,7 +967,9 @@ Retrieve in-body passages from one paper that are relevant to a specific questio
 
 Returns matching passages, full-text availability status (\`indexed\`, \`not_licensed\`, or \`not_indexed\`), and optional reading-order text.
 `,
-    outputSchema: researchReadOutputSchema,
+    outputSchema: publisherSafeRead
+      ? researchReadPublisherSafeOutputSchema
+      : researchReadOutputSchema,
     parameters: z.object({
       paperId: z
         .string()
@@ -925,8 +1025,8 @@ Returns matching passages, full-text availability status (\`indexed\`, \`not_lic
       );
       if (!res) return withStructured(paperNotFound(paperId), { passages: [] });
       const data = res.data ?? {};
-      if (isPublisherSafeResearchEnabled()) {
-        return fmtPublisherSafeRead(paperId, data);
+      if (publisherSafeRead) {
+        return fmtPublisherSafeRead(paperId, data, wantText, offset);
       }
       const passages = data.passages ?? [];
       const structured: Record<string, unknown> = { passages };

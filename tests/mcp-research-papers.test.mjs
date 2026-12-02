@@ -396,3 +396,136 @@ test('read_paper returns structured locked state for not_licensed when flag is o
   assert.match(text, /Status: LOCKED \(not_licensed\)/);
   assert.match(text, /Abstract \(public metadata only\)/);
 });
+
+test('read_paper does not mislabel not_indexed or zero-passage indexed papers as locked when flag is on', async (t) => {
+  const notIndexed = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        fullText: 'not_indexed',
+        paper: {
+          paperId: '202',
+          title: 'Unindexed Preprint',
+          authors: 'Ada Lovelace',
+          abstract: 'Preprint abstract.',
+          createdDate: '2025-03-01',
+          ids: { doi: ['10.1101/2025.03.01.000001'] },
+        },
+        passages: [],
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1101/2025.03.01.000001', question: 'What are the methods?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+
+  assert.equal(notIndexed.structured.status, 'unavailable');
+  assert.equal(notIndexed.structured.reason, 'not_indexed');
+  assert.equal(notIndexed.structured.access, undefined);
+  assert.equal(notIndexed.structured.provenance.fullTextStatus, 'not_indexed');
+  assert.match(notIndexed.structured.provenance.bodySource, /not indexed/i);
+  assert.match(notIndexed.text, /Status: UNAVAILABLE \(not_indexed\)/);
+  assert.doesNotMatch(notIndexed.text, /publisher licence/i);
+
+  const zeroPassages = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        ...INDEXED_PMC_RESPONSE,
+        passages: [],
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'Unrelated question?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+
+  assert.equal(zeroPassages.structured.status, 'ok');
+  assert.equal(zeroPassages.structured.access, undefined);
+  assert.deepEqual(zeroPassages.structured.passages, []);
+  assert.equal(zeroPassages.structured.provenance.bodySource, 'PubMed Central (open-access copy)');
+  assert.match(zeroPassages.text, /no matching full-text passages/i);
+  assert.doesNotMatch(zeroPassages.text, /LOCKED|publisher licence/i);
+});
+
+test('read_paper supports includeText and offset pagination when publisher-safe flag is on', async (t) => {
+  const fullBody = 'Table 1: Backbone accuracy 0.96 A across test set.';
+  const paperRead = (url) => {
+    const offset = Number(url.searchParams.get('offset') ?? '0');
+    return {
+      ...INDEXED_PMC_RESPONSE,
+      text: offset === 0 ? fullBody : 'Page 2 methods section.',
+      textOffset: offset,
+      ...(offset === 0 ? { textNextOffset: 10 } : {}),
+    };
+  };
+
+  const withText = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'Table 1', includeText: true },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+
+  assert.equal(withText.structured.status, 'ok');
+  assert.equal(withText.structured.citation.doi, '10.1038/s41586-021-03819-2');
+  assert.equal(withText.structured.text, fullBody);
+  assert.equal(withText.structured.textOffset, 0);
+  assert.equal(withText.structured.textNextOffset, 10);
+  assert.match(withText.text, /Citation: Jumper et al\./);
+  assert.match(withText.text, /## Full text \(offset 0, source pmc, version PMC8371605\.2\)/);
+  assert.match(withText.text, /offset: 10/);
+
+  const page2 = await callResearchTool(
+    t,
+    { paperRead },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/s41586-021-03819-2', question: 'Table 1', offset: 10 },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+
+  assert.equal(page2.url.searchParams.get('offset'), '10');
+  assert.equal(page2.structured.status, 'ok');
+  assert.equal(page2.structured.text, 'Page 2 methods section.');
+  assert.equal(page2.structured.textOffset, 10);
+  assert.equal(page2.structured.textNextOffset, undefined);
+  assert.doesNotMatch(page2.text, /median backbone accuracy/);
+  assert.match(page2.text, /Page 2 methods section\./);
+});
+
+test('read_paper hides publisher-safe output schema fields when flag is off', async (t) => {
+  const api = await startFakeExchangeApi({});
+  t.after(() => api.close());
+  const port = await getFreePort();
+  const child = spawnServer({
+    HTTP_STREAMABLE_SERVER: 'true',
+    FASTMCP_ENDPOINT: '/v2/mcp',
+    HOST: '127.0.0.1',
+    FIRECRAWL_API_KEY: 'fc-test',
+    FIRECRAWL_API_URL: api.url,
+    PORT: String(port),
+  });
+  t.after(() => stopChild(child));
+  await waitForHealth(port, child);
+
+  const response = await fetch(`http://127.0.0.1:${port}/v2/mcp`, {
+    body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'x-api-key': 'fc-test',
+    },
+    method: 'POST',
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(response.status, 200);
+  const message = parseSseJson(await response.text());
+  const readPaper = message.result.tools.find((tool) => tool.name === 'firecrawl_research_read_paper');
+  const props = readPaper?.outputSchema?.properties ?? {};
+  assert.equal(props.access, undefined);
+  assert.equal(props.citation, undefined);
+  assert.equal(props.provenance, undefined);
+  assert.equal(props.citeInstruction, undefined);
+  assert.equal(props.status, undefined);
+});
