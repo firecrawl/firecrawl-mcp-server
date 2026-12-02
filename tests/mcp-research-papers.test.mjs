@@ -103,6 +103,7 @@ async function callResearchTool(t, apiOptions, name, args, env = {}) {
     HOST: '127.0.0.1',
     FIRECRAWL_API_KEY: 'fc-test',
     FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '',
     PORT: String(port),
     ...env,
   });
@@ -427,6 +428,38 @@ test('read_paper does not mislabel not_indexed or zero-passage indexed papers as
   assert.match(notIndexed.text, /Status: UNAVAILABLE \(not_indexed\)/);
   assert.doesNotMatch(notIndexed.text, /publisher licence/i);
 
+  const longAbstract = 'A'.repeat(1200);
+  const cappedLocked = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        ...LOCKED_PAPER_RESPONSE,
+        paper: { ...LOCKED_PAPER_RESPONSE.paper, abstract: longAbstract },
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+  assert.equal(cappedLocked.structured.abstract.length, 600);
+  assert.doesNotMatch(cappedLocked.text, /A{601}/);
+
+  const cappedUnavailable = await callResearchTool(
+    t,
+    {
+      paperRead: {
+        fullText: 'not_indexed',
+        paper: { ...LOCKED_PAPER_RESPONSE.paper, abstract: longAbstract },
+        passages: [],
+      },
+    },
+    'firecrawl_research_read_paper',
+    { paperId: 'doi:10.1038/nbt.3852', question: 'What is the main finding?' },
+    { FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '1' }
+  );
+  assert.equal(cappedUnavailable.structured.abstract.length, 600);
+  assert.doesNotMatch(cappedUnavailable.text, /A{601}/);
+
   const zeroPassages = await callResearchTool(
     t,
     {
@@ -504,6 +537,7 @@ test('read_paper hides publisher-safe output schema fields when flag is off', as
     HOST: '127.0.0.1',
     FIRECRAWL_API_KEY: 'fc-test',
     FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_RESEARCH_PUBLISHER_SAFE: '',
     PORT: String(port),
   });
   t.after(() => stopChild(child));

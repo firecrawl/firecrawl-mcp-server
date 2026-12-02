@@ -314,7 +314,10 @@ function fmtPublisherSafeRead(
 
   if (data.fullText === 'not_licensed') {
     const reason = 'not_licensed';
-    const abstract = data.paper?.abstract?.replace(/\s+/g, ' ').trim();
+    const abstract = data.paper?.abstract
+      ?.replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_ABSTRACT_CHARS);
     const access = {
       requiresLicense: true,
       pricingSlot: 'Publisher-set (per-read meter or tier, not yet configured)',
@@ -348,7 +351,10 @@ function fmtPublisherSafeRead(
     (!hasContent && data.fullText !== 'indexed')
   ) {
     const reason = data.fullText ?? 'unavailable';
-    const abstract = data.paper?.abstract?.replace(/\s+/g, ' ').trim();
+    const abstract = data.paper?.abstract
+      ?.replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, MAX_ABSTRACT_CHARS);
     const lines = [
       `Status: UNAVAILABLE (${reason})`,
       `Citation: ${citation.citeAs}`,
