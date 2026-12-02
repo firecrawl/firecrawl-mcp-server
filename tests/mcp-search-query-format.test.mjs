@@ -58,6 +58,7 @@ test('search lists no query format in scrapeOptions and still honours one when s
     [{ formats: ['query'], queryOptions: { prompt: 'Who wrote it?' } }, [{ type: 'query', prompt: 'Who wrote it?', mode: 'freeform' }]],
     [{ formats: ['markdown', 'query'], queryOptions: { prompt: 'Who wrote it?', mode: 'directQuote' } }, ['markdown', { type: 'query', prompt: 'Who wrote it?', mode: 'directQuote' }]],
     [{ formats: ['query', 'links'], queryOptions: { prompt: 'Who wrote it?' } }, [{ type: 'query', prompt: 'Who wrote it?', mode: 'freeform' }, 'links']],
+    [{ formats: ['query'], queryOptions: JSON.stringify({ prompt: 'Who wrote it?', mode: 'directQuote' }) }, [{ type: 'query', prompt: 'Who wrote it?', mode: 'directQuote' }]],
     [{ formats: ['links'] }, ['links']],
   ]) {
     const result = await client.request('tools/call', {

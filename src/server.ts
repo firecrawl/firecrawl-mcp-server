@@ -1268,6 +1268,18 @@ export function createFirecrawlMcpServer(
     return out;
   }
 
+  // firecrawl_scrape and firecrawl_search no longer list queryOptions, so a
+  // client that still sends it has no schema for it and may send the object
+  // as a JSON string.
+  function parseJsonObjectString(value: unknown): unknown {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
   const scrapeParamsSchema = z.object({
     url: httpUrl(),
     formats: z
@@ -1295,10 +1307,13 @@ export function createFirecrawlMcpServer(
       })
       .optional(),
     queryOptions: z
-      .object({
-        prompt: z.string().max(10000),
-        mode: z.enum(['directQuote', 'freeform']).default('freeform'),
-      })
+      .preprocess(
+        parseJsonObjectString,
+        z.object({
+          prompt: z.string().max(10000),
+          mode: z.enum(['directQuote', 'freeform']).default('freeform'),
+        })
+      )
       .optional(),
     screenshotOptions: z
       .object({

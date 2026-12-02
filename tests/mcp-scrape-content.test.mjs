@@ -134,6 +134,7 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
     for (const [options, expectedFormats] of [
       [{ formats: ['query'], queryOptions: { prompt: 'Read the title' } }, [{ type: 'query', prompt: 'Read the title', mode: 'freeform' }]],
       [{ formats: ['query', 'markdown', 'links'], queryOptions: { prompt: 'Read the title', mode: 'directQuote' } }, [{ type: 'query', prompt: 'Read the title', mode: 'directQuote' }, 'markdown', 'links']],
+      [{ formats: ['query'], queryOptions: JSON.stringify({ prompt: 'Read the title' }) }, [{ type: 'query', prompt: 'Read the title', mode: 'freeform' }]],
     ]) {
       const result = await call(options);
       assert.notEqual(result.isError, true, JSON.stringify(result));
