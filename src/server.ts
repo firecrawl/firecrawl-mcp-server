@@ -1269,6 +1269,18 @@ export function createFirecrawlMcpServer(
     return out;
   }
 
+  // firecrawl_scrape and firecrawl_search no longer list queryOptions, so a
+  // client that still sends it has no schema for it and may send the object
+  // as a JSON string.
+  function parseJsonObjectString(value: unknown): unknown {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
   const scrapeParamsSchema = z.object({
     url: httpUrl(),
     formats: z
@@ -1296,10 +1308,13 @@ export function createFirecrawlMcpServer(
       })
       .optional(),
     queryOptions: z
-      .object({
-        prompt: z.string().max(10000),
-        mode: z.enum(['directQuote', 'freeform']).default('freeform'),
-      })
+      .preprocess(
+        parseJsonObjectString,
+        z.object({
+          prompt: z.string().max(10000),
+          mode: z.enum(['directQuote', 'freeform']).default('freeform'),
+        })
+      )
       .optional(),
     screenshotOptions: z
       .object({
@@ -1954,7 +1969,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, branding data, or a targeted answer. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -1975,7 +1990,8 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         [key: string]: unknown;
       };
       delete properties.jsonOptions;
-      properties.formats.items.enum = properties.formats.items.enum.filter((format) => format !== 'json' && format !== 'pdf');
+      delete properties.queryOptions;
+      properties.formats.items.enum = properties.formats.items.enum.filter((format) => format !== 'json' && format !== 'query' && format !== 'pdf');
       // The alexandria body is no longer listed where alexandria_library_read
       // exists, and still runs for clients and prompts that learned it.
       if (unlistEarlierAlexandria) {
@@ -2177,6 +2193,15 @@ Returns result groups in \`data\` and an operation \`id\`.
           ? `A query is required. Use ${ALEXANDRIA_LIBRARY_TOOL} to browse the library.`
           : 'A query is required. Use Find Tools for catalogue lookup.'
       ),
+    transformInputSchema: (schema) => {
+      const scrapeOptions = (schema.properties as Record<string, unknown>).scrapeOptions as
+        | { properties?: { queryOptions?: unknown; formats?: { items?: { enum?: string[] } } } }
+        | undefined;
+      const items = scrapeOptions?.properties?.formats?.items;
+      if (scrapeOptions?.properties) delete scrapeOptions.properties.queryOptions;
+      if (items?.enum) items.enum = items.enum.filter((format) => format !== 'query');
+      return schema;
+    },
     beforeValidate: (args: unknown) =>
       refuseNestedZeroDataRetention(
         args,
