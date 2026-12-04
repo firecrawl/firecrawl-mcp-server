@@ -1,4 +1,4 @@
-import { executeToolCall, type AlexandriaTools } from './alexandria.js';
+import { ALEXANDRIA_LIBRARY_TOOL, executeToolCall, type AlexandriaTools } from './alexandria.js';
 
 const INLINE_TOKEN_BUDGET = 20_000;
 // Shared by every call in one read; measured as UTF-8 bytes / 4 like the inline budget.
@@ -22,6 +22,11 @@ type Post = (body: unknown, requestId: string) => Promise<any>;
 type Limits = (typeof HEAD_LIMITS)[number];
 type List = { path: string; count: number; fields?: string[] };
 type Found = List & { keys: string[] };
+
+// A block by the site is not caused by the call's options, so a changed call to the same provider meets it too.
+const isBlocked = (item: any) => item?.error?.code === 'upstream_blocked';
+const blockedNote = (tools: AlexandriaTools) =>
+  `The site refused this provider's request; the options did not cause it. A changed call to the same provider will most likely be refused too, so do not resend it with other options. Look for another provider of the same data with ${tools === 'dedicated' ? ALEXANDRIA_LIBRARY_TOOL : 'firecrawl_find_tools'}, or get the data another way.`;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -104,6 +109,14 @@ export async function alexandriaOutput(
   // Which tool the retained result's nextTool is addressed to.
   tools: AlexandriaTools = 'legacy'
 ): Promise<string> {
+  if (Array.isArray(payload?.data?.alexandria) && payload.data.alexandria.some(isBlocked))
+    payload = {
+      ...payload,
+      data: {
+        ...payload.data,
+        alexandria: payload.data.alexandria.map((item: any) => (isBlocked(item) ? { ...item, note: blockedNote(tools) } : item)),
+      },
+    };
   const serialized = JSON.stringify({ ...payload, ...extras });
   const responseBytes = Buffer.byteLength(serialized, 'utf8');
   const estimatedTokens = Math.ceil(responseBytes / 4);
