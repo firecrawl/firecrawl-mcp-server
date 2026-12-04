@@ -256,7 +256,7 @@ export function executeToolCall(tools: AlexandriaTools, call: AlexandriaCall | R
 }
 
 export const ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS =
-  ALEXANDRIA_SEARCH_LEAD_INSTRUCTIONS + ' ' + ALEXANDRIA_READ_TOOL + ' runs a selected capability; ' + ALEXANDRIA_LIBRARY_TOOL + ' explores the whole library and reads full contracts.';
+  ALEXANDRIA_SEARCH_LEAD_INSTRUCTIONS + ' ' + ALEXANDRIA_READ_TOOL + ' runs a selected capability, and so does firecrawl_scrape on a tool match\'s `url`; ' + ALEXANDRIA_LIBRARY_TOOL + ' explores the whole library and reads full contracts.';
 
 // The category folders of /library, so an agent can open one without listing
 // first. They come from the Exchange catalogue; a category added there is
