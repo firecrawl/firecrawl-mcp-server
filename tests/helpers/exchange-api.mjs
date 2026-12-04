@@ -202,6 +202,9 @@ async function startFakeExchangeApi(options = {}) {
         });
       }
       if (parsedBody?.url) {
+        if (options.scrapeRefusal && parsedBody.domainTools) {
+          return json(403, { success: false, error: options.scrapeRefusal });
+        }
         return json(200, {
           success: true,
           data: parsedBody.domainTools
