@@ -358,3 +358,30 @@ test('a retained result on the legacy surface carries the preview and a firecraw
   const followup = toolText(await client.request('tools/call', result.nextTool));
   assert.equal(followup.data.alexandria[0].data.workspaceId, 'retained-workspace');
 });
+
+test('a call the site refused says a changed call will fail too, and other failures stay as the API sent them', async (t) => {
+  const blocked = { code: 'upstream_blocked', message: 'The data source blocked the request.', status: 403 };
+  const others = [
+    { code: 'request_timeout', message: 'The request took too long. Please try again.', status: 504 },
+    { code: 'provider_error', message: 'We couldn’t complete this request. Please try again later.', status: 502 },
+    { code: 'provider_unavailable', message: 'We couldn’t complete this request. Please try again later.', status: 503 },
+  ];
+  const answer = { success: true, data: { creditsCost: 0, alexandria: [{ provider: 'jobs-site', capability: 'jobs/search', creditsCost: 0, error: blocked, nextStep: { ifNotFound: { note: 'n' } } }, ...others.map((error) => ({ provider: 'fred', capability: 'series/observations', creditsCost: 0, error }))] } };
+  const calls = [{ provider: 'jobs-site', capability: 'jobs/search', options: { title: 'nurse' } }, ...others.map(() => EXCHANGE_CALL)];
+
+  for (const [surface, name, args, catalogue] of [
+    [{}, 'alexandria_library_read', { calls }, 'alexandria_library_search'],
+    [LEGACY_SURFACE, 'firecrawl_scrape', { alexandria: calls }, 'firecrawl_find_tools'],
+  ]) {
+    const { client } = await startStdioWithApi(t, { ...surface, largeResult: answer });
+    const [refused, ...rest] = toolText(await call(client, name, args)).data.alexandria;
+    assert.deepEqual(refused.error, blocked, name);
+    assert.deepEqual(refused.nextStep, { ifNotFound: { note: 'n' } }, name);
+    assert.equal(
+      refused.note,
+      `The site refused this provider's request; the options did not cause it. A changed call to the same provider will most likely be refused too, so do not resend it with other options. Look for another provider of the same data with ${catalogue}, or get the data another way.`,
+      name
+    );
+    assert.deepEqual(rest.map((item) => [item.error, 'note' in item]), others.map((error) => [error, false]), name);
+  }
+});
