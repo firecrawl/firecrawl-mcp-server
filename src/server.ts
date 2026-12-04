@@ -2352,7 +2352,7 @@ Returns result groups in \`data\` and an operation \`id\`.
       if ([ALEXANDRIA_READ_TOOL, 'firecrawl_scrape'].includes(tool) && typeof refusal?.code === 'string' && typeof refusal.status === 'number') {
         const calls = Array.isArray(alexandria) ? alexandria : [alexandria];
         const refused = calls.length === 1 ? `${calls[0].provider}/${calls[0].capability}` : `This batch of ${calls.length} calls`;
-        const final = refusal.status >= 400 && refusal.status < 500 && ![408, 409, 429].includes(refusal.status) && extras.retryable !== true;
+        const final = refusal.status >= 400 && refusal.status < 500 && ![408, 409, 429].includes(refusal.status) && extras.retryable !== true && typeof refusal.retryAfterSeconds !== 'number';
         detail = ` ${refused}: ${refusal.code} (HTTP ${refusal.status}).` + (
           typeof refusal.retryAfterSeconds === 'number' ? ` Retry after ${refusal.retryAfterSeconds} s.`
             : final ? ' The same call will be refused again.'

@@ -170,6 +170,10 @@ test('a refused read names the call, the refusal code and status, and whether se
   assert.match(limited.content[0].text, /^Daily limit reached\. This batch of 2 calls: index_daily_limit \(HTTP 429\)\. Retry after 120 s\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
   assert.deepEqual(limited.structuredContent.error, { code: 'index_daily_limit', status: 429, retryAfterSeconds: 120 });
 
+  const waits = await startStdioWithApi(t, { apiStatus: 403, apiError: 'Provider access is paused.', apiFields: { code: 'provider_paused', retryAfterSeconds: 60 } });
+  const paused = await callExpectingError(waits.client, read([fred]));
+  assert.match(paused.content[0].text, /^Provider access is paused\. fred\/series\/observations: provider_paused \(HTTP 403\)\. Retry after 60 s\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+
   const quote = await startStdioWithApi(t, { apiStatus: 503, apiError: 'Provider quote is unavailable. No provider was executed.', apiFields: { code: 'precheck_unavailable', retryable: true } });
   const unpriced = await callExpectingError(quote.client, read([fred]));
   assert.equal(quote.api.requests.length, 2, 'a retryable refusal is sent once more');
