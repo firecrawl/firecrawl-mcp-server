@@ -105,6 +105,16 @@ env FIRECRAWL_API_KEY=fc-YOUR_API_KEY npx -y firecrawl-mcp
 npm install -g firecrawl-mcp
 ```
 
+### Adding to Claude from Claude Code
+
+To add Firecrawl to your claude.ai account as a connector, so one sign-in covers Claude chat, the desktop app and Claude Code, run this in Claude Code (requires a claude.ai login on a paid plan; see [Anthropic's docs](https://code.claude.com/docs/en/mcp)):
+
+```bash
+claude mcp add --web firecrawl https://mcp.firecrawl.dev/v2/mcp-search
+```
+
+This adds Firecrawl's listing in Claude's connector directory, which uses the [search-only endpoint](#search-only-endpoint). Then run `/reload-plugins` in an open Claude Code session or start a new one. On Team and Enterprise plans, an Owner may need to add or approve the connector.
+
 ### Running on Cursor
 
 Configuring Cursor 🖥️
