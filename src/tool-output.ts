@@ -468,6 +468,48 @@ export const researchReadOutputSchema = z
   })
   .describe('Full-text passages and optional reading-order text from one paper, with full-text availability status.');
 
+export const researchReadPublisherSafeOutputSchema = researchReadOutputSchema
+  .extend({
+    status: z
+      .enum(['ok', 'locked', 'unavailable'])
+      .optional()
+      .describe('Publisher-safe read status: `ok`, `locked` (licence required), or `unavailable` (not indexed).'),
+    reason: str('Reason full text is unavailable when `status` is `locked` or `unavailable` (e.g. `not_licensed`, `not_indexed`).'),
+    citation: z
+      .object({
+        title: str('Paper title.'),
+        authors: z.array(z.string()).optional().describe('Author list.'),
+        year: str('Publication year.'),
+        doi: str('Digital Object Identifier.'),
+        url: str('Canonical DOI URL.'),
+        citeAs: str('Formatted one-line citation.'),
+      })
+      .optional()
+      .describe('Structured citation metadata when publisher-safe mode is enabled.'),
+    provenance: z
+      .object({
+        fullTextStatus: str('Backend fullText status (`indexed`, `not_licensed`, `not_indexed`).'),
+        textSource: str('Raw repository source code (e.g. `pmc`, `arxiv`).'),
+        textVersion: str('Source version identifier (e.g. `PMC8371605.2`).'),
+        bodySource: str('Plain-English description of where body text came from.'),
+        crawledFromPublisherSite: bool('Always false; publisher sites are not crawled for body text.'),
+      })
+      .optional()
+      .describe('Source provenance when publisher-safe mode is enabled.'),
+    access: z
+      .object({
+        requiresLicense: bool('True when full text requires a publisher licence.'),
+        pricingSlot: str('Placeholder for publisher-set per-read or tier pricing.'),
+        subscriptionCheckSlot: str('Placeholder for institutional subscription check.'),
+        articleUrl: str('Canonical article URL.'),
+      })
+      .optional()
+      .describe('Access and licence-slot metadata when `status` is `locked`.'),
+    abstract: str('Public abstract returned when `status` is `locked` or `unavailable`.'),
+    citeInstruction: str('Attribution instruction for agents and handoffs.'),
+  })
+  .describe('Full-text passages and optional reading-order text from one paper, with publisher-safe attribution, provenance, and licence status.');
+
 const proteinStatementSchema = z.looseObject({
   text: str('The statement as UniProt writes it: a location term, a note, or a function description.'),
   note: bool('True for the free-text note of a location comment.'),
