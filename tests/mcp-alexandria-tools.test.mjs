@@ -155,6 +155,41 @@ test('a refused library command reaches the agent with the message that says wha
   }
 });
 
+test('a refused read names the call, the refusal code and status, and whether sending it again can work', async (t) => {
+  const read = (calls) => ({ name: 'alexandria_library_read', arguments: { calls } });
+  const benzinga = { provider: 'benzinga', capability: 'news/search' };
+  const fred = { provider: 'fred', capability: 'series/observations', options: { series_id: 'UNRATE' } };
+
+  const plan = await startStdioWithApi(t, { apiStatus: 403, apiError: 'benzinga/news/search is available on paid plans only.', apiFields: { code: 'paid_plan_required' } });
+  const gated = await callExpectingError(plan.client, read([benzinga]));
+  assert.match(gated.content[0].text, /^benzinga\/news\/search is available on paid plans only\. benzinga\/news\/search: paid_plan_required \(HTTP 403\)\. The same call will be refused again\. Request ID: \S+\.$/);
+  assert.deepEqual(gated.structuredContent.error, { code: 'paid_plan_required', status: 403 });
+
+  const limit = await startStdioWithApi(t, { apiStatus: 429, apiError: 'Daily limit reached.', apiFields: { code: 'index_daily_limit', retryAfterSeconds: 120 } });
+  const limited = await callExpectingError(limit.client, read([benzinga, fred]));
+  assert.match(limited.content[0].text, /^Daily limit reached\. This batch of 2 calls: index_daily_limit \(HTTP 429\)\. Retry after 120 s\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+  assert.deepEqual(limited.structuredContent.error, { code: 'index_daily_limit', status: 429, retryAfterSeconds: 120 });
+
+  const waits = await startStdioWithApi(t, { apiStatus: 403, apiError: 'Provider access is paused.', apiFields: { code: 'provider_paused', retryAfterSeconds: 60 } });
+  const paused = await callExpectingError(waits.client, read([fred]));
+  assert.match(paused.content[0].text, /^Provider access is paused\. fred\/series\/observations: provider_paused \(HTTP 403\)\. Retry after 60 s\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+
+  const quote = await startStdioWithApi(t, { apiStatus: 503, apiError: 'Provider quote is unavailable. No provider was executed.', apiFields: { code: 'precheck_unavailable', retryable: true } });
+  const unpriced = await callExpectingError(quote.client, read([fred]));
+  assert.equal(quote.api.requests.length, 2, 'a retryable refusal is sent once more');
+  assert.match(unpriced.content[0].text, /^Provider quote is unavailable\. No provider was executed\. fred\/series\/observations: precheck_unavailable \(HTTP 503\)\. The API marks this refusal retryable\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+  assert.equal(unpriced.structuredContent.retryable, true);
+
+  const catalogue = await startStdioWithApi(t, { apiStatus: 400, apiError: 'Unknown category "nope".', apiFields: { code: 'invalid_option' } });
+  const browse = await callExpectingError(catalogue.client, { name: 'firecrawl_find_tools', arguments: { categories: ['nope'] } });
+  assert.match(browse.content[0].text, /^Unknown category "nope"\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+
+  const bare = await startStdioWithApi(t, { apiStatus: 403, apiError: 'Exchange is not enabled for this team.' });
+  const plain = await callExpectingError(bare.client, read([fred]));
+  assert.match(plain.content[0].text, /^Exchange is not enabled for this team\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+  assert.equal(plain.structuredContent.error, undefined);
+});
+
 test('firecrawl_scrape still runs an alexandria body it no longer lists', async (t) => {
   const { api, client } = await startStdioWithApi(t);
 
