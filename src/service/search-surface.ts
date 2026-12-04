@@ -26,6 +26,7 @@ import {
   type ToolRegistrar,
   type ToolResult,
   withAlexandriaSource,
+  withAlexandriaUrls,
 } from '../server.js';
 import {
   SEARCH_PROFILE_TOOLS,
@@ -43,7 +44,7 @@ Scrape one URL and return its content: markdown by default, or HTML, links, scre
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${safeMode ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page, and a named browser profile can load saved session data and overwrite its stored state.'}
 
-On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOOL}\` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one \`${ALEXANDRIA_READ_TOOL}\` call.
+On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOOL}\` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one \`${ALEXANDRIA_READ_TOOL}\` call. An Alexandria capability URL, \`https://api.firecrawl.dev/v2/alexandria/<provider>/<capability>?<option>=<value>\` as given by a search tool match or a library contract, runs that capability on this account and returns its records.
 `;
 }
 
@@ -173,7 +174,7 @@ Returns result groups in \`data\` and an operation \`id\`.
           requestedSources
         );
       const httpRes = await relayExchangeError(postSearch, { tool: 'firecrawl_search' });
-      return structuredCompact(annotateResultPositions(httpRes?.data ?? {}));
+      return structuredCompact(withAlexandriaUrls(annotateResultPositions(httpRes?.data ?? {})));
     },
   });
 }

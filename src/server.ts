@@ -83,6 +83,8 @@ import {
   type AlexandriaTools,
 } from './alexandria';
 import { alexandriaOutput } from './alexandria-output';
+import { AlexandriaUrlError, alexandriaUrlCall, parseAlexandriaUrl, withAlexandriaUrls, withLibraryUrls } from './alexandria-url.js';
+export { withAlexandriaUrls };
 import { FeedbackTokenRegistry, FeedbackTokenStore, withFeedbackRefs } from './alexandria-feedback-tokens.js';
 import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
@@ -1973,7 +1975,7 @@ Scrape one URL and return its content: markdown by default, or HTML, links, scre
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
 ${unlistEarlierAlexandria
-  ? `On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOOL}\` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one \`${ALEXANDRIA_READ_TOOL}\` call.`
+  ? `On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOOL}\` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one \`${ALEXANDRIA_READ_TOOL}\` call. An Alexandria capability URL, \`https://api.firecrawl.dev/v2/alexandria/<provider>/<capability>?<option>=<value>\` as given by a search tool match or a library contract, runs that capability on this account and returns its records.`
   : `On an authenticated session, \`firecrawl_search\` and \`firecrawl_find_tools\` can discover providers for the same fields across several pages; a matching provider returns typed records in one call.
 
 With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capabilities instead of fetching a page. ${ALEXANDRIA_TERMS_GUIDANCE}`}
@@ -2021,6 +2023,23 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         url?: string;
         alexandria?: z.infer<typeof exchangeCallSchema> | z.infer<typeof exchangeCallsSchema>;
       } & Record<string, unknown>;
+      const alexandriaUrl = alexandria ? undefined : parseAlexandriaUrl(url);
+      if (alexandriaUrl) {
+        assertExchangeCredential(session);
+        let call: ReturnType<typeof alexandriaUrlCall>;
+        try {
+          call = alexandriaUrlCall(alexandriaUrl, await capabilityOptionTypes(session, alexandriaUrl.provider, alexandriaUrl.capability, origin));
+        } catch (error) {
+          if (error instanceof AlexandriaUrlError) throw new UserError(error.message, { success: false, message: error.message });
+          throw error;
+        }
+        const { timeout: urlTimeout, ...urlCall } = call;
+        if (isTermsWrite(urlCall)) throw termsWriteError();
+        log.info('Executing Alexandria capability URL', { provider: urlCall.provider, capability: urlCall.capability });
+        return structuredJsonText(
+          await executeExchangeCalls(session, urlCall, suppliedRequestId, urlTimeout ?? (options.timeout as number | undefined), origin, false, feedbackStoreFor(session, sessionId), 'firecrawl_scrape')
+        );
+      }
       if (alexandria) {
         assertExchangeCredential(session);
         if ((Array.isArray(alexandria) ? alexandria : [alexandria]).some(isTermsWrite)) {
@@ -2225,7 +2244,7 @@ Returns result groups in \`data\` and an operation \`id\`.
       };
       const byteBudget = searchByteBudget(session?.clientUserAgent);
       const searchResult = (response: unknown) => {
-        const shown = annotateResultPositions(withoutDiscoveredToolPrices(response));
+        const shown = withAlexandriaUrls(annotateResultPositions(withoutDiscoveredToolPrices(response)));
         return structuredCompact(byteBudget ? fitSearchResponse(shown, byteBudget) : shown);
       };
       const exchangeSource = hasAlexandria(searchBody.sources);
@@ -2262,6 +2281,44 @@ Returns result groups in \`data\` and an operation \`id\`.
 
   function feedbackStoreFor(session: SessionData | undefined, sessionId: unknown): FeedbackTokenStore {
     return feedbackTokens.forSession(sessionId, resolveOutbound(session).credential);
+  }
+
+  // The option types a capability declares (aliases included), from the free catalogue
+  // lookup, so an Alexandria URL's query values reach the call typed. Empty when the
+  // lookup fails: the values then pass as strings for the capability to validate.
+  async function capabilityOptionTypes(
+    session: SessionData | undefined,
+    provider: string,
+    capability: string,
+    origin: ReturnType<typeof requestOrigin>
+  ): Promise<Map<string, string>> {
+    try {
+      const response = await (getClient(session) as any).http.post(
+        '/v2/scrape',
+        {
+          alexandria: {
+            provider: 'firecrawl',
+            capability: 'find-tools',
+            options: { providers: [provider], capabilities: [capability], level: 'tools', expand: ['options'], limit: 1 },
+          },
+          origin,
+        },
+        { headers: { 'x-request-id': randomUUID() }, timeoutMs: 10_000 }
+      );
+      const items: any[] = response?.data?.data?.alexandria?.[0]?.data?.items ?? [];
+      const tool =
+        items.find((item) => item?.provider === provider && item?.capability === capability) ??
+        (items.length === 1 && items[0]?.capability === capability ? items[0] : undefined);
+      return new Map(
+        (Array.isArray(tool?.options) ? tool.options : []).flatMap((option: any) =>
+          typeof option?.name === 'string' && typeof option?.type === 'string'
+            ? [option.name, ...(Array.isArray(option.aliases) ? option.aliases : [])].map((name: string) => [name, option.type] as [string, string])
+            : []
+        )
+      );
+    } catch {
+      return new Map();
+    }
   }
 
   async function executeExchangeCalls(
@@ -2553,7 +2610,8 @@ Returns result groups in \`data\` and an operation \`id\`.
             resolve(text);
           });
         });
-        const { stdout = '', stderr = '', exitCode, truncated, catalogueVersion } = entry.data;
+        const { stdout: rawStdout = '', stderr = '', exitCode, truncated, catalogueVersion } = entry.data;
+        const stdout = withLibraryUrls(rawStdout);
         return withStructured(libraryText({ stdout, stderr, exitCode }) + (skills ? `\n\n${skills}` : ''), {
           stdout,
           stderr,
