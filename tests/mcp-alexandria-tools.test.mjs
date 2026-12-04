@@ -176,6 +176,10 @@ test('a refused read names the call, the refusal code and status, and whether se
   assert.match(unpriced.content[0].text, /^Provider quote is unavailable\. No provider was executed\. fred\/series\/observations: precheck_unavailable \(HTTP 503\)\. The API marks this refusal retryable\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
   assert.equal(unpriced.structuredContent.retryable, true);
 
+  const catalogue = await startStdioWithApi(t, { apiStatus: 400, apiError: 'Unknown category "nope".', apiFields: { code: 'invalid_option' } });
+  const browse = await callExpectingError(catalogue.client, { name: 'firecrawl_find_tools', arguments: { categories: ['nope'] } });
+  assert.match(browse.content[0].text, /^Unknown category "nope"\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+
   const bare = await startStdioWithApi(t, { apiStatus: 403, apiError: 'Exchange is not enabled for this team.' });
   const plain = await callExpectingError(bare.client, read([fred]));
   assert.match(plain.content[0].text, /^Exchange is not enabled for this team\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);

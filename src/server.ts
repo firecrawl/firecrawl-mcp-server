@@ -2349,7 +2349,7 @@ Returns result groups in \`data\` and an operation \`id\`.
       const refusal = extras.error as { code?: unknown; status?: unknown; retryAfterSeconds?: unknown } | undefined;
       let detail = '';
       let resend = resendsRequestId;
-      if (resendsRequestId && typeof refusal?.code === 'string' && typeof refusal.status === 'number') {
+      if ([ALEXANDRIA_READ_TOOL, 'firecrawl_scrape'].includes(tool) && typeof refusal?.code === 'string' && typeof refusal.status === 'number') {
         const calls = Array.isArray(alexandria) ? alexandria : [alexandria];
         const refused = calls.length === 1 ? `${calls[0].provider}/${calls[0].capability}` : `This batch of ${calls.length} calls`;
         const final = refusal.status >= 400 && refusal.status < 500 && ![408, 409, 429].includes(refusal.status) && extras.retryable !== true;
@@ -2408,7 +2408,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         if (offset + options.limit < rows.length) page.nextTool = { name: 'firecrawl_find_tools', arguments: { level: 'categories', limit: options.limit, offset: offset + options.limit, ...carry } };
         return structuredCompact(withAlexandriaFeedbackHint(withFindToolsNavigation({ success: true, data: { alexandria: [{ provider: 'firecrawl', capability: 'find-tools', data: page }] } }, carry), alexandriaFeedbackAvailable()));
       }
-      const result = await executeExchangeCalls(session, { provider: 'firecrawl', capability: 'find-tools', options }, undefined, undefined, origin, carry.includeCosts);
+      const result = await executeExchangeCalls(session, { provider: 'firecrawl', capability: 'find-tools', options }, undefined, undefined, origin, carry.includeCosts, undefined, 'firecrawl_find_tools');
       const envelope = JSON.parse(result);
       return structuredCompact(withFindToolsNavigation(carry.includeCosts ? envelope : withoutFindToolsPrices(envelope), carry));
     },
