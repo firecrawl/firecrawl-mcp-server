@@ -169,6 +169,33 @@ test('an API error code the API sends is kept over the status name', async (t) =
   assert.equal(result.structuredContent.error.status, 408);
 });
 
+async function startHangingUpApi(t) {
+  const server = createServer((req) => req.socket.destroy());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+for (const { name, args } of [
+  { name: 'firecrawl_scrape', args: { url: 'https://example.com' } },
+  { name: 'firecrawl_search', args: { query: 'firecrawl' } },
+]) {
+  test(`${name}: an API connection that drops before answering is a structured network error`, async (t) => {
+    const apiUrl = await startHangingUpApi(t);
+    const result = await assertReadableError(t, {
+      apiUrl,
+      session: apiKey,
+      name,
+      args,
+      includes: 'retry the same call',
+    });
+    assert.equal(result.content[0].text, `Tool '${name}' execution failed: ${result.structuredContent.error.message}`);
+    assert.equal(result.structuredContent.success, false);
+    assert.equal(result.structuredContent.error.code, 'network_error');
+    assert.match(result.structuredContent.error.message, /ECONNRESET/);
+  });
+}
+
 test('a paper ID the research API does not know is reported as not found', async (t) => {
   const apiUrl = await startRefusingApi(t, 404, { success: false, code: 'NOT_FOUND', error: 'paper metadata not found' });
   const { client } = await connect(t, { apiUrl, session: apiKey });
