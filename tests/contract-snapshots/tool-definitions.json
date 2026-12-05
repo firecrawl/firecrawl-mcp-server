@@ -2022,7 +2022,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_feedback@63de5749496b": {
+  "firecrawl_feedback@272939d42d17": {
     "annotations": {
       "title": "Firecrawl feedback",
       "readOnlyHint": false,
@@ -2046,9 +2046,7 @@
           ]
         },
         "jobId": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|<uuid>|<uuid>)$"
+          "type": "string"
         },
         "requestedWebsite": {
           "type": "object",
@@ -2138,7 +2136,9 @@
                   "insufficient_functionality",
                   "incorrect_result",
                   "execution_error",
-                  "other"
+                  "other",
+                  "insufficient_coverage",
+                  "provider_unavailable"
                 ]
               },
               "why": {
@@ -7842,7 +7842,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search_feedback@f7c77007feea": {
+  "firecrawl_search_feedback@b279de0bcc91": {
     "annotations": {
       "title": "Firecrawl search feedback",
       "readOnlyHint": false,
@@ -7856,9 +7856,7 @@
       "type": "object",
       "properties": {
         "searchId": {
-          "type": "string",
-          "format": "uuid",
-          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|<uuid>|<uuid>)$"
+          "type": "string"
         },
         "rating": {
           "type": "string",
