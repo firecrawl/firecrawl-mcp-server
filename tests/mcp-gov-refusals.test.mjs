@@ -98,7 +98,7 @@ test('a 504 with no body says the search timed out upstream and is not retried a
   const text = await callGovSearch(t, apiUrl);
   assert.equal(
     text,
-    "Tool 'firecrawl_gov_search' execution failed: The Government Index search timed out upstream: the API waits about 15 seconds for it. (HTTP 504) One later retry of the same search is reasonable; if it times out again, continue with other sources."
+    "Tool 'firecrawl_gov_search' execution failed: The Government Index search timed out upstream. (HTTP 504) One later retry of the same search is reasonable; if it times out again, continue with other sources."
   );
   assert.equal(requests.length, 1);
 });

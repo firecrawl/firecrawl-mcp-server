@@ -175,7 +175,7 @@ function relayRefusal(error: unknown): never {
   const parts = [
     apiMessage ??
       (status === 504
-        ? 'The Government Index search timed out upstream: the API waits about 15 seconds for it.'
+        ? 'The Government Index search timed out upstream.'
         : 'The Firecrawl API could not complete this Government Index search.'),
     `(HTTP ${status}${code ? `, ${code}` : ''})`,
   ];
