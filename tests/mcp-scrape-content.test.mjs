@@ -8,7 +8,7 @@ import { getFreePort, startStdio } from './helpers/exchange-mcp.mjs';
 import { startFakeExchangeApi } from './helpers/exchange-api.mjs';
 
 for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key']) {
-  test(`scrape hides JSON inputs but preserves cached JSON extraction (${mode})`, async (t) => {
+  test(`scrape lists JSON inputs and preserves cached JSON extraction (${mode})`, async (t) => {
     const data = {
       markdown: '# Source text',
       json: { title: 'Source title', nested: { tags: ['one', 'two'] } },
@@ -56,9 +56,9 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
     const scrape = tools.find((tool) => tool.name === 'firecrawl_scrape');
     assert.deepEqual(scrape.inputSchema.properties.formats.items.enum, [
       'markdown', 'html', 'rawHtml', 'screenshot', 'links', 'images',
-      'summary', 'changeTracking', 'branding', 'audio', 'file',
+      'summary', 'changeTracking', 'branding', 'json', 'audio', 'file',
     ]);
-    assert.equal('jsonOptions' in scrape.inputSchema.properties, false);
+    assert.ok(scrape.inputSchema.properties.jsonOptions);
     assert.equal('queryOptions' in scrape.inputSchema.properties, false);
     assert.ok(scrape.outputSchema.properties.json);
     for (const field of ['answer', 'summary', 'branding']) assert.ok(scrape.outputSchema.properties[field]);
@@ -79,7 +79,6 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
     delete hiddenJsonOutput.properties.json;
     assert.equal(validator.getValidator(hiddenJsonOutput)(data).valid, false);
     const cachedInput = structuredClone(scrape.inputSchema);
-    cachedInput.properties.formats.items.enum.push('json');
     cachedInput.properties.jsonOptions = {
       type: 'object',
       properties: { prompt: { type: ['string', 'null'] }, schema: { type: ['object', 'null'], additionalProperties: true } },

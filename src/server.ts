@@ -1982,15 +1982,13 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
     parameters: scrapeToolParamsSchema,
     transformInputSchema: (schema) => {
       const properties = schema.properties as {
-        jsonOptions?: unknown;
         alexandria?: unknown;
         requestId?: unknown;
         formats: { items: { enum: string[] } };
         [key: string]: unknown;
       };
-      delete properties.jsonOptions;
       delete properties.queryOptions;
-      properties.formats.items.enum = properties.formats.items.enum.filter((format) => format !== 'json' && format !== 'query' && format !== 'pdf');
+      properties.formats.items.enum = properties.formats.items.enum.filter((format) => format !== 'query' && format !== 'pdf');
       // The alexandria body is no longer listed where alexandria_library_read
       // exists, and still runs for clients and prompts that learned it.
       if (unlistEarlierAlexandria) {
@@ -2008,6 +2006,25 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         }
       }
       return schema;
+    },
+    // A json format sent without a prompt or schema takes the call's
+    // objective, which states the fields wanted, as its prompt.
+    beforeValidate: (args: unknown) => {
+      if (typeof args !== 'object' || args === null) return undefined;
+      const input = args as Record<string, unknown>;
+      const options = input.jsonOptions as Record<string, unknown> | undefined;
+      if (
+        (options === undefined || (typeof options === 'object' && options !== null)) &&
+        Array.isArray(input.formats) &&
+        input.formats.includes('json') &&
+        typeof input.objective === 'string' &&
+        input.objective.trim() &&
+        !options?.prompt &&
+        !options?.schema
+      ) {
+        input.jsonOptions = { ...options, prompt: input.objective.trim() };
+      }
+      return undefined;
     },
     execute: async (args: unknown, { session, sessionId, log, client: mcpClient }): Promise<ContentResult> => {
       const origin = requestOrigin(mcpClient, session);
