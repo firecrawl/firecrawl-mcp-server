@@ -86,3 +86,21 @@ export function apiErrorDetails(error: unknown): ApiErrorDetails | undefined {
     ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
   };
 }
+
+const NETWORK_CODE = /^(?:ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EPIPE|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)$/;
+const TIMEOUT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT']);
+
+/**
+ * The shape of a Firecrawl API request that never got an answer: the
+ * connection was refused, reset or timed out, so there is no status and no
+ * message from the API. Undefined for any other error.
+ */
+export function networkErrorDetails(error: unknown): { code: string; message: string } | undefined {
+  if (!(error instanceof Error) || (error as { status?: unknown }).status !== undefined) return undefined;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code !== 'string' || !NETWORK_CODE.test(code)) return undefined;
+  return {
+    code: TIMEOUT_CODES.has(code) ? 'timeout' : 'network_error',
+    message: `The Firecrawl API did not answer: the connection failed (${code}). The request itself was not rejected, so retry the same call; if it keeps failing, try again later.`,
+  };
+}

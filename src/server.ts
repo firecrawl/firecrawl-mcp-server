@@ -99,7 +99,7 @@ import {
   type McpClient,
 } from './origin';
 import { integrationFrom, withIntegration } from './integration';
-import { apiErrorDetails, CoreHttpError } from './core-http-error.js';
+import { apiErrorDetails, CoreHttpError, networkErrorDetails } from './core-http-error.js';
 import { normalizeHeader } from './headers.js';
 import {
   FIRECRAWL_CREDENTIAL_REJECTED,
@@ -987,8 +987,9 @@ export function createFirecrawlMcpServer(
           });
         }
         // A failed API request keeps the text the MCP framework would write
-        // and adds its code and status, so a caller can branch on them.
-        const apiError = apiErrorDetails(error);
+        // and adds its code and status, so a caller can branch on them. A
+        // request the API never answered gets the same shape with a network code.
+        const apiError = apiErrorDetails(error) ?? networkErrorDetails(error);
         if (!apiError) throw error;
         return deliverError({
           content: [{ type: 'text', text: `Tool '${wrapped.name}' execution failed: ${apiError.message}` }],
