@@ -1886,6 +1886,24 @@ export function createFirecrawlMcpServer(
     return status === 400 && typeof message === 'string' && /unrecognized key\(s\)[^)]*\bmaxAge\b/i.test(message);
   }
 
+  // A self-hosted firecrawl/firecrawl API has no Alexandria. It validates
+  // /v2/search with a strict schema, so it answers 400 to the toolDetail and
+  // domainTools fields, and to the alexandria source when this server added it.
+  // A server that hears this sends the search again without them, and leaves
+  // them out from then on.
+  let apiRefusesCloudSearchFields = false;
+  function refusesCloudSearchFields(error: unknown, addedAlexandria: boolean): boolean {
+    const response = (error as { response?: { status?: unknown; data?: any } } | null)?.response;
+    if (response?.status !== 400 || !Array.isArray(response.data?.details)) return false;
+    return response.data.details.some(
+      (detail: { code?: unknown; keys?: unknown; path?: unknown }) =>
+        (detail?.code === 'unrecognized_keys' &&
+          Array.isArray(detail.keys) &&
+          detail.keys.some((key) => key === 'toolDetail' || key === 'domainTools')) ||
+        (addedAlexandria && Array.isArray(detail?.path) && detail.path[0] === 'sources')
+    );
+  }
+
   // Document types by extension, for a document the server labels generically.
   const DOCUMENT_TYPES: Record<string, string> = {
     doc: 'application/msword',
@@ -2245,13 +2263,29 @@ Returns result groups in \`data\` and an operation \`id\`.
       // high-level `search()` helper strips `id` and `creditsUsed`, which
       // supports the optional authenticated `firecrawl_search_feedback` workflow.
       const client = getClient(session);
-      const postSearch = () =>
-        postSearchWithFallback(
-          client,
-          searchBody,
-          addsAlexandria && opts.domainTools !== true,
-          requestedSources
-        );
+      const withoutCloudFields = (): Record<string, unknown> => {
+        const body: Record<string, unknown> = { ...searchBody, sources: requestedSources };
+        delete body.toolDetail;
+        delete body.domainTools;
+        return body;
+      };
+      // Same SDK HTTP layer that postSearchWithFallback uses.
+      const postWithoutCloudFields = () => (client as any).http.post('/v2/search', withoutCloudFields());
+      const postSearch = async () => {
+        if (apiRefusesCloudSearchFields) return postWithoutCloudFields();
+        try {
+          return await postSearchWithFallback(
+            client,
+            searchBody,
+            addsAlexandria && opts.domainTools !== true,
+            requestedSources
+          );
+        } catch (error) {
+          if (!refusesCloudSearchFields(error, addsAlexandria)) throw error;
+          apiRefusesCloudSearchFields = true;
+          return postWithoutCloudFields();
+        }
+      };
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
       return searchResult(httpRes?.data ?? {});
     },
