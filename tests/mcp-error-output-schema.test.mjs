@@ -176,24 +176,29 @@ async function startHangingUpApi(t) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-for (const { name, args } of [
-  { name: 'firecrawl_scrape', args: { url: 'https://example.com' } },
-  { name: 'firecrawl_search', args: { query: 'firecrawl' } },
+for (const [session, transportCode] of [
+  [apiKey, 'ECONNRESET'],
+  [keyless, 'UND_ERR_SOCKET'],
 ]) {
-  test(`${name}: an API connection that drops before answering is a structured network error`, async (t) => {
-    const apiUrl = await startHangingUpApi(t);
-    const result = await assertReadableError(t, {
-      apiUrl,
-      session: apiKey,
-      name,
-      args,
-      includes: 'retry the same call',
+  for (const { name, args } of [
+    { name: 'firecrawl_scrape', args: { url: 'https://example.com' } },
+    { name: 'firecrawl_search', args: { query: 'firecrawl' } },
+  ]) {
+    test(`${name} (${session.authType}): an API connection that drops before answering is a structured network error`, async (t) => {
+      const apiUrl = await startHangingUpApi(t);
+      const result = await assertReadableError(t, {
+        apiUrl,
+        session,
+        name,
+        args,
+        includes: 'not known whether the request ran',
+      });
+      assert.equal(result.content[0].text, `Tool '${name}' execution failed: ${result.structuredContent.error.message}`);
+      assert.equal(result.structuredContent.success, false);
+      assert.equal(result.structuredContent.error.code, 'network_error');
+      assert.ok(result.structuredContent.error.message.includes(`(${transportCode})`), result.structuredContent.error.message);
     });
-    assert.equal(result.content[0].text, `Tool '${name}' execution failed: ${result.structuredContent.error.message}`);
-    assert.equal(result.structuredContent.success, false);
-    assert.equal(result.structuredContent.error.code, 'network_error');
-    assert.match(result.structuredContent.error.message, /ECONNRESET/);
-  });
+  }
 }
 
 test('a paper ID the research API does not know is reported as not found', async (t) => {

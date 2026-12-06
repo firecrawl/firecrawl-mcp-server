@@ -988,7 +988,7 @@ export function createFirecrawlMcpServer(
         }
         // A failed API request keeps the text the MCP framework would write
         // and adds its code and status, so a caller can branch on them. A
-        // request the API never answered gets the same shape with a network code.
+        // request that never got an answer gets the same shape with a network code.
         const apiError = apiErrorDetails(error) ?? networkErrorDetails(error);
         if (!apiError) throw error;
         return deliverError({

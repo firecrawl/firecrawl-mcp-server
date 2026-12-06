@@ -87,20 +87,24 @@ export function apiErrorDetails(error: unknown): ApiErrorDetails | undefined {
   };
 }
 
-const NETWORK_CODE = /^(?:ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EPIPE|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH)$/;
-const TIMEOUT_CODES = new Set(['ECONNABORTED', 'ETIMEDOUT']);
+const NETWORK_CODE =
+  /^(?:ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EPIPE|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_SOCKET|UND_ERR_(?:CONNECT|HEADERS|BODY)_TIMEOUT)$/;
+const TIMEOUT_CODE = /^(?:ECONNABORTED|ETIMEDOUT|UND_ERR_(?:CONNECT|HEADERS|BODY)_TIMEOUT)$/;
 
 /**
- * The shape of a Firecrawl API request that never got an answer: the
- * connection was refused, reset or timed out, so there is no status and no
- * message from the API. Undefined for any other error.
+ * The shape of a request that never got an answer: the connection was refused,
+ * reset or timed out, so there is no status and no message from the server it
+ * called. Axios and the SDK put the transport code on the error, and `fetch`
+ * puts it on the error's cause. Undefined for any other error.
  */
 export function networkErrorDetails(error: unknown): { code: string; message: string } | undefined {
   if (!(error instanceof Error) || (error as { status?: unknown }).status !== undefined) return undefined;
-  const code = (error as { code?: unknown }).code;
-  if (typeof code !== 'string' || !NETWORK_CODE.test(code)) return undefined;
+  const code = [error, error.cause]
+    .map((source) => (source as { code?: unknown } | undefined)?.code)
+    .find((value): value is string => typeof value === 'string' && NETWORK_CODE.test(value));
+  if (!code) return undefined;
   return {
-    code: TIMEOUT_CODES.has(code) ? 'timeout' : 'network_error',
-    message: `The Firecrawl API did not answer: the connection failed (${code}). The request itself was not rejected, so retry the same call; if it keeps failing, try again later.`,
+    code: TIMEOUT_CODE.test(code) ? 'timeout' : 'network_error',
+    message: `The connection failed before an answer arrived (${code}), so it is not known whether the request ran. A read such as a scrape or search can be sent again as it is; for a call that creates or changes something, check whether it took effect before sending it again.`,
   };
 }
