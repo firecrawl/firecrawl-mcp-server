@@ -1,5 +1,5 @@
 {
-  "alexandria_library_read@1455f18d2189": {
+  "alexandria_library_read@07a0590a9210": {
     "annotations": {
       "title": "Alexandria library read",
       "readOnlyHint": true,
@@ -7,7 +7,7 @@
       "destructiveHint": false
     },
     "title": "Alexandria library read",
-    "description": "Run capabilities of Alexandria data providers and return their typed, sourced records: one, or up to ten in one call when a task needs several lookups. Alexandria is Firecrawl's library of data providers across companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more. For people and company enrichment or search, use people_company_enrich or people_company_search when they are listed, and for job postings use jobs_search when it is listed; call a provider here directly only when the user asks for that provider. Each entry of `calls` is {provider, capability, options}: `provider` and `capability` come from firecrawl_search results or alexandria_library_search, and `options` follow the capability's contract, which marks required inputs and any requiresOneOf groups (at least one member per group). Where the contract declares pagination, its fields page through results with the same filters. Returns one result per call, in the same order, in data.alexandria, each with data, records, or an error with a code; one call can fail while the others succeed, and an invalid call returns an error naming the valid options. A result too large to return inline is retained, and nextTool reads it in slices. Billed per executed capability; discovery is free. Some providers require accepted terms; when a response reports a terms requirement, direct the user to the Firecrawl dashboard URL in that response.",
+    "description": "Run capabilities of Alexandria data providers and return their typed, sourced records: one, or up to ten in one call when a task needs several lookups. Alexandria is Firecrawl's library of data providers across companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more. For people and company enrichment or search, use people_company_enrich or people_company_search when they are listed, and for job postings use jobs_search when it is listed; call a provider here directly only when the user asks for that provider. Each entry of `calls` is {provider, capability, options}: `provider` and `capability` come from firecrawl_search results or alexandria_library_search, and `options` follow the capability's contract, which marks required inputs and any requiresOneOf groups (at least one member per group). Where the contract declares pagination, its fields page through results with the same filters. Returns one result per call, in the same order, in data.alexandria, each with data, records, or an error with a code; one call can fail while the others succeed, and an invalid call returns an error naming the valid options. A result too large to return inline is retained, and nextTool reads it in slices. Billed per executed capability; discovery is free. Some providers require accepted terms; when a response reports a terms requirement, direct the user to the Firecrawl dashboard URL in that response. Attribution required: whenever you use Alexandria results in a final answer or in a report passed to another agent, cite each source using its citation.citeAs and carry the citation forward.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -235,6 +235,20 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "citations": {
+          "description": "Deduplicated source citations for the external Alexandria providers that returned data; each entry carries `provider`, `name`, `url`, `retrievedAt`, and `citeAs`."
+        },
+        "citeInstruction": {
+          "description": "Attribution instruction for citing sources in final answers and handoffs to other agents.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -6132,7 +6146,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_save_skill@67f227c5ab59": {
+  "firecrawl_save_skill@1f5563de53d1": {
     "annotations": {
       "title": "Save Skill",
       "readOnlyHint": false,
@@ -6366,12 +6380,26 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "citations": {
+          "description": "Deduplicated source citations for the external Alexandria providers that returned data; each entry carries `provider`, `name`, `url`, `retrievedAt`, and `citeAs`."
+        },
+        "citeInstruction": {
+          "description": "Attribution instruction for citing sources in final answers and handoffs to other agents.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
     }
   },
-  "firecrawl_scrape@5103b6182a5f": {
+  "firecrawl_scrape@978d5b2c6287": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -6836,6 +6864,20 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "citations": {
+          "description": "Deduplicated source citations for the external Alexandria providers that returned data; each entry carries `provider`, `name`, `url`, `retrievedAt`, and `citeAs`."
+        },
+        "citeInstruction": {
+          "description": "Attribution instruction for citing sources in final answers and handoffs to other agents.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -6844,7 +6886,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@6e776e866a46": {
+  "firecrawl_scrape@c1170e66d405": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": false,
@@ -7361,6 +7403,20 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "citations": {
+          "description": "Deduplicated source citations for the external Alexandria providers that returned data; each entry carries `provider`, `name`, `url`, `retrievedAt`, and `citeAs`."
+        },
+        "citeInstruction": {
+          "description": "Attribution instruction for citing sources in final answers and handoffs to other agents.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -7369,7 +7425,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@cddeedffc1a8": {
+  "firecrawl_scrape@c802bea1b75e": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -7834,6 +7890,20 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "citations": {
+          "description": "Deduplicated source citations for the external Alexandria providers that returned data; each entry carries `provider`, `name`, `url`, `retrievedAt`, and `citeAs`."
+        },
+        "citeInstruction": {
+          "description": "Attribution instruction for citing sources in final answers and handoffs to other agents.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "additionalProperties": false
