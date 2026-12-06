@@ -92,14 +92,19 @@ test('oversized Alexandria results hand off only after retention is confirmed an
   assert(result.estimatedTokens > 20000);
   assert(JSON.stringify(result).length < 6000);
   assert.equal(result.creditsCost, 5);
-  assert.deepEqual(result.data.alexandria, [{
-    provider: EXCHANGE_CALL.provider,
-    capability: EXCHANGE_CALL.capability,
-    type: 'object',
-    fields: ['text'],
-    lists: [],
-    head: { text: `${'x'.repeat(2000)}…[+88000 chars]` },
-  }]);
+  assert.equal(result.data.alexandria.length, 1);
+  const [preview] = result.data.alexandria;
+  assert.equal(preview.provider, EXCHANGE_CALL.provider);
+  assert.equal(preview.capability, EXCHANGE_CALL.capability);
+  assert.equal(preview.type, 'object');
+  assert.deepEqual(preview.fields, ['text']);
+  assert.deepEqual(preview.lists, []);
+  assert.deepEqual(preview.head, { text: `${'x'.repeat(2000)}…[+88000 chars]` });
+  assert.equal(preview.citation.provider, EXCHANGE_CALL.provider);
+  assert.equal(preview.citation.url, `https://firecrawl.dev/alexandria/providers/${EXCHANGE_CALL.provider}`);
+  assert.deepEqual(result.citations, [preview.citation]);
+  assert.match(result.citeInstruction, /^Attribution required:/);
+  assert.match(result.message, /Keep each source's citation from `citations` when summarizing or handing off slices read from response\.json\./);
   assert.match(result.nextTool.arguments.calls[0].options.command, /^jq '\.data\.alexandria\[\] \| \{provider, capability/);
   assert.equal(api.requests.length, 2);
   assert.equal(api.requests[1].body.alexandria.options.requestId, result.requestId);
@@ -115,7 +120,11 @@ test('unavailable or partially retained responses remain intact', async (t) => {
     const payload = largeAlexandria();
     const { api, client } = await startStdioWithApi(t, { largeResult: payload, bashRecovery });
     const result = toolText(await client.request('tools/call', { name: 'firecrawl_scrape', arguments: { alexandria: EXCHANGE_CALL } }));
-    assert.deepEqual(result.data, payload.data);
+    const { citation, ...rest } = result.data.alexandria[0];
+    assert.deepEqual(rest, payload.data.alexandria[0]);
+    assert.equal(citation.provider, EXCHANGE_CALL.provider);
+    assert.deepEqual(result.citations, [citation]);
+    assert.match(result.citeInstruction, /^Attribution required:/);
     assert.equal(result.delivery, undefined);
     assert.equal(api.requests.length, 2);
   }
@@ -130,14 +139,34 @@ test('below-budget results, errors, utility calls and URL scrapes bypass retenti
   ]) {
     const { api, client } = await startStdioWithApi(t, { largeResult: payload, bashRecovery: 'available' });
     const result = toolText(await client.request('tools/call', { name: 'firecrawl_scrape', arguments: args }));
-    const expectedData = args.alexandria?.capability === 'bash'
-      ? { alexandria: [{ provider: 'firecrawl', capability: 'bash', data: {
-          workspaceId: 'retained-workspace', exitCode: 0,
-          stdout: JSON.stringify(payload.data.alexandria.map(item => [item.provider, item.capability])),
-          idleTtlSeconds: 300,
-        } }] }
-      : payload.data;
-    assert.deepEqual(args.url ? result : result.data, expectedData);
+    if (args.url) {
+      assert.deepEqual(result, payload.data);
+    } else if (args.alexandria?.capability === 'bash') {
+      assert.deepEqual(result.data, {
+        alexandria: [{
+          provider: 'firecrawl',
+          capability: 'bash',
+          data: {
+            workspaceId: 'retained-workspace',
+            exitCode: 0,
+            stdout: JSON.stringify(payload.data.alexandria.map(item => [item.provider, item.capability])),
+            idleTtlSeconds: 300,
+          },
+        }],
+      });
+      assert.equal(result.citations, undefined);
+      assert.equal(result.citeInstruction, undefined);
+    } else if (payload.success === false) {
+      assert.deepEqual(result.data, payload.data);
+      assert.equal(result.citations, undefined);
+      assert.equal(result.citeInstruction, undefined);
+    } else {
+      const { citation, ...rest } = result.data.alexandria[0];
+      assert.deepEqual(rest, payload.data.alexandria[0]);
+      assert.equal(citation.provider, EXCHANGE_CALL.provider);
+      assert.deepEqual(result.citations, [citation]);
+      assert.match(result.citeInstruction, /^Attribution required:/);
+    }
     assert.equal(result.delivery, undefined);
     assert.equal(api.requests.length, 1);
   }

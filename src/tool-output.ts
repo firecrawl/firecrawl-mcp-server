@@ -103,6 +103,8 @@ const alexandriaEnvelope = {
   nextTool: unknown('A follow-up tool call (`{name, arguments}`) that continues or inspects this result.'),
   feedbackTool: unknown('Pointer to the feedback tool for reporting how this result served the task.'),
   feedbackRefs: unknown('Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.'),
+  citations: unknown('Deduplicated source citations for the external Alexandria providers that returned data; each entry carries `provider`, `name`, `url`, `retrievedAt`, and `citeAs`.'),
+  citeInstruction: str('Attribution instruction for citing sources in final answers and handoffs to other agents.'),
 };
 
 // --- src/index.ts tools -----------------------------------------------------
