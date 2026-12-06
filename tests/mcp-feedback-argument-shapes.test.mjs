@@ -90,6 +90,13 @@ test('firecrawl_search_feedback answers an empty or cut-off searchId and a good 
   assert.match(await refusal('firecrawl_search_feedback', { ...cut, objective }), /searchId must be the full 36-character id of a firecrawl_search result, copied exactly/);
   assert.equal(api.requests.length, 0);
 
+  // A padded ID would reach the API's path with its whitespace, so it is refused like any other malformed ID.
+  assert.match(
+    await refusal('firecrawl_search_feedback', { rating: 'good', searchId: ` ${SEARCH_ID} `, valuableResults: [{ source: 'web', position: 1 }] }),
+    /searchId must be the full 36-character id of a firecrawl_search result, copied exactly/
+  );
+  assert.equal(api.requests.length, 0);
+
   const unsupported = await call('firecrawl_search_feedback', { rating: 'good', searchId: SEARCH_ID, objective, valuableResults: [] });
   assert.equal(unsupported.structuredContent.success, false);
   assert.match(unsupported.structuredContent.error, /^Invalid request body: Feedback must be substantive\./);
@@ -161,4 +168,14 @@ test('firecrawl_feedback names a missing requestedWebsite and sends provider iss
     { name: 'hirebase', issue: 'provider_unavailable', why: 'jobs/search: The search timed out.' },
   ]);
   assert.deepEqual(body.capabilityFeedback, [{ why: 'Salary filters are missing.', name: 'jobs/search', issue: 'missing_capability', provider: 'hirebase' }]);
+
+  // Moved entries count toward providerFeedback's limit of 20.
+  const sent = api.requests.length;
+  const full = {
+    ...coverage,
+    providerFeedback: Array.from({ length: 20 }, (_, i) => ({ name: `provider-${i}`, issue: 'missing_provider', why: 'Not in the catalogue.' })),
+    capabilityFeedback: [coverage.capabilityFeedback[0]],
+  };
+  assert.match(await refusal('firecrawl_feedback', full), /providerFeedback takes at most 20 entries, counting capabilityFeedback entries with a provider issue/);
+  assert.equal(api.requests.length, sent);
 });

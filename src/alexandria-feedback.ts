@@ -167,4 +167,13 @@ export const alexandriaSessionFeedbackSchema = z.strictObject({
   ...alexandriaFeedbackFields,
   requestedWebsite: alexandriaFeedbackFields.requestedWebsite.unwrap(),
   rationale: detail,
-});
+}).refine(
+  (value) =>
+    (value.providerFeedback?.length ?? 0) +
+      (value.capabilityFeedback ?? []).filter((entry) => (PROVIDER_ISSUES as readonly string[]).includes(entry.issue)).length <=
+    20,
+  {
+    path: ['providerFeedback'],
+    message: 'providerFeedback takes at most 20 entries, counting capabilityFeedback entries with a provider issue (insufficient_coverage, provider_unavailable)',
+  }
+);

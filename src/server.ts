@@ -3071,7 +3071,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
   }
 
   function isUuid(value: string): boolean {
-    return z.uuid().safeParse(value.trim()).success;
+    return z.uuid().safeParse(value).success;
   }
 
   /** Where a job's ID is found in the result of the tool that ran it. */
