@@ -81,7 +81,7 @@ test('a daily limit refusal relays the API message, its code and the Retry-After
 test('a 429 without Retry-After relays the API message and says not to keep calling', async (t) => {
   const error =
     'Government Index rate limit reached: your team can make 100 calls a minute across every endpoint that queries the index.';
-  const { apiUrl } = await startGovApi(t, {
+  const { apiUrl, requests } = await startGovApi(t, {
     status: 429,
     body: { success: false, error },
   });
@@ -91,6 +91,7 @@ test('a 429 without Retry-After relays the API message and says not to keep call
     `Tool 'firecrawl_gov_search' execution failed: ${error} (HTTP 429) Do not keep calling firecrawl_gov_search: calls are refused the same way until the limit resets. Continue with other sources, or tell the user the limit was reached.`
   );
   assert.doesNotMatch(text, /Retry after/);
+  assert.equal(requests.length, 1);
 });
 
 test('a 504 with no body says the search timed out upstream and is not retried automatically', async (t) => {
