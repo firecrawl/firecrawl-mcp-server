@@ -169,6 +169,38 @@ test('an API error code the API sends is kept over the status name', async (t) =
   assert.equal(result.structuredContent.error.status, 408);
 });
 
+async function startHangingUpApi(t) {
+  const server = createServer((req) => req.socket.destroy());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+for (const [session, transportCode] of [
+  [apiKey, 'ECONNRESET'],
+  [keyless, 'UND_ERR_SOCKET'],
+]) {
+  for (const { name, args } of [
+    { name: 'firecrawl_scrape', args: { url: 'https://example.com' } },
+    { name: 'firecrawl_search', args: { query: 'firecrawl' } },
+  ]) {
+    test(`${name} (${session.authType}): an API connection that drops before answering is a structured network error`, async (t) => {
+      const apiUrl = await startHangingUpApi(t);
+      const result = await assertReadableError(t, {
+        apiUrl,
+        session,
+        name,
+        args,
+        includes: 'not known whether the request ran',
+      });
+      assert.equal(result.content[0].text, `Tool '${name}' execution failed: ${result.structuredContent.error.message}`);
+      assert.equal(result.structuredContent.success, false);
+      assert.equal(result.structuredContent.error.code, 'network_error');
+      assert.ok(result.structuredContent.error.message.includes(`(${transportCode})`), result.structuredContent.error.message);
+    });
+  }
+}
+
 test('a paper ID the research API does not know is reported as not found', async (t) => {
   const apiUrl = await startRefusingApi(t, 404, { success: false, code: 'NOT_FOUND', error: 'paper metadata not found' });
   const { client } = await connect(t, { apiUrl, session: apiKey });
