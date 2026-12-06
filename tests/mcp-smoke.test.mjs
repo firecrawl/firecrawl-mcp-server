@@ -1379,7 +1379,7 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   const instructionsHead = init.instructions.slice(0, CLAUDE_CODE_TEXT_CAP);
   assert.match(instructionsHead, OUT_OF_CREDITS_LEAD);
   assert.match(instructionsHead, /Alexandria is Firecrawl's catalogue of data providers/);
-  assert.match(instructionsHead, /Before scraping the same fields from several pages, run alexandria_library_search \{"command": "grep -ril \\"<word>\\" \/library"\}, free, to see whether a provider covers them/);
+  assert.match(instructionsHead, /Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: \{"command": "grep -ril \\"<word>\\" \/library"\}\./);
   assert.match(instructionsHead, /Authenticated searches always add alexandria to the sources/);
   assert.match(
     init.instructions,
