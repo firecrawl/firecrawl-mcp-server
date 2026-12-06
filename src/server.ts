@@ -4,6 +4,7 @@ import {
   alexandriaFeedbackFields,
   alexandriaFeedbackTokens,
   alexandriaSessionFeedbackSchema,
+  withProviderIssuesAsProviderFeedback,
   withAlexandriaFeedbackHint,
 } from './alexandria-feedback.js';
 import FirecrawlApp from 'firecrawl';
@@ -2897,7 +2898,10 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
       parameters: z.object({
         searchId: z
           .string()
-          .uuid('searchId must be the UUID returned by firecrawl_search'),
+          .refine(
+            (value) => value.trim() === '' || isUuid(value),
+            'searchId must be the full 36-character id of a firecrawl_search result, copied exactly'
+          ),
         rating: z.enum(['good', 'bad', 'partial']),
         valuableSources: z
           .array(
@@ -2971,6 +2975,14 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           querySuggestions?: string;
         };
 
+        if (searchId.trim() === '') {
+          return structuredText({
+            success: false,
+            error: `No search was rated, because searchId is empty. ${searchIdHint()}`,
+            retryable: false,
+          });
+        }
+
         const apiBase = resolveApiBaseUrl();
         const endpoint = `${apiBase}/v2/search/${encodeURIComponent(
           searchId
@@ -3043,11 +3055,20 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             feedbackErrorCode: parsed?.feedbackErrorCode,
           });
           const error = feedbackRejectionError(parsed, response.status);
+          const unsupportedGood =
+            parsed?.feedbackErrorCode === 'INVALID_BODY' &&
+            rating === 'good' &&
+            !valuableResults?.length &&
+            !valuableSources?.length;
           return structuredText({
             success: false,
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
-            error: parsed?.feedbackErrorCode === 'SEARCH_NOT_FOUND' ? `${error} ${searchIdHint()}` : error,
+            error: parsed?.feedbackErrorCode === 'SEARCH_NOT_FOUND'
+              ? `${error} ${searchIdHint()}`
+              : unsupportedGood
+                ? `${error} This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.`
+                : error,
             retryable: response.status >= 500,
           });
         }
@@ -3056,6 +3077,28 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
       },
     });
   }
+
+  function isUuid(value: string): boolean {
+    return z.uuid().safeParse(value).success;
+  }
+
+  /** Where a job's ID is found in the result of the tool that ran it. */
+  function jobIdSource(endpoint: string): string {
+    return endpoint === 'scrape' || endpoint === 'parse'
+      ? `the metadata.scrapeId of that firecrawl_${endpoint} result`
+      : `the top-level id of that firecrawl_${endpoint} result`;
+  }
+
+  /** The job feedback fields the API counts as a substantive signal, under the names this tool takes. */
+  const JOB_FEEDBACK_SIGNALS = ['issues', 'note', 'valuableSources', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+
+  /** What to send when an Alexandria session's required field is missing. */
+  const ALEXANDRIA_FEEDBACK_REQUIRED: Record<string, string> = {
+    requestedWebsite:
+      'requestedWebsite is required for Alexandria feedback: {url: the website the data was needed from, requestedFunctionality: what was needed from it}',
+    rationale:
+      'rationale is required for Alexandria feedback: why you gave this rating, from what the calls returned',
+  };
 
   /**
    * Added to a search feedback rejection for an ID that is no search of the
@@ -3131,7 +3174,10 @@ Returns submission status, feedback ID, and accounting fields.
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
         endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria']),
-        jobId: z.string().uuid('jobId must be the UUID returned by Firecrawl').optional(),
+        jobId: z
+          .string()
+          .refine((value) => value.trim() === '' || isUuid(value), 'jobId must be the job ID Firecrawl returned, copied exactly')
+          .optional(),
         ...alexandriaFeedbackFields,
         rating: z.enum(['good', 'bad', 'partial']),
         issues: z.array(feedbackIssueSchema).max(20).optional(),
@@ -3146,12 +3192,18 @@ Returns submission status, feedback ID, and accounting fields.
       }).superRefine((value, ctx) => {
         if (value.endpoint === 'alexandria') {
           const parsed = alexandriaSessionFeedbackSchema.safeParse(value);
-          if (!parsed.success) for (const issue of parsed.error.issues) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
-        } else if (!value.jobId) {
+          if (!parsed.success) {
+            for (const issue of parsed.error.issues) {
+              const field = issue.path.length === 1 ? String(issue.path[0]) : '';
+              const missing = field in ALEXANDRIA_FEEDBACK_REQUIRED && (value as Record<string, unknown>)[field] === undefined;
+              ctx.addIssue({ code: 'custom', path: issue.path, message: missing ? ALEXANDRIA_FEEDBACK_REQUIRED[field] : issue.message });
+            }
+          }
+        } else if (!value.jobId?.trim()) {
           // The Alexandria-only fields are accepted here and left out of the
           // job feedback body (rationale stands in for a missing note), since
           // agents carry objective over from the search and scrape calls.
-          ctx.addIssue({ code: 'custom', path: ['jobId'], message: 'jobId is required for job feedback' });
+          ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
         }
       }),
       execute: async (
@@ -3205,7 +3257,7 @@ Returns submission status, feedback ID, and accounting fields.
         }
 
         const feedbackStore = feedbackStoreFor(session, sessionId);
-        const alexandriaArgs = endpoint === 'alexandria' ? alexandriaSessionFeedbackSchema.parse(args) : undefined;
+        const alexandriaArgs = endpoint === 'alexandria' ? withProviderIssuesAsProviderFeedback(alexandriaSessionFeedbackSchema.parse(args)) : undefined;
         const attribution = alexandriaArgs && alexandriaFeedbackTokens(alexandriaArgs.callRatings, feedbackStore);
         const body = alexandriaArgs && attribution
           ? {
@@ -3260,11 +3312,21 @@ Returns submission status, feedback ID, and accounting fields.
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
           });
+          const error = feedbackRejectionError(parsed, response.status);
+          const notFound = response.status === 404 || /NOT_FOUND$/.test(String(parsed?.feedbackErrorCode ?? ''));
+          const noSignal =
+            !alexandriaArgs &&
+            parsed?.feedbackErrorCode === 'INVALID_BODY' &&
+            JOB_FEEDBACK_SIGNALS.every((field) => (body as Record<string, unknown>)[field] === undefined);
           return structuredText({
             success: false,
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
-            error: feedbackRejectionError(parsed, response.status),
+            error: notFound && !alexandriaArgs
+              ? `${error} jobId must be ${jobIdSource(endpoint)}.`
+              : noSignal
+                ? `${error} Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.`
+                : error,
             retryable: response.status >= 500,
           });
         }
