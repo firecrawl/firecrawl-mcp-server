@@ -418,7 +418,8 @@ for (const [name, args] of [
   test(`a refused Alexandria request reaches an SDK client with its message (${name})`, async (t) => {
     const apiUrl = await startRefusingApi(t, 403, { success: false, error: 'Exchange is not enabled for this team.', code: 'exchange_disabled' });
     const result = await assertReadableError(t, { apiUrl, session: apiKey, name, args, includes: 'Exchange is not enabled for this team.' });
-    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['message', 'requestId']);
+    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['error', 'message', 'requestId']);
     assert.equal(result.structuredContent.message, 'Exchange is not enabled for this team.');
+    assert.deepEqual(result.structuredContent.error, { code: 'exchange_disabled', status: 403 });
   });
 }
