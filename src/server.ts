@@ -2524,6 +2524,14 @@ Returns result groups in \`data\` and an operation \`id\`.
       description: config.librarySkills ? ALEXANDRIA_LIBRARY_DESCRIPTION : ALEXANDRIA_LIBRARY_CATALOGUE_DESCRIPTION,
       outputSchema: libraryOutputSchema,
       parameters: libraryToolSchema,
+      // Agents send a search phrase as `query`; the refusal shows the command to send instead.
+      beforeValidate: (args: unknown) => {
+        const input = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
+        if (input.command !== undefined || typeof input.query !== 'string') return undefined;
+        const word = input.query.match(/[A-Za-z0-9][A-Za-z0-9-]*/)?.[0] ?? '<word>';
+        const message = `${ALEXANDRIA_LIBRARY_TOOL} takes \`command\`, a shell command over the library, not \`query\`: for example {"command": "grep -ril \\"${word}\\" /library | head -20"}.`;
+        throw new UserError(message, { success: false, message });
+      },
       execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
         const { command } = args as z.infer<typeof libraryToolSchema>;
         const origin = requestOrigin(mcpClient, session);
