@@ -2240,7 +2240,7 @@ test('stdio transport calls Firecrawl API through a tool end to end', async (t) 
     success: false,
     status: 400,
     feedbackErrorCode: 'INVALID_BODY',
-    error: "Invalid request body: Feedback must be substantive. 'good' requires valuableSources or valuableResults.",
+    error: "Invalid request body: Feedback must be substantive. 'good' requires valuableSources or valuableResults. This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.",
     retryable: false,
   });
   const rejectedJob = await client.request('tools/call', {
@@ -2251,7 +2251,7 @@ test('stdio transport calls Firecrawl API through a tool end to end', async (t) 
     success: false,
     status: 400,
     feedbackErrorCode: 'INVALID_BODY',
-    error: 'Invalid request body: Feedback must include at least one substantive signal.',
+    error: 'Invalid request body: Feedback must include at least one substantive signal. Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.',
     retryable: false,
   });
   // Details on any other rejection leave the API's text as it is.
