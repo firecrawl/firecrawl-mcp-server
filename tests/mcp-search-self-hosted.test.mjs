@@ -71,13 +71,23 @@ for (const [label, apiKey] of [
     const { client } = await startStdio(t, {
       CLOUD_SERVICE: 'false',
       FIRECRAWL_API_URL: api.url,
-      ...(apiKey ? { FIRECRAWL_API_KEY: apiKey } : {}),
+      // Empty values keep a key from the developer's or runner's environment
+      // out of the keyless case.
+      FIRECRAWL_API_KEY: apiKey ?? '',
+      FIRECRAWL_OAUTH_TOKEN: '',
     });
 
     await search(client, 'first query');
     const [refused, retried] = api.searches;
     assert.equal(api.searches.length, 2, JSON.stringify(api.searches));
     assert.equal(refused.toolDetail, 'compact');
+    if (apiKey) {
+      // With a key the first request asks for Alexandria and its domain tools.
+      assert.deepEqual(refused.sources, ['web', 'alexandria']);
+      assert.equal(refused.domainTools, true);
+    } else {
+      assert.deepEqual(refused.sources, ['web']);
+    }
     for (const key of CLOUD_ONLY_KEYS) assert.equal(key in retried, false, JSON.stringify(retried));
     assert.deepEqual(retried.sources, ['web']);
     assert.equal(retried.query, 'first query');
@@ -109,6 +119,34 @@ test('a 400 for another reason is not retried', async (t) => {
   const { client } = await startStdio(t, {
     CLOUD_SERVICE: 'false',
     FIRECRAWL_API_URL: `http://127.0.0.1:${server.address().port}`,
+  });
+
+  const result = await client.request('tools/call', {
+    name: 'firecrawl_search',
+    arguments: { query: 'x', limit: 1 },
+  });
+  assert.equal(result.isError, true, JSON.stringify(result));
+  assert.equal(calls, 1);
+});
+
+test('a refused source the caller chose is not taken for the added alexandria source', async (t) => {
+  let calls = 0;
+  const server = createServer(async (req, res) => {
+    for await (const _ of req);
+    calls += 1;
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      success: false,
+      error: 'Invalid request body',
+      details: [{ code: 'invalid_value', path: ['sources', 0], message: 'Invalid option' }],
+    }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_URL: `http://127.0.0.1:${server.address().port}`,
+    FIRECRAWL_API_KEY: 'fc-self-hosted-test',
   });
 
   const result = await client.request('tools/call', {

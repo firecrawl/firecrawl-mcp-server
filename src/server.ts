@@ -1892,7 +1892,9 @@ export function createFirecrawlMcpServer(
   // A server that hears this sends the search again without them, and leaves
   // them out from then on.
   let apiRefusesCloudSearchFields = false;
-  function refusesCloudSearchFields(error: unknown, addedAlexandria: boolean): boolean {
+  // `addedAlexandriaIndex` is where this server appended the alexandria source,
+  // so a refused source the caller chose is not mistaken for it.
+  function refusesCloudSearchFields(error: unknown, addedAlexandriaIndex: number | undefined): boolean {
     const response = (error as { response?: { status?: unknown; data?: any } } | null)?.response;
     if (response?.status !== 400 || !Array.isArray(response.data?.details)) return false;
     return response.data.details.some(
@@ -1900,7 +1902,10 @@ export function createFirecrawlMcpServer(
         (detail?.code === 'unrecognized_keys' &&
           Array.isArray(detail.keys) &&
           detail.keys.some((key) => key === 'toolDetail' || key === 'domainTools')) ||
-        (addedAlexandria && Array.isArray(detail?.path) && detail.path[0] === 'sources')
+        (addedAlexandriaIndex !== undefined &&
+          Array.isArray(detail?.path) &&
+          detail.path[0] === 'sources' &&
+          detail.path[1] === addedAlexandriaIndex)
     );
   }
 
@@ -2281,7 +2286,8 @@ Returns result groups in \`data\` and an operation \`id\`.
             requestedSources
           );
         } catch (error) {
-          if (!refusesCloudSearchFields(error, addsAlexandria)) throw error;
+          const addedAlexandriaIndex = addsAlexandria ? (searchBody.sources as unknown[]).length - 1 : undefined;
+          if (!refusesCloudSearchFields(error, addedAlexandriaIndex)) throw error;
           apiRefusesCloudSearchFields = true;
           return postWithoutCloudFields();
         }
