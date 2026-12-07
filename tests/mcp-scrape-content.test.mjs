@@ -56,13 +56,14 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
     const scrape = tools.find((tool) => tool.name === 'firecrawl_scrape');
     assert.deepEqual(scrape.inputSchema.properties.formats.items.enum, [
       'markdown', 'html', 'rawHtml', 'screenshot', 'links', 'images',
-      'summary', 'changeTracking', 'branding', 'query', 'audio', 'pdf',
+      'summary', 'changeTracking', 'branding', 'audio', 'file',
     ]);
     assert.equal('jsonOptions' in scrape.inputSchema.properties, false);
-    assert.ok(scrape.inputSchema.properties.queryOptions);
+    assert.equal('queryOptions' in scrape.inputSchema.properties, false);
     assert.ok(scrape.outputSchema.properties.json);
     for (const field of ['answer', 'summary', 'branding']) assert.ok(scrape.outputSchema.properties[field]);
-    assert.match(scrape.description, /branding data, or a targeted answer/);
+    assert.match(scrape.description, /screenshots or branding data\. Use it/);
+    assert.doesNotMatch(scrape.description, /targeted answer/);
     assert.doesNotMatch(scrape.description, /JSON matching a supplied schema/);
 
     const prompt = 'Read the title';
@@ -129,6 +130,18 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
       for (const field of ['answer', 'summary', 'branding']) {
         assert.deepEqual(result.structuredContent[field], data[field]);
       }
+    }
+    for (const [options, expectedFormats] of [
+      [{ formats: ['query'], queryOptions: { prompt: 'Read the title' } }, [{ type: 'query', prompt: 'Read the title', mode: 'freeform' }]],
+      [{ formats: ['query', 'markdown', 'links'], queryOptions: { prompt: 'Read the title', mode: 'directQuote' } }, [{ type: 'query', prompt: 'Read the title', mode: 'directQuote' }, 'markdown', 'links']],
+      [{ formats: ['query'], queryOptions: JSON.stringify({ prompt: 'Read the title' }) }, [{ type: 'query', prompt: 'Read the title', mode: 'freeform' }]],
+    ]) {
+      const result = await call(options);
+      assert.notEqual(result.isError, true, JSON.stringify(result));
+      const body = api.requests.at(-1).body;
+      assert.deepEqual(body.formats, expectedFormats, JSON.stringify(options));
+      assert.equal('queryOptions' in body, false);
+      assert.equal(result.structuredContent.answer, data.answer);
     }
     const [legacy, normal] = await Promise.all([call({ formats: ['json'], jsonOptions: { prompt } }), call({ formats: ['markdown'] })]);
     assert.equal(legacy.structuredContent.warning, data.warning);

@@ -119,7 +119,7 @@ test('alexandria_library_search is always loaded and opens with the data source 
   const { tools } = await client.request('tools/list', {});
   const library = tools.find((tool) => tool.name === 'alexandria_library_search');
   assert.equal(library._meta?.['anthropic/alwaysLoad'], true);
-  assert.match(library.description, /^Find the data source for the task first: [^.]*\. For a specific workflow a skill may cover \([^)]*\), `cat \/library\/skills\/search\/<words>` /);
+  assert.match(library.description, /^Send \{"command": "<shell command>"\}\. Find the task's data source first: [^.]*\. For a specific workflow a skill may cover \([^)]*\), `cat \/library\/skills\/search\/<words>` /);
   assert.doesNotMatch(library.description, /Check \/library\/skills first/);
   assert.match(init.instructions, /Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search \/library\/skills there\. /);
   assert.doesNotMatch(init.instructions, /Check \/library\/skills through alexandria_library_search first/);
@@ -131,7 +131,7 @@ test('FIRECRAWL_MCP_LIBRARY_SKILLS=false serves the library without skills', asy
   const { tools } = await client.request('tools/list', {});
   const search = tools.find((tool) => tool.name === 'alexandria_library_search');
   assert.equal(search._meta?.['anthropic/alwaysLoad'], true);
-  assert.match(search.description, /^Explore the Alexandria library: /);
+  assert.match(search.description, /^Send \{"command": "<shell command>"\}, e\.g\. \{"command": "grep -ril \\"mortgage\\" \/library"\}\. Explore the Alexandria library: /);
   assert.doesNotMatch(search.description, /\/library\/skills/);
   assert.doesNotMatch(init.instructions, /\/library\/skills|firecrawl_save_skill/);
   assert(!tools.some((tool) => tool.name === 'firecrawl_save_skill'));

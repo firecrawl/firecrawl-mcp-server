@@ -423,6 +423,7 @@ const paperSchema = z.looseObject({
   title: str('Paper title.'),
   abstract: str('Paper abstract.'),
   passage: str('Body passage that best matches the query, present only for papers with licensed full text.'),
+  fullTextLicensed: bool('Whether this paper\'s full text is licensed for serving via firecrawl_research_read_paper.'),
   authors: unknown('Authors, as a list of names or a comma-joined string.'),
   categories: z.array(z.string()).nullable().optional().describe('Paper categories, such as `cs.LG`.'),
   createdDate: str('Date the paper was first indexed or published (`YYYY-MM-DD`).'),
@@ -454,9 +455,19 @@ export const researchReadOutputSchema = z
   .object({
     passages: z
       .array(z.looseObject({ text: str('Passage text.') }))
-      .describe('In-body passages relevant to the question; empty when no full text is indexed.'),
+      .describe('In-body passages relevant to the question; empty when full text is not licensed or not indexed.'),
+    fullText: str('Full-text availability status: `indexed`, `not_licensed`, or `not_indexed`.'),
+    paper: z
+      .object(paperSchema.shape)
+      .optional()
+      .describe('Canonical metadata and served abstract for the paper, when returned by the backend.'),
+    text: str('Reading-order article body page, returned only when `includeText` is true or `offset` is set.'),
+    textOffset: num('Chunk offset where `text` starts.'),
+    textNextOffset: num('Next `offset` to pass to read the following page of `text`; absent on the last page.'),
+    textSource: str('Source of the indexed full text (`pmc`, `publisher`, `biorxiv`, `medrxiv`, or `arxiv`).'),
+    textVersion: str('Version of the indexed full text, such as a PMC version or preprint version.'),
   })
-  .describe('Full-text passages from one paper.');
+  .describe('Full-text passages and optional reading-order text from one paper, with full-text availability status.');
 
 const proteinStatementSchema = z.looseObject({
   text: str('The statement as UniProt writes it: a location term, a note, or a function description.'),

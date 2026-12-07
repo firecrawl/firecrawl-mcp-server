@@ -1,0 +1,181 @@
+// The rating tools take the argument shapes ChatGPT sends, and each call they
+// still refuse says what to send instead. The arguments below are the ones
+// ChatGPT sent; `objective` is listed by the hosted layer for
+// firecrawl_search_feedback, so it is left out of that tool's schema check.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
+import { startStdio } from './helpers/exchange-mcp.mjs';
+
+const SEARCH_ID = '01a2459a-b54b-740d-b8b8-b8e7fdb1c808';
+const MISSING_JOB_ID = '01a245d8-0000-740c-80cb-ad2a6e5b82a9';
+const SIGNALS = ['issues', 'note', 'valuableSources', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+
+async function startFeedbackApi(t) {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : undefined;
+    requests.push({ url: req.url, body });
+    const send = (status, payload) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    };
+    const invalid = (message) =>
+      send(400, { success: false, error: 'Invalid request body', feedbackErrorCode: 'INVALID_BODY', details: [{ path: [], message }] });
+    if (req.method === 'POST' && /^\/v2\/search\/[^/]+\/feedback$/.test(req.url)) {
+      if (body.rating === 'good' && !body.valuableResults?.length && !body.valuableSources?.length) {
+        return invalid("Feedback must be substantive. 'good' requires valuableSources or valuableResults; 'partial' requires valuableSources, valuableResults, or at least one missingContent entry; 'bad' requires at least one missingContent entry or querySuggestions.");
+      }
+      return send(200, { success: true, feedbackId: 'fb-search', creditsRefunded: 1 });
+    }
+    if (req.method === 'POST' && req.url === '/v2/feedback') {
+      if (body.endpoint !== 'alexandria') {
+        if (body.jobId === MISSING_JOB_ID) {
+          return send(404, { success: false, error: `${body.endpoint} job not found for this team`, feedbackErrorCode: 'JOB_NOT_FOUND' });
+        }
+        if (SIGNALS.every((field) => body[field] === undefined)) {
+          return invalid('Feedback must include at least one substantive signal: issues, note, sources, valuableResults, missingContent, querySuggestions, url, or pageNumbers.');
+        }
+      }
+      return send(200, { success: true, feedbackId: 'fb-1', creditsRefunded: 1 });
+    }
+    send(404, { success: false, error: `Unhandled ${req.method} ${req.url}` });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { url: `http://127.0.0.1:${server.address().port}`, requests };
+}
+
+async function start(t) {
+  const api = await startFeedbackApi(t);
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: '', HTTP_STREAMABLE_SERVER: '', SSE_LOCAL: '',
+    FIRECRAWL_API_KEY: 'fc-test', FIRECRAWL_OAUTH_TOKEN: '', FIRECRAWL_API_URL: api.url,
+  });
+  const { tools } = await client.request('tools/list');
+  const validator = new AjvJsonSchemaValidator();
+  const validate = (name, args) => validator.getValidator(tools.find((tool) => tool.name === name).inputSchema)(args);
+  const call = (name, args) => client.request('tools/call', { name, arguments: args });
+  // A call the server's schema refuses comes back as a JSON-RPC error.
+  const refusal = (name, args) =>
+    call(name, args).then(
+      (result) => assert.fail(`expected a refusal: ${JSON.stringify(result)}`),
+      (error) => error.rpcError.message
+    );
+  return { api, validate, call, refusal };
+}
+
+test('firecrawl_search_feedback answers an empty or cut-off searchId and a good rating with no results', async (t) => {
+  const { api, validate, call, refusal } = await start(t);
+  const objective = 'Find latest Terraform AWS provider release and authoritative major-version upgrade changes.';
+
+  for (const args of [
+    { rating: 'good', searchId: '', objective },
+    { rating: 'good', searchId: '', objective, valuableResults: [{ reason: 'Official Tailwind Vite installation page', source: 'web', position: 1 }] },
+  ]) {
+    const { objective: _objective, ...listed } = args;
+    assert.equal(validate('firecrawl_search_feedback', listed).valid, true, JSON.stringify(listed));
+    const result = await call('firecrawl_search_feedback', args);
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(result.structuredContent.success, false);
+    assert.match(result.structuredContent.error, /No search was rated, because searchId is empty\. `searchId` is the top-level `id` of a `firecrawl_search` result\./);
+  }
+  assert.equal(api.requests.length, 0);
+
+  const cut = { rating: 'partial', searchId: '01a24608-aad4-7099-a9c3-dc3f3d7bb1', missingContent: [{ topic: 'Direct official product announcement pages' }] };
+  assert.equal(validate('firecrawl_search_feedback', cut).valid, true);
+  assert.match(await refusal('firecrawl_search_feedback', { ...cut, objective }), /searchId must be the full 36-character id of a firecrawl_search result, copied exactly/);
+  assert.equal(api.requests.length, 0);
+
+  // A padded ID would reach the API's path with its whitespace, so it is refused like any other malformed ID.
+  assert.match(
+    await refusal('firecrawl_search_feedback', { rating: 'good', searchId: ` ${SEARCH_ID} `, valuableResults: [{ source: 'web', position: 1 }] }),
+    /searchId must be the full 36-character id of a firecrawl_search result, copied exactly/
+  );
+  assert.equal(api.requests.length, 0);
+
+  const unsupported = await call('firecrawl_search_feedback', { rating: 'good', searchId: SEARCH_ID, objective, valuableResults: [] });
+  assert.equal(unsupported.structuredContent.success, false);
+  assert.match(unsupported.structuredContent.error, /^Invalid request body: Feedback must be substantive\./);
+  assert.match(unsupported.structuredContent.error, /This call rated the search good with no valuableResults: list the \{source, position\} of each result that helped, or rate it partial with missingContent\.$/);
+
+  const accepted = await call('firecrawl_search_feedback', { rating: 'good', searchId: SEARCH_ID, valuableResults: [{ source: 'web', position: 1 }] });
+  assert.equal(accepted.structuredContent.success, true);
+  assert.equal(api.requests.at(-1).url, `/v2/search/${SEARCH_ID}/feedback`);
+});
+
+test('firecrawl_feedback says where a missing job ID comes from and what a job rating needs', async (t) => {
+  const { api, validate, call, refusal } = await start(t);
+  const objective = 'Enumerate every Stripe blog post published during the six months ending December 5, 2026.';
+
+  for (const args of [
+    { url: 'https://stripe.com/blog/page/1', jobId: '', rating: 'good', endpoint: 'scrape', objective, rationale: 'The official archive page provided dated titles and URLs for the latest posts.' },
+    { url: 'https://stripe.com/blog/page/2', rating: 'good', endpoint: 'scrape', objective, rationale: 'The official archive page provided the remaining in-range titles.' },
+  ]) {
+    assert.equal(validate('firecrawl_feedback', args).valid, true, JSON.stringify(args));
+    assert.match(await refusal('firecrawl_feedback', args), /jobId: jobId is required for scrape feedback: send the metadata\.scrapeId of that firecrawl_scrape result\. /);
+  }
+  assert.equal(api.requests.length, 0);
+
+  const noSignal = await call('firecrawl_feedback', { jobId: '01a245e5-7327-7107-94a9-41f1574d6f5a', rating: 'good', endpoint: 'map', objective: 'Inventory all Supabase pricing, documentation, and changelog URLs.' });
+  assert.equal(noSignal.structuredContent.success, false);
+  assert.match(noSignal.structuredContent.error, /^Invalid request body: Feedback must include at least one substantive signal/);
+  assert.match(noSignal.structuredContent.error, /Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers\.$/);
+
+  const missing = await call('firecrawl_feedback', { jobId: MISSING_JOB_ID, rating: 'good', endpoint: 'scrape', note: 'Read the page.' });
+  assert.equal(missing.structuredContent.success, false);
+  assert.equal(missing.structuredContent.error, 'scrape job not found for this team jobId must be the metadata.scrapeId of that firecrawl_scrape result.');
+
+  // The API takes no crawl feedback; the listed endpoints say which jobs can be rated.
+  const crawl = { jobId: '01a245d8-60c7-740c-80cb-ad2a6e5b82a9', rating: 'good', endpoint: 'crawl', objective, rationale: 'The crawl identified the Concepts section.' };
+  assert.equal(validate('firecrawl_feedback', crawl).valid, false);
+});
+
+test('firecrawl_feedback names a missing requestedWebsite and sends provider issues as providerFeedback', async (t) => {
+  const { api, validate, call, refusal } = await start(t);
+  const objective = 'Find Miami businesses that are plausible prospects for a website redesign.';
+  const rationale = 'Local business records supplied names, addresses, website fields and review counts.';
+
+  const noWebsite = { rating: 'good', endpoint: 'alexandria', objective, rationale, callRatings: [{ ref: 'auzV7U_m_Mu', rating: 'good' }] };
+  assert.match(await refusal('firecrawl_feedback', noWebsite), /requestedWebsite is required for Alexandria feedback: \{url: the website the data was needed from, requestedFunctionality: what was needed from it\}/);
+  const noRationale = { rating: 'good', endpoint: 'alexandria', objective, requestedWebsite: { url: 'https://example.com', requestedFunctionality: 'Local businesses' } };
+  assert.match(await refusal('firecrawl_feedback', noRationale), /rationale is required for Alexandria feedback: why you gave this rating, from what the calls returned/);
+  assert.equal(api.requests.length, 0);
+
+  const why = 'City-filtered search missed Amsterdam city postings and returned no Lisbon postings.';
+  const coverage = {
+    rating: 'partial',
+    endpoint: 'alexandria',
+    objective: 'Compare current senior frontend developer compensation across London, Amsterdam and Lisbon.',
+    rationale: 'The posting search returned one London job without disclosed pay and no Lisbon postings.',
+    requestedWebsite: { url: 'https://hirebase.com', requestedFunctionality: 'Find recent senior frontend job advertisements with advertised compensation.' },
+    capabilityFeedback: [
+      { why, name: 'jobs/search', issue: 'insufficient_coverage', provider: 'hirebase' },
+      { why: 'The search timed out.', name: 'jobs/search', issue: 'provider_unavailable', provider: 'hirebase' },
+      { why: 'Salary filters are missing.', name: 'jobs/search', issue: 'missing_capability', provider: 'hirebase' },
+    ],
+  };
+  assert.equal(validate('firecrawl_feedback', coverage).valid, true);
+  const result = await call('firecrawl_feedback', coverage);
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.equal(result.structuredContent.success, true);
+  const body = api.requests.at(-1).body;
+  assert.deepEqual(body.providerFeedback, [
+    { name: 'hirebase', issue: 'insufficient_coverage', why: `jobs/search: ${why}` },
+    { name: 'hirebase', issue: 'provider_unavailable', why: 'jobs/search: The search timed out.' },
+  ]);
+  assert.deepEqual(body.capabilityFeedback, [{ why: 'Salary filters are missing.', name: 'jobs/search', issue: 'missing_capability', provider: 'hirebase' }]);
+
+  // Moved entries count toward providerFeedback's limit of 20.
+  const sent = api.requests.length;
+  const full = {
+    ...coverage,
+    providerFeedback: Array.from({ length: 20 }, (_, i) => ({ name: `provider-${i}`, issue: 'missing_provider', why: 'Not in the catalogue.' })),
+    capabilityFeedback: [coverage.capabilityFeedback[0]],
+  };
+  assert.match(await refusal('firecrawl_feedback', full), /providerFeedback takes at most 20 entries, counting capabilityFeedback entries with a provider issue/);
+  assert.equal(api.requests.length, sent);
+});

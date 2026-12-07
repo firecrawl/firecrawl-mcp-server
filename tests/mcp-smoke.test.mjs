@@ -1379,7 +1379,7 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   const instructionsHead = init.instructions.slice(0, CLAUDE_CODE_TEXT_CAP);
   assert.match(instructionsHead, OUT_OF_CREDITS_LEAD);
   assert.match(instructionsHead, /Alexandria is Firecrawl's catalogue of data providers/);
-  assert.match(instructionsHead, /Before scraping the same fields from several pages, alexandria_library_search checks for free whether a provider covers them/);
+  assert.match(instructionsHead, /Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: \{"command": "grep -ril \\"<word>\\" \/library"\}\./);
   assert.match(instructionsHead, /Authenticated searches always add alexandria to the sources/);
   assert.match(
     init.instructions,
@@ -2240,7 +2240,7 @@ test('stdio transport calls Firecrawl API through a tool end to end', async (t) 
     success: false,
     status: 400,
     feedbackErrorCode: 'INVALID_BODY',
-    error: "Invalid request body: Feedback must be substantive. 'good' requires valuableSources or valuableResults.",
+    error: "Invalid request body: Feedback must be substantive. 'good' requires valuableSources or valuableResults. This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.",
     retryable: false,
   });
   const rejectedJob = await client.request('tools/call', {
@@ -2251,7 +2251,7 @@ test('stdio transport calls Firecrawl API through a tool end to end', async (t) 
     success: false,
     status: 400,
     feedbackErrorCode: 'INVALID_BODY',
-    error: 'Invalid request body: Feedback must include at least one substantive signal.',
+    error: 'Invalid request body: Feedback must include at least one substantive signal. Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.',
     retryable: false,
   });
   // Details on any other rejection leave the API's text as it is.
