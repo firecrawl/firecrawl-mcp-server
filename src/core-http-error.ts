@@ -86,3 +86,25 @@ export function apiErrorDetails(error: unknown): ApiErrorDetails | undefined {
     ...(retryAfter !== undefined ? { retryAfterSeconds: retryAfter } : {}),
   };
 }
+
+const NETWORK_CODE =
+  /^(?:ECONN[A-Z]+|ETIMEDOUT|ENOTFOUND|EPIPE|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|UND_ERR_SOCKET|UND_ERR_(?:CONNECT|HEADERS|BODY)_TIMEOUT)$/;
+const TIMEOUT_CODE = /^(?:ECONNABORTED|ETIMEDOUT|UND_ERR_(?:CONNECT|HEADERS|BODY)_TIMEOUT)$/;
+
+/**
+ * The shape of a request that never got an answer: the connection was refused,
+ * reset or timed out, so there is no status and no message from the server it
+ * called. Axios and the SDK put the transport code on the error, and `fetch`
+ * puts it on the error's cause. Undefined for any other error.
+ */
+export function networkErrorDetails(error: unknown): { code: string; message: string } | undefined {
+  if (!(error instanceof Error) || (error as { status?: unknown }).status !== undefined) return undefined;
+  const code = [error, error.cause]
+    .map((source) => (source as { code?: unknown } | undefined)?.code)
+    .find((value): value is string => typeof value === 'string' && NETWORK_CODE.test(value));
+  if (!code) return undefined;
+  return {
+    code: TIMEOUT_CODE.test(code) ? 'timeout' : 'network_error',
+    message: `The connection failed before an answer arrived (${code}), so it is not known whether the request ran. A read such as a scrape or search can be sent again as it is; for a call that creates or changes something, check whether it took effect before sending it again.`,
+  };
+}

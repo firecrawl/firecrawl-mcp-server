@@ -155,6 +155,41 @@ test('a refused library command reaches the agent with the message that says wha
   }
 });
 
+test('a refused read names the call, the refusal code and status, and whether sending it again can work', async (t) => {
+  const read = (calls) => ({ name: 'alexandria_library_read', arguments: { calls } });
+  const benzinga = { provider: 'benzinga', capability: 'news/search' };
+  const fred = { provider: 'fred', capability: 'series/observations', options: { series_id: 'UNRATE' } };
+
+  const plan = await startStdioWithApi(t, { apiStatus: 403, apiError: 'benzinga/news/search is available on paid plans only.', apiFields: { code: 'paid_plan_required' } });
+  const gated = await callExpectingError(plan.client, read([benzinga]));
+  assert.match(gated.content[0].text, /^benzinga\/news\/search is available on paid plans only\. benzinga\/news\/search: paid_plan_required \(HTTP 403\)\. The same call will be refused again\. Request ID: \S+\.$/);
+  assert.deepEqual(gated.structuredContent.error, { code: 'paid_plan_required', status: 403 });
+
+  const limit = await startStdioWithApi(t, { apiStatus: 429, apiError: 'Daily limit reached.', apiFields: { code: 'index_daily_limit', retryAfterSeconds: 120 } });
+  const limited = await callExpectingError(limit.client, read([benzinga, fred]));
+  assert.match(limited.content[0].text, /^Daily limit reached\. This batch of 2 calls: index_daily_limit \(HTTP 429\)\. Retry after 120 s\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+  assert.deepEqual(limited.structuredContent.error, { code: 'index_daily_limit', status: 429, retryAfterSeconds: 120 });
+
+  const waits = await startStdioWithApi(t, { apiStatus: 403, apiError: 'Provider access is paused.', apiFields: { code: 'provider_paused', retryAfterSeconds: 60 } });
+  const paused = await callExpectingError(waits.client, read([fred]));
+  assert.match(paused.content[0].text, /^Provider access is paused\. fred\/series\/observations: provider_paused \(HTTP 403\)\. Retry after 60 s\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+
+  const quote = await startStdioWithApi(t, { apiStatus: 503, apiError: 'Provider quote is unavailable. No provider was executed.', apiFields: { code: 'precheck_unavailable', retryable: true } });
+  const unpriced = await callExpectingError(quote.client, read([fred]));
+  assert.equal(quote.api.requests.length, 2, 'a retryable refusal is sent once more');
+  assert.match(unpriced.content[0].text, /^Provider quote is unavailable\. No provider was executed\. fred\/series\/observations: precheck_unavailable \(HTTP 503\)\. The API marks this refusal retryable\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+  assert.equal(unpriced.structuredContent.retryable, true);
+
+  const catalogue = await startStdioWithApi(t, { apiStatus: 400, apiError: 'Unknown category "nope".', apiFields: { code: 'invalid_option' } });
+  const browse = await callExpectingError(catalogue.client, { name: 'firecrawl_find_tools', arguments: { categories: ['nope'] } });
+  assert.match(browse.content[0].text, /^Unknown category "nope"\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+
+  const bare = await startStdioWithApi(t, { apiStatus: 403, apiError: 'Exchange is not enabled for this team.' });
+  const plain = await callExpectingError(bare.client, read([fred]));
+  assert.match(plain.content[0].text, /^Exchange is not enabled for this team\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
+  assert.equal(plain.structuredContent.error, undefined);
+});
+
 test('firecrawl_scrape still runs an alexandria body it no longer lists', async (t) => {
   const { api, client } = await startStdioWithApi(t);
 
@@ -357,4 +392,31 @@ test('a retained result on the legacy surface carries the preview and a firecraw
   assert.equal(result.nextTool.arguments.alexandria.options.workspaceId, 'retained-workspace');
   const followup = toolText(await client.request('tools/call', result.nextTool));
   assert.equal(followup.data.alexandria[0].data.workspaceId, 'retained-workspace');
+});
+
+test('a call the site refused says a changed call will fail too, and other failures stay as the API sent them', async (t) => {
+  const blocked = { code: 'upstream_blocked', message: 'The data source blocked the request.', status: 403 };
+  const others = [
+    { code: 'request_timeout', message: 'The request took too long. Please try again.', status: 504 },
+    { code: 'provider_error', message: 'We couldn’t complete this request. Please try again later.', status: 502 },
+    { code: 'provider_unavailable', message: 'We couldn’t complete this request. Please try again later.', status: 503 },
+  ];
+  const answer = { success: true, data: { creditsCost: 0, alexandria: [{ provider: 'jobs-site', capability: 'jobs/search', creditsCost: 0, error: blocked, nextStep: { ifNotFound: { note: 'n' } } }, ...others.map((error) => ({ provider: 'fred', capability: 'series/observations', creditsCost: 0, error }))] } };
+  const calls = [{ provider: 'jobs-site', capability: 'jobs/search', options: { title: 'nurse' } }, ...others.map(() => EXCHANGE_CALL)];
+
+  for (const [surface, name, args, catalogue] of [
+    [{}, 'alexandria_library_read', { calls }, 'alexandria_library_search'],
+    [LEGACY_SURFACE, 'firecrawl_scrape', { alexandria: calls }, 'firecrawl_find_tools'],
+  ]) {
+    const { client } = await startStdioWithApi(t, { ...surface, largeResult: answer });
+    const [refused, ...rest] = toolText(await call(client, name, args)).data.alexandria;
+    assert.deepEqual(refused.error, blocked, name);
+    assert.deepEqual(refused.nextStep, { ifNotFound: { note: 'n' } }, name);
+    assert.equal(
+      refused.note,
+      `The site refused this provider's request; the options did not cause it. A changed call to the same provider will most likely be refused too, so do not resend it with other options. Look for another provider of the same data with ${catalogue}, or get the data another way.`,
+      name
+    );
+    assert.deepEqual(rest.map((item) => [item.error, 'note' in item]), others.map((error) => [error, false]), name);
+  }
 });

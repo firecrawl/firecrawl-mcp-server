@@ -71,7 +71,7 @@ async function startFakeExchangeApi(options = {}) {
     if (req.method === 'POST' && (!parsedBody || typeof parsedBody !== 'object' || Array.isArray(parsedBody))) return json(400, {error:'Expected a JSON object body'});
 
     if (options.largeResult && (url.pathname === '/v2/search' || url.pathname.startsWith('/exchange/discover'))) return json(200, options.largeResult);
-    if (options.apiStatus) return json(options.apiStatus, { success: false, error: options.apiError ?? 'Invalid API key' });
+    if (options.apiStatus) return json(options.apiStatus, { success: false, error: options.apiError ?? 'Invalid API key', ...options.apiFields });
 
     if (url.pathname === '/exchange/skills/resolve')
       return json(200, { skills: [{ id: 'particle-podcasts' }] });
@@ -190,6 +190,12 @@ async function startFakeExchangeApi(options = {}) {
       if (parsedBody?.url === 'https://benzinga.example/news') {
         return json(403, options.providerRefusal ? { success: false, error: options.providerRefusal } : TERMS_REQUIRED_BODY);
       }
+      if (parsedBody?.url && Array.isArray(parsedBody.formats) && parsedBody.formats.includes('rawBase64')) {
+        return json(200, {
+          success: true,
+          data: { rawBase64: Buffer.from('%PDF-1.4\n').toString('base64'), metadata: { contentType: 'application/pdf' } },
+        });
+      }
       if (parsedBody?.url && Array.isArray(parsedBody.parsers) && parsedBody.parsers.length === 0) {
         return json(200, {
           success: true,
@@ -213,6 +219,19 @@ async function startFakeExchangeApi(options = {}) {
       options.papers
     ) {
       return json(200, options.papers);
+    }
+
+    if (
+      req.method === 'GET' &&
+      url.pathname.startsWith('/v2/search/research/papers/') &&
+      url.searchParams.has('query') &&
+      options.paperRead
+    ) {
+      const body =
+        typeof options.paperRead === 'function'
+          ? options.paperRead(url)
+          : options.paperRead;
+      return json(200, body);
     }
 
     if (

@@ -169,6 +169,132 @@ test('an API error code the API sends is kept over the status name', async (t) =
   assert.equal(result.structuredContent.error.status, 408);
 });
 
+async function startHangingUpApi(t) {
+  const server = createServer((req) => req.socket.destroy());
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+for (const [session, transportCode] of [
+  [apiKey, 'ECONNRESET'],
+  [keyless, 'UND_ERR_SOCKET'],
+]) {
+  for (const { name, args } of [
+    { name: 'firecrawl_scrape', args: { url: 'https://example.com' } },
+    { name: 'firecrawl_search', args: { query: 'firecrawl' } },
+  ]) {
+    test(`${name} (${session.authType}): an API connection that drops before answering is a structured network error`, async (t) => {
+      const apiUrl = await startHangingUpApi(t);
+      const result = await assertReadableError(t, {
+        apiUrl,
+        session,
+        name,
+        args,
+        includes: 'not known whether the request ran',
+      });
+      assert.equal(result.content[0].text, `Tool '${name}' execution failed: ${result.structuredContent.error.message}`);
+      assert.equal(result.structuredContent.success, false);
+      assert.equal(result.structuredContent.error.code, 'network_error');
+      assert.ok(result.structuredContent.error.message.includes(`(${transportCode})`), result.structuredContent.error.message);
+    });
+  }
+}
+
+async function startDroppingApi(t, drop) {
+  if (drop === 'refused') return `http://127.0.0.1:${await getFreePort()}`;
+  const server = createServer((req) => (drop === 'reset' ? req.socket.resetAndDestroy() : req.socket.destroy()));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+const DROPS = [
+  // The tools posting through the SDK client see `socket hang up`, `read ECONNRESET`
+  // and `connect ECONNREFUSED`; the tools calling fetch see `fetch failed` with that cause.
+  { drop: 'hang-up', sdk: 'ECONNRESET', fetch: 'UND_ERR_SOCKET' },
+  { drop: 'reset', sdk: 'ECONNRESET', fetch: 'ECONNRESET' },
+  { drop: 'refused', sdk: 'ECONNREFUSED', fetch: 'ECONNREFUSED' },
+];
+
+for (const { drop, sdk, fetch } of DROPS) {
+  test(`alexandria_library_read: a connection ${drop} is a structured network error that keeps the request ID`, async (t) => {
+    const errors = [];
+    const result = await assertReadableError(t, {
+      apiUrl: await startDroppingApi(t, drop),
+      session: apiKey,
+      name: 'alexandria_library_read',
+      args: { calls: [{ provider: 'fred', capability: 'series/observations', options: {} }], requestId: 'retry-7' },
+      includes: 'not known whether the request ran',
+      onToolResult: (event) => event.status === 'error' && errors.push(event.error),
+    });
+    const { message } = result.structuredContent.error;
+    assert.ok(message.includes(`(${sdk})`), message);
+    assert.deepEqual(result.structuredContent, { success: false, error: { code: 'network_error', message }, requestId: 'retry-7' });
+    assert.equal(
+      result.content[0].text,
+      `Tool 'alexandria_library_read' execution failed: ${message} Request ID: retry-7. Reuse this ID only with the identical payload.`
+    );
+    assert.equal(errors[0].extras.error.code, 'network_error');
+  });
+
+  test(`alexandria_library_search: a connection ${drop} is a structured network error`, async (t) => {
+    const errors = [];
+    const result = await assertReadableError(t, {
+      apiUrl: await startDroppingApi(t, drop),
+      session: apiKey,
+      name: 'alexandria_library_search',
+      args: { command: 'ls /library' },
+      includes: 'not known whether the request ran',
+      onToolResult: (event) => event.status === 'error' && errors.push(event.error),
+    });
+    const { message } = result.structuredContent.error;
+    const { requestId } = result.structuredContent;
+    assert.ok(message.includes(`(${sdk})`), message);
+    assert.deepEqual(result.structuredContent, { success: false, error: { code: 'network_error', message }, requestId });
+    assert.equal(result.content[0].text, `Tool 'alexandria_library_search' execution failed: ${message} Request ID: ${requestId}.`);
+    assert.equal(errors[0].extras.error.code, 'network_error');
+  });
+
+  test(`firecrawl_search_feedback: a connection ${drop} (fetch failed) is a structured network error`, async (t) => {
+    const result = await assertReadableError(t, {
+      apiUrl: await startDroppingApi(t, drop),
+      session: apiKey,
+      name: 'firecrawl_search_feedback',
+      args: { searchId: '123e4567-e89b-42d3-a456-426614174000', rating: 'good', valuableResults: [{ source: 'web', position: 1 }] },
+      includes: 'not known whether the request ran',
+    });
+    const { message } = result.structuredContent.error;
+    assert.ok(message.includes(`(${fetch})`), message);
+    assert.deepEqual(result.structuredContent, { success: false, error: { code: 'network_error', message } });
+    assert.equal(result.content[0].text, `Tool 'firecrawl_search_feedback' execution failed: ${message}`);
+  });
+}
+
+test('library refusals keep their text and code', async (t) => {
+  const refusals = [
+    { status: 402, code: 'insufficient_credits', error: 'Insufficient credits.', read: ' fred/series/observations: insufficient_credits (HTTP 402). The same call will be refused again. Request ID: retry-7.' },
+    { status: 404, code: 'not_found', error: 'Capability not found.', read: ' fred/series/observations: not_found (HTTP 404). The same call will be refused again. Request ID: retry-7.' },
+    { status: 400, code: 'invalid_option', error: 'Unknown option "x".', read: ' fred/series/observations: invalid_option (HTTP 400). The same call will be refused again. Request ID: retry-7.' },
+    { status: 429, code: 'provider_rate_limited', error: 'The provider is rate limiting requests.', read: ' fred/series/observations: provider_rate_limited (HTTP 429). Request ID: retry-7. Reuse this ID only with the identical payload.' },
+    { status: 502, code: 'provider_error', error: 'We couldn’t complete this request.', read: ' fred/series/observations: provider_error (HTTP 502). Request ID: retry-7. Reuse this ID only with the identical payload.' },
+  ];
+  for (const { status, code, error, read } of refusals) {
+    const apiUrl = await startRefusingApi(t, status, { success: false, code, error });
+    const { client } = await connect(t, { apiUrl, session: apiKey });
+    const readResult = await client.callTool({
+      name: 'alexandria_library_read',
+      arguments: { calls: [{ provider: 'fred', capability: 'series/observations', options: {} }], requestId: 'retry-7' },
+    });
+    assert.equal(readResult.content[0].text, `${error}${read}`);
+    assert.deepEqual(readResult.structuredContent, { error: { code, status }, requestId: 'retry-7', message: error });
+    const searchResult = await client.callTool({ name: 'alexandria_library_search', arguments: { command: 'ls /library' } });
+    const { requestId } = searchResult.structuredContent;
+    assert.equal(searchResult.content[0].text, `${error} Request ID: ${requestId}.`);
+    assert.deepEqual(searchResult.structuredContent, { error: { code, status }, requestId, message: error });
+  }
+});
+
 test('a paper ID the research API does not know is reported as not found', async (t) => {
   const apiUrl = await startRefusingApi(t, 404, { success: false, code: 'NOT_FOUND', error: 'paper metadata not found' });
   const { client } = await connect(t, { apiUrl, session: apiKey });
@@ -418,7 +544,8 @@ for (const [name, args] of [
   test(`a refused Alexandria request reaches an SDK client with its message (${name})`, async (t) => {
     const apiUrl = await startRefusingApi(t, 403, { success: false, error: 'Exchange is not enabled for this team.', code: 'exchange_disabled' });
     const result = await assertReadableError(t, { apiUrl, session: apiKey, name, args, includes: 'Exchange is not enabled for this team.' });
-    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['message', 'requestId']);
+    assert.deepEqual(Object.keys(result.structuredContent).sort(), ['error', 'message', 'requestId']);
     assert.equal(result.structuredContent.message, 'Exchange is not enabled for this team.');
+    assert.deepEqual(result.structuredContent.error, { code: 'exchange_disabled', status: 403 });
   });
 }

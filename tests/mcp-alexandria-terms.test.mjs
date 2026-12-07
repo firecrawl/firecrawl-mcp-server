@@ -57,7 +57,9 @@ test('alexandria_library_read relays a reserved 409 billing error with its code 
     result.content[0].text,
     /A request with this x-request-id is still in flight/
   );
+  assert.match(result.content[0].text, /request_in_flight \(HTTP 409\)\. Request ID: \S+\. Reuse this ID only with the identical payload\.$/);
   assert.deepEqual(result.structuredContent, {
+    error: { code: 'request_in_flight', status: 409 },
     message: 'A request with this x-request-id is still in flight.',
     requestId: api.requests[0].headers['x-request-id'],
   });
