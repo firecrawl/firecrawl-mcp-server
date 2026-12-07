@@ -2347,7 +2347,9 @@ Returns result groups in \`data\` and an operation \`id\`.
       );
     } catch (error) {
       if ((error as any)?.response?.status === 401) throw error;
-      const extras = error instanceof UserError ? (error.extras ?? {}) : {};
+      // A request that never got an answer carries the shape every tool returns for it.
+      const network = networkErrorDetails(error);
+      const extras = error instanceof UserError ? (error.extras ?? {}) : network ? { success: false, error: network } : {};
       const refusal = extras.error as { code?: unknown; status?: unknown; retryAfterSeconds?: unknown } | undefined;
       let detail = '';
       let resend = resendsRequestId;
@@ -2364,7 +2366,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         resend = !final;
       }
       throw new UserError(
-        `${error instanceof Error ? error.message : String(error)}${detail} Request ID: ${requestId}.${resend ? ' Reuse this ID only with the identical payload.' : ''}`,
+        `${network ? `Tool '${tool}' execution failed: ${network.message}` : error instanceof Error ? error.message : String(error)}${detail} Request ID: ${requestId}.${resend ? ' Reuse this ID only with the identical payload.' : ''}`,
         { ...extras, requestId }
       );
     }
