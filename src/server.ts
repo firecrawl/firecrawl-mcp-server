@@ -4,6 +4,7 @@ import {
   alexandriaFeedbackFields,
   alexandriaFeedbackTokens,
   alexandriaSessionFeedbackSchema,
+  withProviderIssuesAsProviderFeedback,
   withAlexandriaFeedbackHint,
 } from './alexandria-feedback.js';
 import FirecrawlApp from 'firecrawl';
@@ -99,7 +100,7 @@ import {
   type McpClient,
 } from './origin';
 import { integrationFrom, withIntegration } from './integration';
-import { apiErrorDetails, CoreHttpError } from './core-http-error.js';
+import { apiErrorDetails, CoreHttpError, networkErrorDetails } from './core-http-error.js';
 import { normalizeHeader } from './headers.js';
 import {
   FIRECRAWL_CREDENTIAL_REJECTED,
@@ -690,7 +691,7 @@ const OUT_OF_CREDITS_INSTRUCTION =
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
 const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean) =>
   `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
-    ? 'Before scraping the same fields from several pages, alexandria_library_search checks for free whether a provider covers them; a read-only shell over the library, it also reads a contract that was not returned in full. '
+    ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to ten capabilities.'
     : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
@@ -987,8 +988,9 @@ export function createFirecrawlMcpServer(
           });
         }
         // A failed API request keeps the text the MCP framework would write
-        // and adds its code and status, so a caller can branch on them.
-        const apiError = apiErrorDetails(error);
+        // and adds its code and status, so a caller can branch on them. A
+        // request that never got an answer gets the same shape with a network code.
+        const apiError = apiErrorDetails(error) ?? networkErrorDetails(error);
         if (!apiError) throw error;
         return deliverError({
           content: [{ type: 'text', text: `Tool '${wrapped.name}' execution failed: ${apiError.message}` }],
@@ -2345,9 +2347,25 @@ Returns result groups in \`data\` and an operation \`id\`.
       );
     } catch (error) {
       if ((error as any)?.response?.status === 401) throw error;
+      const extras = error instanceof UserError ? (error.extras ?? {}) : {};
+      const refusal = extras.error as { code?: unknown; status?: unknown; retryAfterSeconds?: unknown } | undefined;
+      let detail = '';
+      let resend = resendsRequestId;
+      if ([ALEXANDRIA_READ_TOOL, 'firecrawl_scrape'].includes(tool) && typeof refusal?.code === 'string' && typeof refusal.status === 'number') {
+        const calls = Array.isArray(alexandria) ? alexandria : [alexandria];
+        const refused = calls.length === 1 ? `${calls[0].provider}/${calls[0].capability}` : `This batch of ${calls.length} calls`;
+        const final = refusal.status >= 400 && refusal.status < 500 && ![408, 409, 429].includes(refusal.status) && extras.retryable !== true && typeof refusal.retryAfterSeconds !== 'number';
+        detail = ` ${refused}: ${refusal.code} (HTTP ${refusal.status}).` + (
+          typeof refusal.retryAfterSeconds === 'number' ? ` Retry after ${refusal.retryAfterSeconds} s.`
+            : final ? ' The same call will be refused again.'
+              : extras.retryable === true ? ' The API marks this refusal retryable.'
+                : ''
+        );
+        resend = !final;
+      }
       throw new UserError(
-        `${error instanceof Error ? error.message : String(error)} Request ID: ${requestId}.${resendsRequestId ? ' Reuse this ID only with the identical payload.' : ''}`,
-        { ...(error instanceof UserError ? error.extras : {}), requestId }
+        `${error instanceof Error ? error.message : String(error)}${detail} Request ID: ${requestId}.${resend ? ' Reuse this ID only with the identical payload.' : ''}`,
+        { ...extras, requestId }
       );
     }
   }
@@ -2392,7 +2410,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         if (offset + options.limit < rows.length) page.nextTool = { name: 'firecrawl_find_tools', arguments: { level: 'categories', limit: options.limit, offset: offset + options.limit, ...carry } };
         return structuredCompact(withAlexandriaFeedbackHint(withFindToolsNavigation({ success: true, data: { alexandria: [{ provider: 'firecrawl', capability: 'find-tools', data: page }] } }, carry), alexandriaFeedbackAvailable()));
       }
-      const result = await executeExchangeCalls(session, { provider: 'firecrawl', capability: 'find-tools', options }, undefined, undefined, origin, carry.includeCosts);
+      const result = await executeExchangeCalls(session, { provider: 'firecrawl', capability: 'find-tools', options }, undefined, undefined, origin, carry.includeCosts, undefined, 'firecrawl_find_tools');
       const envelope = JSON.parse(result);
       return structuredCompact(withFindToolsNavigation(carry.includeCosts ? envelope : withoutFindToolsPrices(envelope), carry));
     },
@@ -2508,6 +2526,14 @@ Returns result groups in \`data\` and an operation \`id\`.
       description: config.librarySkills ? ALEXANDRIA_LIBRARY_DESCRIPTION : ALEXANDRIA_LIBRARY_CATALOGUE_DESCRIPTION,
       outputSchema: libraryOutputSchema,
       parameters: libraryToolSchema,
+      // Agents send a search phrase as `query`; the refusal shows the command to send instead.
+      beforeValidate: (args: unknown) => {
+        const input = (typeof args === 'object' && args !== null ? args : {}) as Record<string, unknown>;
+        if (input.command !== undefined || typeof input.query !== 'string') return undefined;
+        const word = input.query.match(/[A-Za-z0-9][A-Za-z0-9-]*/)?.[0] ?? '<word>';
+        const message = `${ALEXANDRIA_LIBRARY_TOOL} takes \`command\`, a shell command over the library, not \`query\`: for example {"command": "grep -ril \\"${word}\\" /library | head -20"}.`;
+        throw new UserError(message, { success: false, message });
+      },
       execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
         const { command } = args as z.infer<typeof libraryToolSchema>;
         const origin = requestOrigin(mcpClient, session);
@@ -2873,7 +2899,10 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
       parameters: z.object({
         searchId: z
           .string()
-          .uuid('searchId must be the UUID returned by firecrawl_search'),
+          .refine(
+            (value) => value.trim() === '' || isUuid(value),
+            'searchId must be the full 36-character id of a firecrawl_search result, copied exactly'
+          ),
         rating: z.enum(['good', 'bad', 'partial']),
         valuableSources: z
           .array(
@@ -2947,6 +2976,14 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           querySuggestions?: string;
         };
 
+        if (searchId.trim() === '') {
+          return structuredText({
+            success: false,
+            error: `No search was rated, because searchId is empty. ${searchIdHint()}`,
+            retryable: false,
+          });
+        }
+
         const apiBase = resolveApiBaseUrl();
         const endpoint = `${apiBase}/v2/search/${encodeURIComponent(
           searchId
@@ -3019,11 +3056,20 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             feedbackErrorCode: parsed?.feedbackErrorCode,
           });
           const error = feedbackRejectionError(parsed, response.status);
+          const unsupportedGood =
+            parsed?.feedbackErrorCode === 'INVALID_BODY' &&
+            rating === 'good' &&
+            !valuableResults?.length &&
+            !valuableSources?.length;
           return structuredText({
             success: false,
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
-            error: parsed?.feedbackErrorCode === 'SEARCH_NOT_FOUND' ? `${error} ${searchIdHint()}` : error,
+            error: parsed?.feedbackErrorCode === 'SEARCH_NOT_FOUND'
+              ? `${error} ${searchIdHint()}`
+              : unsupportedGood
+                ? `${error} This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.`
+                : error,
             retryable: response.status >= 500,
           });
         }
@@ -3032,6 +3078,28 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
       },
     });
   }
+
+  function isUuid(value: string): boolean {
+    return z.uuid().safeParse(value).success;
+  }
+
+  /** Where a job's ID is found in the result of the tool that ran it. */
+  function jobIdSource(endpoint: string): string {
+    return endpoint === 'scrape' || endpoint === 'parse'
+      ? `the metadata.scrapeId of that firecrawl_${endpoint} result`
+      : `the top-level id of that firecrawl_${endpoint} result`;
+  }
+
+  /** The job feedback fields the API counts as a substantive signal, under the names this tool takes. */
+  const JOB_FEEDBACK_SIGNALS = ['issues', 'note', 'valuableSources', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+
+  /** What to send when an Alexandria session's required field is missing. */
+  const ALEXANDRIA_FEEDBACK_REQUIRED: Record<string, string> = {
+    requestedWebsite:
+      'requestedWebsite is required for Alexandria feedback: {url: the website the data was needed from, requestedFunctionality: what was needed from it}',
+    rationale:
+      'rationale is required for Alexandria feedback: why you gave this rating, from what the calls returned',
+  };
 
   /**
    * Added to a search feedback rejection for an ID that is no search of the
@@ -3107,7 +3175,10 @@ Returns submission status, feedback ID, and accounting fields.
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
         endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria']),
-        jobId: z.string().uuid('jobId must be the UUID returned by Firecrawl').optional(),
+        jobId: z
+          .string()
+          .refine((value) => value.trim() === '' || isUuid(value), 'jobId must be the job ID Firecrawl returned, copied exactly')
+          .optional(),
         ...alexandriaFeedbackFields,
         rating: z.enum(['good', 'bad', 'partial']),
         issues: z.array(feedbackIssueSchema).max(20).optional(),
@@ -3122,12 +3193,18 @@ Returns submission status, feedback ID, and accounting fields.
       }).superRefine((value, ctx) => {
         if (value.endpoint === 'alexandria') {
           const parsed = alexandriaSessionFeedbackSchema.safeParse(value);
-          if (!parsed.success) for (const issue of parsed.error.issues) ctx.addIssue({ code: 'custom', path: issue.path, message: issue.message });
-        } else if (!value.jobId) {
+          if (!parsed.success) {
+            for (const issue of parsed.error.issues) {
+              const field = issue.path.length === 1 ? String(issue.path[0]) : '';
+              const missing = field in ALEXANDRIA_FEEDBACK_REQUIRED && (value as Record<string, unknown>)[field] === undefined;
+              ctx.addIssue({ code: 'custom', path: issue.path, message: missing ? ALEXANDRIA_FEEDBACK_REQUIRED[field] : issue.message });
+            }
+          }
+        } else if (!value.jobId?.trim()) {
           // The Alexandria-only fields are accepted here and left out of the
           // job feedback body (rationale stands in for a missing note), since
           // agents carry objective over from the search and scrape calls.
-          ctx.addIssue({ code: 'custom', path: ['jobId'], message: 'jobId is required for job feedback' });
+          ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
         }
       }),
       execute: async (
@@ -3181,7 +3258,7 @@ Returns submission status, feedback ID, and accounting fields.
         }
 
         const feedbackStore = feedbackStoreFor(session, sessionId);
-        const alexandriaArgs = endpoint === 'alexandria' ? alexandriaSessionFeedbackSchema.parse(args) : undefined;
+        const alexandriaArgs = endpoint === 'alexandria' ? withProviderIssuesAsProviderFeedback(alexandriaSessionFeedbackSchema.parse(args)) : undefined;
         const attribution = alexandriaArgs && alexandriaFeedbackTokens(alexandriaArgs.callRatings, feedbackStore);
         const body = alexandriaArgs && attribution
           ? {
@@ -3236,11 +3313,21 @@ Returns submission status, feedback ID, and accounting fields.
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
           });
+          const error = feedbackRejectionError(parsed, response.status);
+          const notFound = response.status === 404 || /NOT_FOUND$/.test(String(parsed?.feedbackErrorCode ?? ''));
+          const noSignal =
+            !alexandriaArgs &&
+            parsed?.feedbackErrorCode === 'INVALID_BODY' &&
+            JOB_FEEDBACK_SIGNALS.every((field) => (body as Record<string, unknown>)[field] === undefined);
           return structuredText({
             success: false,
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
-            error: feedbackRejectionError(parsed, response.status),
+            error: notFound && !alexandriaArgs
+              ? `${error} jobId must be ${jobIdSource(endpoint)}.`
+              : noSignal
+                ? `${error} Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.`
+                : error,
             retryable: response.status >= 500,
           });
         }
