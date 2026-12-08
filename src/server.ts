@@ -2200,10 +2200,16 @@ Returns result groups in \`data\` and an operation \`id\`.
       const requestedSources = normalizeSearchSources(
         Array.isArray(opts.sources) && opts.sources.length ? opts.sources : ['web']
       ) as unknown[];
+      const hasScrapeOptions =
+        opts.scrapeOptions !== undefined &&
+        opts.scrapeOptions !== null &&
+        typeof opts.scrapeOptions === 'object' &&
+        Object.keys(opts.scrapeOptions as Record<string, unknown>).length > 0;
       const addsAlexandria =
         hasCredential(session) &&
         enterpriseAllowsAlexandria(opts.enterprise) &&
-        !hasAlexandria(requestedSources);
+        !hasAlexandria(requestedSources) &&
+        !hasScrapeOptions;
       const searchOpts = {
         ...opts,
         sources: addsAlexandria ? withAlexandriaSource(requestedSources) : requestedSources,

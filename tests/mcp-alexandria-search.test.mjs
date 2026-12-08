@@ -35,6 +35,32 @@ test('authenticated search always adds alexandria and keeps the requested source
   }
 });
 
+test('searches with scrapeOptions do not implicitly add alexandria unless explicitly requested', async (t) => {
+  const { api, client } = await startStdioWithApi(t);
+  for (const [overrides, sources, domainTools] of [
+    [{ scrapeOptions: { formats: ['markdown'] } }, ['web'], false],
+    [{ sources: ['web'], scrapeOptions: { formats: ['markdown'] } }, ['web'], false],
+    [
+      { sources: ['web'], domainTools: false, scrapeOptions: { formats: ['markdown'] } },
+      ['web'],
+      false,
+    ],
+    [
+      { sources: ['web', 'alexandria'], scrapeOptions: { formats: ['markdown'] } },
+      ['web', 'alexandria'],
+      true,
+    ],
+  ]) {
+    const result = await client.request('tools/call', {
+      name: 'firecrawl_search',
+      arguments: { query: 'company news', ...overrides },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(api.requests.at(-1).body.sources, sources, JSON.stringify(overrides));
+    assert.equal(api.requests.at(-1).body.domainTools, domainTools, JSON.stringify(overrides));
+  }
+});
+
 test('zero data retention and anonymous searches do not get alexandria added', async (t) => {
   const { api, client } = await startStdioWithApi(t);
   for (const enterprise of [['zdr'], ['anon']]) {
