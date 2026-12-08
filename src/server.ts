@@ -2900,7 +2900,7 @@ Records schema-validated quality feedback for a prior \`firecrawl_search\` UUID 
 
 Eligibility is limited to successful searches within the feedback age window. The record is idempotent per search ID. Eligible first feedback for a search can refund 1 credit; refunds are subject to the team's daily cap. The response reports whether a refund was applied, along with submission and daily-cap status.
 
-Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\` copied off the result. Groups are numbered from 1 independently, so \`{"source":"web","position":1}\` and \`{"source":"news","position":1}\` are different results. Be exhaustive — results you do not list are treated as not useful. Reserve \`valuableSources\` for useful URLs that were NOT among the returned results; never report one result in both fields.
+Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\` copied off the result. Groups are numbered from 1 independently, so \`{"source":"web","position":1}\` and \`{"source":"news","position":1}\` are different results. Be exhaustive — results you do not list are treated as not useful. Reserve \`valuableSources\` for useful URLs that were NOT among the returned results; never report one result in both fields. When the search returned \`data.additionalResults\`, set \`enrichmentHelpful\`.
 `,
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
@@ -2911,6 +2911,10 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             'searchId must be the full 36-character id of a firecrawl_search result, copied exactly'
           ),
         rating: z.enum(['good', 'bad', 'partial']),
+        enrichmentHelpful: z
+          .boolean()
+          .optional()
+          .describe('Whether `data.additionalResults` helped the task. Leave it unset when the search returned none.'),
         valuableSources: z
           .array(
             z.object({
@@ -2966,6 +2970,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
         const {
           searchId,
           rating,
+          enrichmentHelpful,
           valuableSources,
           valuableResults,
           missingContent,
@@ -2973,6 +2978,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
         } = args as {
           searchId: string;
           rating: 'good' | 'bad' | 'partial';
+          enrichmentHelpful?: boolean;
           valuableSources?: { url: string; reason?: string }[];
           valuableResults?: {
             source: (typeof SEARCH_RESULT_SOURCES)[number];
@@ -3010,6 +3016,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           body.missingContent = missingContent;
         }
         if (querySuggestions) body.querySuggestions = querySuggestions;
+        if (enrichmentHelpful !== undefined) body.enrichmentHelpful = enrichmentHelpful;
 
         const headers: Record<string, string> = {
           ...originHeaders(origin),

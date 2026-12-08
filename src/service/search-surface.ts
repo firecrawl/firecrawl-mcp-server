@@ -108,6 +108,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         categories,
         highlights,
         enterprise,
+        ultraSearch,
         domainTools,
         toolDetail,
       } = args as {
@@ -124,6 +125,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         categories?: string[];
         highlights?: boolean;
         enterprise?: string[];
+        ultraSearch?: boolean;
       };
 
       const searchQuery = query ?? '';
@@ -153,6 +155,7 @@ Returns result groups in \`data\` and an operation \`id\`.
           categories,
           highlights,
           enterprise,
+          ultraSearch,
           toolDetail: toolDetail ?? 'compact',
           domainTools:
             domainTools ?? defaultDomainTools(searchSources),
