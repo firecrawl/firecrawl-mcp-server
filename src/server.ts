@@ -1369,7 +1369,7 @@ export function createFirecrawlMcpServer(
       .boolean()
       .optional()
       .describe(
-        'Cache-only compliance mode (no outbound fetch, 404 on miss, 5 credits). Only set when the user explicitly requests Lockdown Mode.'
+        'Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.'
       ),
     proxy: z.enum(['basic', 'stealth', 'enhanced', 'auto']).optional(),
     profile: z
