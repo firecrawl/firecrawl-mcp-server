@@ -66,7 +66,6 @@ import {
   defaultDomainTools,
   normalizeSearchSources,
   withAlexandriaSource,
-  enterpriseAllowsAlexandria,
   searchQueryIsValid,
   ALEXANDRIA_SEARCH_INSTRUCTIONS,
   ALEXANDRIA_CONTRACT_GUIDANCE,
@@ -585,7 +584,6 @@ export {
   hasAlexandria,
   normalizeSearchSources,
   withAlexandriaSource,
-  enterpriseAllowsAlexandria,
   searchQueryIsValid,
   type AlexandriaTools,
 } from './alexandria.js';
@@ -2202,7 +2200,6 @@ Returns result groups in \`data\` and an operation \`id\`.
       ) as unknown[];
       const addsAlexandria =
         hasCredential(session) &&
-        enterpriseAllowsAlexandria(opts.enterprise) &&
         !hasAlexandria(requestedSources);
       const searchOpts = {
         ...opts,

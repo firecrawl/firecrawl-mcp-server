@@ -8142,7 +8142,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_search@83635274d2b7": {
+  "firecrawl_search@4b32dc1b8805": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8212,7 +8212,7 @@
           }
         },
         "sources": {
-          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. enterprise zdr or anon searches do not add it. Use [\"alexandria\"] alone for provider discovery without web results.",
+          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On enterprise zdr or anon searches, tools are matched to the domains of the results only. Use [\"alexandria\"] alone for provider discovery without web results.",
           "type": "array",
           "items": {
             "anyOf": [
@@ -8568,7 +8568,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@ca0780361d15": {
+  "firecrawl_search@df82aef6a418": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8638,7 +8638,7 @@
           }
         },
         "sources": {
-          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. enterprise zdr or anon searches do not add it. Use [\"alexandria\"] alone for provider discovery without web results.",
+          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On enterprise zdr or anon searches, tools are matched to the domains of the results only. Use [\"alexandria\"] alone for provider discovery without web results.",
           "type": "array",
           "items": {
             "anyOf": [
@@ -8776,7 +8776,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@e2bc7954ede3": {
+  "firecrawl_search@e89e199a3cda": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8846,7 +8846,7 @@
           }
         },
         "sources": {
-          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. enterprise zdr or anon searches do not add it. Use [\"alexandria\"] alone for provider discovery without web results.",
+          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On enterprise zdr or anon searches, tools are matched to the domains of the results only. Use [\"alexandria\"] alone for provider discovery without web results.",
           "type": "array",
           "items": {
             "anyOf": [

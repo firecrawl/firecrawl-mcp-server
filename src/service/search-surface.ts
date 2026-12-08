@@ -7,7 +7,6 @@ import {
   assertExchangeCredential,
   dedicatedSearchToolFields,
   defaultDomainTools,
-  enterpriseAllowsAlexandria,
   type ExtraToolsContext,
   type FirecrawlMcpServerHooks,
   hasAlexandria,
@@ -132,7 +131,6 @@ Returns result groups in \`data\` and an operation \`id\`.
       ) as unknown[];
       const addsAlexandria =
         hasCredential(session) &&
-        enterpriseAllowsAlexandria(enterprise) &&
         !hasAlexandria(requestedSources);
       const searchSources = addsAlexandria
         ? withAlexandriaSource(requestedSources)
