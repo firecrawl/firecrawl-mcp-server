@@ -358,7 +358,7 @@ function relayed(error: unknown, context: ExchangeErrorContext): unknown {
   )?.response;
   if (!response || response.status === 401) return error;
   const data = response.data as
-    { error?: unknown; code?: unknown; chargeId?: unknown; retryable?: unknown } | undefined;
+    { error?: unknown; code?: unknown; chargeId?: unknown; retryable?: unknown; retryAfterSeconds?: unknown } | undefined;
   const message =
     typeof data?.error === 'string'
       ? data.error
@@ -377,10 +377,16 @@ function relayed(error: unknown, context: ExchangeErrorContext): unknown {
       }
     );
   }
+  const code = typeof data?.code === 'string' ? data.code : undefined;
+  const retryAfterSeconds =
+    typeof data?.retryAfterSeconds === 'number' && data.retryAfterSeconds > 0 ? data.retryAfterSeconds : undefined;
   return new UserError(message, {
-    code: typeof data?.code === 'string' ? data.code : 'exchange_error',
+    code: code ?? 'exchange_error',
     status: response.status,
     message,
+    ...(code !== undefined
+      ? { error: { code, status: response.status, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) } }
+      : {}),
     ...(typeof data?.chargeId === 'string'
       ? { chargeId: data.chargeId }
       : {}),

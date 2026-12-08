@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { API_FEEDBACK_REF, LOCAL_FEEDBACK_REF, type FeedbackTokenStore } from './alexandria-feedback-tokens.js';
 
 const detail = z.string().trim().min(1).max(2000);
+// Provider issues that agents also send in capabilityFeedback; such an entry is sent as providerFeedback.
+const PROVIDER_ISSUES = ['insufficient_coverage', 'provider_unavailable'] as const;
 const name = z.string().trim().min(1).max(200);
 export const alexandriaFeedbackFields = {
   requestedWebsite: z
@@ -40,6 +42,7 @@ export const alexandriaFeedbackFields = {
             'incorrect_result',
             'execution_error',
             'other',
+            ...PROVIDER_ISSUES,
           ]),
           why: detail,
           requestedFunctionality: detail.optional(),
@@ -138,10 +141,39 @@ export function alexandriaFeedbackTokens(
   };
 }
 
+type SessionFeedback = {
+  providerFeedback?: { name: string; issue: string; why: string }[];
+  capabilityFeedback?: { name: string; provider: string; issue: string; why: string }[];
+};
+
+/** Moves capabilityFeedback entries that carry a provider issue to providerFeedback, naming the capability in why. */
+export function withProviderIssuesAsProviderFeedback<T extends SessionFeedback>(feedback: T): T {
+  const moved = (feedback.capabilityFeedback ?? []).filter((entry) => (PROVIDER_ISSUES as readonly string[]).includes(entry.issue));
+  if (!moved.length) return feedback;
+  const capabilityFeedback = feedback.capabilityFeedback!.filter((entry) => !moved.includes(entry));
+  return {
+    ...feedback,
+    capabilityFeedback: capabilityFeedback.length ? capabilityFeedback : undefined,
+    providerFeedback: [
+      ...(feedback.providerFeedback ?? []),
+      ...moved.map(({ provider, name, issue, why }) => ({ name: provider, issue, why: `${name}: ${why}`.slice(0, 2000) })),
+    ],
+  };
+}
+
 export const alexandriaSessionFeedbackSchema = z.strictObject({
   endpoint: z.literal('alexandria'),
   rating: z.enum(['good', 'bad', 'partial']),
   ...alexandriaFeedbackFields,
   requestedWebsite: alexandriaFeedbackFields.requestedWebsite.unwrap(),
   rationale: detail,
-});
+}).refine(
+  (value) =>
+    (value.providerFeedback?.length ?? 0) +
+      (value.capabilityFeedback ?? []).filter((entry) => (PROVIDER_ISSUES as readonly string[]).includes(entry.issue)).length <=
+    20,
+  {
+    path: ['providerFeedback'],
+    message: 'providerFeedback takes at most 20 entries, counting capabilityFeedback entries with a provider issue (insufficient_coverage, provider_unavailable)',
+  }
+);
