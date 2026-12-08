@@ -89,6 +89,7 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
+import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
@@ -4040,6 +4041,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   if (!isLocalKeylessStartup()) {
     registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
+    registerShoppingTools(server, getClient, assertExchangeCredential, hasCredential);
   }
   registerUsageTools(server, getClient);
 

@@ -1321,6 +1321,26 @@ Every row has the same fields: `title`, `company`, `company_domain`, `location`,
 
 The response also carries `mode`, `count`, `next_cursor`, `providers` (each provider call with its `status`, the rows it `returned` and `dropped`, and its `credits`), `credits`, `credits_pending`, `stopped` and `notes`; `employers` with `group_by`; and, for a company, `boards` (the boards read and what each covers) and `resolution` (how the board was found). When no board is found for a company, the rows come from job sites and `notes` says so. Against a Firecrawl API that does not serve the route yet, the tool fails with `jobs_search_unavailable`.
 
+### 15d. Shopping Tool (`shopping_search`)
+
+`shopping_search` searches products across online stores and reads every store's offer on one product, through Alexandria's Firecrawl Shopping provider (`firecrawl-shopping`). It is listed wherever the enrich tools are, except the [search-only endpoint](#search-only-endpoint), and needs the same credential. Each call sends one request, and the input picks the capability:
+
+| Input | What it does |
+| --- | --- |
+| `query` (what to shop for), or `filters` (a filter token from an earlier search) | `products/search`: one page of about 40 products with title, store, price, previous price, rating, review count, delivery, a thumbnail and a `product_token`, narrowed by `min_price`, `max_price`, `sort` (`relevance`, `price_low_to_high`, `price_high_to_low`), `free_shipping` and `on_sale`, for a `country` (default `us`), `language` and `location` |
+| `product_token` (from a search result) | `products/offers`: the product's price range, rating and every store's offer (store name and link, price, shipping, tax, total and stock notes); `more_stores` reads up to 13 stores, and `next_page` takes `stores_next_page_token` for more |
+
+A `product_token` call takes only `more_stores` and `next_page`; the search inputs go in a separate call.
+
+```json
+{
+  "name": "shopping_search",
+  "arguments": { "query": "standing desk", "max_price": 400, "sort": "price_low_to_high" }
+}
+```
+
+The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged 5 credits; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
+
 ### 16. Credit Usage Tool
 
 The tool requires an authenticated Firecrawl account and is read-only.
