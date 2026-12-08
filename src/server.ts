@@ -1365,7 +1365,12 @@ export function createFirecrawlMcpServer(
     storeInCache: z.boolean().optional(),
     zeroDataRetention: z.boolean().optional(),
     maxAge: z.number().optional(),
-    lockdown: z.boolean().optional(),
+    lockdown: z
+      .boolean()
+      .optional()
+      .describe(
+        'Cache-only compliance mode (no outbound fetch, 404 on miss, 5 credits). Only set when the user explicitly requests Lockdown Mode.'
+      ),
     proxy: z.enum(['basic', 'stealth', 'enhanced', 'auto']).optional(),
     profile: z
       .object({
