@@ -1,0 +1,85 @@
+src/alexandria-output.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 1,26-30,112-119
+tests/mcp-alexandria-terms.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 60,62
+tests/contract-snapshots/hosted-search-companion.json
+  s_2a56bdb4351c48::t_b334dc38c28497 9,17,19-22,29
+src/tool-helpers.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 361,380-382,384,387-389
+src/core-http-error.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 89-110
+tests/mcp-feedback-argument-shapes.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 1-181
+tests/contract-snapshots/stdio-api-key.json
+  s_2a56bdb4351c48::t_b334dc38c28497 8,16,18-19,22-24,28,39-42
+tests/contract-snapshots/hosted-full.json
+  s_2a56bdb4351c48::t_b334dc38c28497 18,20-21,24-26,30,41-44,69-70
+tests/contract-snapshots/stdio-self-hosted.json
+  s_2a56bdb4351c48::t_b334dc38c28497 16,18-19,22-24,28,39-42
+src/service/profiles.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 61
+tests/contract-snapshots/tool-definitions.json
+  s_2a56bdb4351c48::t_b334dc38c28497 246,255,934,1164,1326,1387-1398,1537-1586,1618,2027,2051,2141-2143,2692,2863-2912,2947,3101,3306,4728,4820-4830,5492,5500,5519-5528,5540,5544,5563-5754,5871-5881,5948,5956,6078-6088,6378,6381,6386,6517,6530,6852,6855,6860,6957-7006,7041,7058-7060,7378,7386,7517,7852,7866,8152,8421,8434,8527,8656-8874,8954
+tests/mcp-library-search-query.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 1-35
+package.json
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 40,42
+src/gov.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 10,123-198,273
+README.md
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 99,108-117,136,153,155,170,184,195,202,246,264,289,366
+src/server.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 7,103,695,992-994,1369-1374,2370-2387,2389-2390,2435,2551-2558,2924-2927,3001-3008,3081-3085,3090-3094,3104-3125,3200-3203,3218-3225,3229,3283,3338-3343,3348-3352
+src/alexandria-feedback.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 5-6,45,144-163,170-179
+tests/mcp-smoke.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 1382,2243,2254
+tests/contract-snapshots/hosted-search-primary.json
+  s_2a56bdb4351c48::t_b334dc38c28497 9,17,19-22,29
+tests/contract-snapshots/http-self-hosted.json
+  s_2a56bdb4351c48::t_b334dc38c28497 16,18-19,22-24,28,39-42
+tests/helpers/exchange-api.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 74,226-236
+tests/mcp-research-papers.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 95-302
+tests/contract-snapshots/stdio-keyless.json
+  s_2a56bdb4351c48::t_b334dc38c28497 16,18-19,21,25,36-39
+pnpm-lock.yaml
+  ai_agent 22-23,28,235-236,548-549,551-552,637-638,820-821,895-896,967-968,1525,1533,1535,1566,1579,1584,1589,1840,1864,1869,1936,2041,2060,2199,2273,2332,2391,2395
+tests/contract-snapshots/hosted-account.json
+  s_2a56bdb4351c48::t_b334dc38c28497 9,17,19-20,23-25,29,40-43
+tests/mcp-library-related-skills.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 122,134
+src/research.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 89,96-108,154-158,203-285,527,726,728,746-759,765,769-770,772,776,779,785-804
+tests/mcp-error-output-schema.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 172-297,547,549
+tests/mcp-gov-refusals.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 1-115
+src/tool-output.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 425,457-467,469
+src/alexandria.ts
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 274-278,281,284
+tests/mcp-alexandria-skills.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 18
+tests/mcp-alexandria-tools.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 158-192,396-421
+tests/mcp-description-budget.test.mjs
+  s_2a56bdb4351c48::t_ffd6cba98bc74f 27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "b55b40e5d57b53255f2366f16289225ad9934c94",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
