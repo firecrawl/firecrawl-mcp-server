@@ -38,6 +38,7 @@ test('authenticated search always adds alexandria and keeps the requested source
 test('searches with scrapeOptions do not implicitly add alexandria unless explicitly requested', async (t) => {
   const { api, client } = await startStdioWithApi(t);
   for (const [overrides, sources, domainTools] of [
+    [{ scrapeOptions: {} }, ['web'], false],
     [{ scrapeOptions: { formats: ['markdown'] } }, ['web'], false],
     [{ sources: ['web'], scrapeOptions: { formats: ['markdown'] } }, ['web'], false],
     [

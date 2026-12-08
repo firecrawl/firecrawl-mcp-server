@@ -2203,8 +2203,7 @@ Returns result groups in \`data\` and an operation \`id\`.
       const hasScrapeOptions =
         opts.scrapeOptions !== undefined &&
         opts.scrapeOptions !== null &&
-        typeof opts.scrapeOptions === 'object' &&
-        Object.keys(opts.scrapeOptions as Record<string, unknown>).length > 0;
+        typeof opts.scrapeOptions === 'object';
       const addsAlexandria =
         hasCredential(session) &&
         enterpriseAllowsAlexandria(opts.enterprise) &&
