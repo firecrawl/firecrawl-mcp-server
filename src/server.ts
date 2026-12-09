@@ -629,6 +629,11 @@ type CachedAuthRequest = AuthenticationRequest & {
 /** Placeholder SDK key for sessions whose credential is supplied per request. */
 const REQUEST_SCOPED_CREDENTIAL = 'request-scoped-credential';
 
+/** Maximum per-item `data.additionalResults` feedback entries accepted by POST /v2/search/{jobId}/feedback. */
+const MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS = 8;
+const MAX_ADDITIONAL_RESULTS_FEEDBACK_INDEX =
+  MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS - 1;
+
 function headerApiKey(headers: IncomingHttpHeaders): string | undefined {
   const explicit = normalizeHeader(
     headers['x-firecrawl-api-key'] ?? headers['x-api-key']
@@ -2980,18 +2985,23 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           .describe(
             'Whether structured supplemental records in `data.additionalResults` were helpful, when present.'
           ),
+        // Matches the /v2/search/{jobId}/feedback API cap of up to 8 additionalResults entries (0-based indexes 0-7).
         additionalResultsFeedback: z
           .array(
             z.object({
-              index: z.number().int().nonnegative().max(7),
+              index: z
+                .number()
+                .int()
+                .nonnegative()
+                .max(MAX_ADDITIONAL_RESULTS_FEEDBACK_INDEX),
               helpful: z.boolean(),
               reason: z.string().max(500).optional(),
             })
           )
-          .max(8)
+          .max(MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS)
           .optional()
           .describe(
-            'Optional per-item feedback on entries in `data.additionalResults`, keyed by 0-based index.'
+            'Optional per-item feedback on up to 8 entries in `data.additionalResults`, keyed by 0-based index (0-7).'
           ),
       }),
       execute: async (
