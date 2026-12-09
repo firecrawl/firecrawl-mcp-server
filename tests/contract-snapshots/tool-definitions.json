@@ -3457,6 +3457,422 @@
       "additionalProperties": false
     }
   },
+  "firecrawl_job_export@89335694362f": {
+    "annotations": {
+      "title": "Export Firecrawl job results",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    },
+    "title": "Export Firecrawl job results",
+    "description": "Export results from a Firecrawl job as json, jsonl, csv, tsv, markdown, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID to export.",
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "description": "Output filetype.",
+          "type": "string",
+          "enum": [
+            "json",
+            "jsonl",
+            "csv",
+            "tsv",
+            "markdown",
+            "xlsx",
+            "zip"
+          ]
+        },
+        "tag": {
+          "description": "Export only operations with this tag.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "description": "Include only completed ops (default) or all ops.",
+          "type": "string",
+          "enum": [
+            "completed",
+            "all"
+          ]
+        },
+        "columns": {
+          "description": "Optional column subset for csv, tsv, or xlsx.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "inline": {
+          "description": "Return raw text content inline for text formats (json, jsonl, csv, tsv, markdown).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "jobId",
+        "format"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_export",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Generated Firecrawl job export metadata and optional inline content.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "export": {
+          "description": "Export artifact metadata (`id`, `format`, `filename`, `bytes`, `rowCount`, `downloadPath`, optional signed `downloadUrl`, and optional inline `content`)."
+        },
+        "job": {
+          "description": "Updated job summary."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_run@410cf77a58a0": {
+    "annotations": {
+      "title": "Run Firecrawl job operations",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Run Firecrawl job operations",
+    "description": "Group search, scrape, pipe (search -> parallel scrape), and Alexandria calls under one opaque server-minted job handle (job_...). Combining calls in a job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Pass jobId: \"new\" to create a job, or reuse a returned job_... ID.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID from an earlier Firecrawl call, or \"new\" to mint a fresh job.",
+          "default": "new",
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "description": "Optional human-readable label when creating a new job.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "ops": {
+          "description": "One or more operations to run in parallel inside the job (search, scrape, pipe, or alexandria).",
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "description": "Operation kind: \"search\" (web search), \"scrape\" (page fetch), \"pipe\" (search and auto-scrape top unique results in parallel), or \"alexandria\" (provider capability).",
+                "type": "string",
+                "enum": [
+                  "search",
+                  "scrape",
+                  "pipe",
+                  "alexandria"
+                ]
+              },
+              "query": {
+                "description": "Search query (required for \"search\" and \"pipe\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "url": {
+                "description": "Page URL (required for \"scrape\").",
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri"
+              },
+              "limit": {
+                "description": "Maximum search results for \"search\" or \"pipe\".",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "scrapeTop": {
+                "description": "Number of top unique search URLs to auto-scrape in a \"pipe\" op (default 5).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25
+              },
+              "formats": {
+                "description": "Output formats for \"scrape\", e.g. [\"markdown\"].",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "onlyMainContent": {
+                "description": "Return main page content only for \"scrape\".",
+                "type": "boolean"
+              },
+              "scrapeOptions": {
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "provider": {
+                "description": "Alexandria provider ID (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "tool": {
+                "description": "Alexandria capability name (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "args": {
+                "description": "Capability arguments for \"alexandria\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "includeDomains": {
+                "description": "Restrict search or pipe results to these domains.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "excludeDomains": {
+                "description": "Exclude these domains from search or pipe results.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tag": {
+                "description": "Optional tag to group operations for filtered status checks or exports.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "op"
+            ]
+          }
+        },
+        "async": {
+          "description": "Set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true).",
+          "type": "boolean"
+        },
+        "concurrency": {
+          "description": "Maximum parallel workers for this batch (default 100, scales up to team concurrency limit, max 500).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_run",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "job": {
+          "description": "Opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`."
+        },
+        "ops": {
+          "description": "Per-operation receipts and statuses for the submitted batch."
+        },
+        "data": {
+          "description": "Drop-in operation results when `async` is false."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_status@929f48cab679": {
+    "annotations": {
+      "title": "Check or manage Firecrawl job status",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    },
+    "title": "Check or manage Firecrawl job status",
+    "description": "Inspect a Firecrawl job by jobId (counts, per-tag progress, savings, results, and exports), wait for in-flight async work across agents (wait: true), list recent jobs (omit jobId), or cancel/delete a job.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID to inspect. Omit to list recent jobs for your team.",
+          "type": "string",
+          "minLength": 1
+        },
+        "wait": {
+          "description": "When true, block until all queued and running ops finish or timeoutMs elapses.",
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "description": "Max wait duration in milliseconds when wait is true (default 15000, max 30000).",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 30000
+        },
+        "tag": {
+          "description": "Filter returned ops to a single tag.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "includeData": {
+          "description": "Set false for compact status counts without op result payloads (default true).",
+          "type": "boolean"
+        },
+        "offset": {
+          "description": "Starting op offset for paginating ops on a single job (default 0).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "action": {
+          "description": "Default \"status\". Use \"cancel\" to cancel queued ops or \"delete\" to remove the job.",
+          "type": "string",
+          "enum": [
+            "status",
+            "cancel",
+            "delete"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_status",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Job status, list of recent jobs, or cancel/delete acknowledgement.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "job": {
+          "description": "Opaque job summary when querying or cancelling one job."
+        },
+        "jobs": {
+          "description": "Recent job summaries when listing team jobs without a `jobId`."
+        },
+        "ops": {
+          "description": "Job operations (filtered by `tag` and paginated via `offset`/`limit` when provided)."
+        },
+        "pagination": {
+          "description": "Pagination metadata (`offset`, `limit`, `total`, `hasMore`, `nextOffset`) when inspecting a job."
+        },
+        "exports": {
+          "description": "Export artifacts attached to the job, each with `downloadPath` and optional signed `downloadUrl`."
+        },
+        "cancelledOps": {
+          "description": "Number of queued operations cancelled by a cancel action.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deleted": {
+          "description": "True when a delete action removed the job.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "description": "Deleted job identifier.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
   "firecrawl_map@93062a6f49a8": {
     "annotations": {
       "title": "Firecrawl website map",

@@ -1,0 +1,278 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { Client } from '@modelcontextprotocol/client';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createFirecrawlMcpServer } from '../dist/server.js';
+import { getFreePort } from './helpers/exchange-mcp.mjs';
+import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
+
+async function startFakeJobsApi(t) {
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : undefined;
+    seen.push({ method: req.method, url: req.url, body });
+    res.writeHead(200, { 'content-type': 'application/json' });
+
+    if (req.method === 'POST' && req.url === '/v2/jobs') {
+      res.end(
+        JSON.stringify({
+          success: true,
+          job: {
+            id: 'job_0123456789abcdef01234567',
+            label: body?.label ?? null,
+            status: body?.async ? 'running' : 'completed',
+            counts: { total: body?.ops?.length ?? 0, completed: body?.async ? 0 : body?.ops?.length ?? 0 },
+            pricing: { billingMode: 'free', listCredits: 2, billedCredits: 0, discountCredits: 2 },
+          },
+          ops: [{ id: 'op_1', op: body?.ops?.[0]?.op ?? 'scrape', status: body?.async ? 'queued' : 'completed' }],
+          ...(body?.async ? {} : { data: [{ markdown: '# Hello from job' }] }),
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && req.url?.startsWith('/v2/jobs/') && req.url.endsWith('/ops')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          job: {
+            id: 'job_0123456789abcdef01234567',
+            status: body?.async ? 'running' : 'completed',
+            counts: { total: body?.ops?.length ?? 1, completed: body?.async ? 0 : body?.ops?.length ?? 1 },
+          },
+          ops: [{ id: 'op_2', op: body?.ops?.[0]?.op ?? 'pipe', status: body?.async ? 'queued' : 'completed' }],
+          ...(body?.async ? {} : { data: [{ discoveredCount: 2, scrapedCount: 2 }] }),
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && req.url?.startsWith('/v2/jobs?')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          jobs: [{ id: 'job_0123456789abcdef01234567', status: 'completed' }],
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && req.url?.startsWith('/v2/jobs/job_')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          job: { id: 'job_0123456789abcdef01234567', status: 'completed', counts: { total: 2, completed: 2 } },
+          ops: [{ id: 'op_1', op: 'scrape', status: 'completed', data: { markdown: '# Ready' } }],
+          pagination: { offset: 1, limit: 1, total: 2, hasMore: false, nextOffset: null },
+          exports: [],
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && req.url?.endsWith('/cancel')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          cancelledOps: 2,
+          job: { id: 'job_0123456789abcdef01234567', status: 'cancelled' },
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'DELETE' && req.url?.startsWith('/v2/jobs/job_')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          deleted: true,
+          id: 'job_0123456789abcdef01234567',
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && req.url?.endsWith('/export')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          export: {
+            id: 'exp_0123456789abcdef01234567',
+            format: body?.format ?? 'csv',
+            filename: 'job_0123456789abcdef01234567.csv',
+            bytes: 64,
+            rowCount: 2,
+            downloadPath: '/v2/jobs/job_0123456789abcdef01234567/exports/exp_0123456789abcdef01234567',
+            ...(body?.inline ? { content: 'title,url\nTest,https://example.com\n' } : {}),
+          },
+          job: { id: 'job_0123456789abcdef01234567', status: 'completed' },
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/v2/scrape') {
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: { markdown: '# Job-attached scrape' },
+          job: { id: 'job_0123456789abcdef01234567', status: 'completed', counts: { total: 1, completed: 1 } },
+          op: { id: 'op_scrape_1', op: 'scrape', status: 'completed', billedCredits: 0 },
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && req.url === '/v2/search') {
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: { web: [{ title: 'Job Search Hit', url: 'https://example.com', description: 'desc' }] },
+          job: { id: 'job_0123456789abcdef01234567', status: 'completed', counts: { total: 2, completed: 2 } },
+          op: { id: 'op_search_1', op: 'search', status: 'completed', billedCredits: 0 },
+        })
+      );
+      return;
+    }
+
+    res.end(JSON.stringify({ success: true }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { url: 'http://127.0.0.1:' + server.address().port, seen };
+}
+
+async function connect(t, apiUrl, session = { authType: 'api-key', firecrawlApiKey: 'fc-test' }) {
+  const port = await getFreePort();
+  const instance = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl,
+    unstable_hooks: { authenticate: async () => session },
+  });
+  await instance.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => instance.stop());
+  const client = new Client({ name: 'job-runs-test', version: '1.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'))
+  );
+  t.after(() => client.close());
+  return client;
+}
+
+test('job run tools are listed for authenticated sessions within description budget and hidden from keyless', async (t) => {
+  const api = await startFakeJobsApi(t);
+  const authed = await connect(t, api.url);
+  const { tools } = await authed.listTools();
+
+  for (const name of ['firecrawl_job_run', 'firecrawl_job_status', 'firecrawl_job_export']) {
+    const tool = tools.find((entry) => entry.name === name);
+    assert.ok(tool, name + ' is listed');
+    assert.ok(
+      tool.description.length <= CLAUDE_CODE_TEXT_CAP,
+      name + ' description exceeds cap: ' + tool.description.length
+    );
+    for (const key of ['anyOf', 'oneOf', 'allOf']) {
+      assert.ok(!(key in tool.inputSchema), name + ' has top-level ' + key);
+    }
+  }
+
+  // Phase 1 leaves existing search/scrape tool schemas untouched.
+  const search = tools.find((entry) => entry.name === 'firecrawl_search');
+  const scrape = tools.find((entry) => entry.name === 'firecrawl_scrape');
+  assert.ok(!('jobId' in search.inputSchema.properties));
+  assert.ok(!('jobId' in scrape.inputSchema.properties));
+
+  const keyless = await connect(t, api.url, { authType: 'keyless' });
+  const keylessTools = (await keyless.listTools()).tools;
+  assert.ok(!keylessTools.some((entry) => entry.name === 'firecrawl_job_run'));
+  assert.ok(!keylessTools.some((entry) => entry.name === 'firecrawl_job_status'));
+  assert.ok(!keylessTools.some((entry) => entry.name === 'firecrawl_job_export'));
+});
+
+test('firecrawl_job_run, firecrawl_job_status (including pagination), and firecrawl_job_export work end to end', async (t) => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url);
+
+  // 1. Run a labelled pipe job.
+  const runRes = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'new',
+      label: 'market-scan',
+      ops: [{ op: 'pipe', query: 'firecrawl docs', scrapeTop: 3, tag: 'research' }],
+    },
+  });
+  assert.equal(runRes.isError, undefined);
+  assert.equal(runRes.structuredContent.job.id, 'job_0123456789abcdef01234567');
+  assert.equal(api.seen[0].method, 'POST');
+  assert.equal(api.seen[0].url, '/v2/jobs');
+
+  // 2. Check status with wait, tag, and offset/limit pagination; list jobs, cancel, delete.
+  const statusRes = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      wait: true,
+      tag: 'research',
+      includeData: true,
+      offset: 1,
+      limit: 1,
+    },
+  });
+  assert.equal(statusRes.structuredContent.job.status, 'completed');
+  assert.equal(statusRes.structuredContent.pagination.offset, 1);
+  assert.ok(api.seen.at(-1).url.includes('wait=true'));
+  assert.ok(api.seen.at(-1).url.includes('tag=research'));
+  assert.ok(api.seen.at(-1).url.includes('offset=1'));
+  assert.ok(api.seen.at(-1).url.includes('limit=1'));
+
+  const listRes = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: { limit: 10 },
+  });
+  assert.equal(listRes.structuredContent.jobs.length, 1);
+
+  const cancelRes = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: { jobId: 'job_0123456789abcdef01234567', action: 'cancel' },
+  });
+  assert.equal(cancelRes.structuredContent.cancelledOps, 2);
+
+  // 3. Export CSV inline.
+  const exportRes = await client.callTool({
+    name: 'firecrawl_job_export',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      format: 'csv',
+      inline: true,
+    },
+  });
+  assert.equal(exportRes.structuredContent.export.format, 'csv');
+  assert.ok(exportRes.structuredContent.export.content.includes('https://example.com'));
+
+  // 4. Append additional ops to existing job handle.
+  const appendRes = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      ops: [{ op: 'scrape', url: 'https://example.com/pricing', tag: 'pages' }],
+      async: true,
+    },
+  });
+  assert.equal(appendRes.isError, undefined);
+  assert.equal(api.seen.at(-1).url, '/v2/jobs/job_0123456789abcdef01234567/ops');
+  assert.equal(api.seen.at(-1).body.async, true);
+
+  // 5. Delete job.
+  const delRes = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: { jobId: 'job_0123456789abcdef01234567', action: 'delete' },
+  });
+  assert.equal(delRes.structuredContent.deleted, true);
+});
