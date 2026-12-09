@@ -119,7 +119,9 @@ test('shopping_search is listed with a credential, read-only, within the descrip
   const tool = await shoppingTool(client);
   assert.ok(tool, 'shopping_search is listed');
   assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, 'description is ' + tool.description.length + ' chars');
-  assert.match(tool.description, /^Search products across online stores and compare one product's offers from every store, with Firecrawl Shopping\./);
+  assert.match(tool.description, /^Find products to buy and compare their prices across online stores, with Firecrawl Shopping\. Use it for shopping questions: products that meet a budget or constraints \(/);
+  assert.match(tool.description, /the cheapest or nearest seller, and every store's offer on one product/);
+  assert.match(tool.inputSchema.properties.location.description, /^A place name the search comes from, such as "New York, New York, United States"[^]*can be refused\. Leave it out unless local stock or delivery matters: country already sets the market\.$/);
   assert.match(tool.description, /Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free\./);
   assert.match(tool.description, /Example: \{/);
   assert.deepEqual(tool.annotations, { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false });
