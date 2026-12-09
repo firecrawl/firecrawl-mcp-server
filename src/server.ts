@@ -3107,9 +3107,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             parsed?.feedbackErrorCode === 'INVALID_BODY' &&
             rating === 'good' &&
             !valuableResults?.length &&
-            !valuableSources?.length &&
-            enrichmentHelpful === undefined &&
-            !additionalResultsFeedback?.length;
+            !valuableSources?.length;
           return structuredText({
             success: false,
             status: response.status,
