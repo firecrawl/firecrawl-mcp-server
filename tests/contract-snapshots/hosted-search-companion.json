@@ -14,7 +14,7 @@
       }
     },
     "tools": [
-      "alexandria_library_search@e973e5f388d9",
+      "alexandria_library_search@3b90ffd13e29",
       "alexandria_library_read@1455f18d2189",
       "firecrawl_research_search_papers@6d5555d4a81f",
       "firecrawl_research_inspect_paper@cdcbf0b822b7",
@@ -26,7 +26,7 @@
       "people_company_enrich@f6764587c933",
       "jobs_search@206a7e3f525b",
       "firecrawl_search@ca0780361d15",
-      "firecrawl_scrape@61b80828d324"
+      "firecrawl_scrape@a04f6e6d2330"
     ]
   },
   "unauthenticated": {

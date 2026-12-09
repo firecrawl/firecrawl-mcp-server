@@ -13,10 +13,10 @@
     }
   },
   "tools": [
-    "firecrawl_scrape@a15ea50c1fb1",
+    "firecrawl_scrape@926659920cc1",
     "firecrawl_map@93062a6f49a8",
     "firecrawl_search@0e6d694d0c0e",
-    "alexandria_library_search@e973e5f388d9",
+    "alexandria_library_search@3b90ffd13e29",
     "alexandria_library_read@1455f18d2189",
     "firecrawl_crawl@fdfdcae2fdf8",
     "firecrawl_check_crawl_status@9b7dbbcd3898",
