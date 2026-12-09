@@ -1388,7 +1388,7 @@ Set `host` explicitly. Without it the server listens on `localhost`, which Node 
 
 The library doesn't check `Host` or `Origin` unless asked, and its CORS headers allow any origin. A server reachable from a browser on the same machine should pass `httpStream.allowedHosts` (for example `['localhost', '127.0.0.1', '[::1]']`): requests whose `Host` or `Origin` header names another host then get `403` (except `GET` and `HEAD` on the health path), and CORS headers echo the allowed origin. The command line sets this list in local HTTP mode.
 
-Options mirror the CLI's environment variables: `apiUrl`, `apiKey`, `transport`, `logging`, `safeMode`, `fileAccess` (`local` or `upload`), `requireCredential`, `searchFeedback` and `endpointFeedback`. `unstable_hooks` accepts:
+Options mirror the CLI's environment variables: `apiUrl`, `apiKey`, `transport`, `logging`, `safeMode`, `fileAccess` (`local` or `upload`), `requireCredential`, `searchFeedback` and `endpointFeedback`. `openTelemetry: true` records MCP spans and duration metrics for every request through the global OpenTelemetry API and adds trace context to the `_meta` of messages the server sends; nothing is recorded until the embedding application registers an OpenTelemetry SDK, and tool results are unchanged. It is off by default. `unstable_hooks` accepts:
 
 | Hook | Purpose |
 |---|---|
