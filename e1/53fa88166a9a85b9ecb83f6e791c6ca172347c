@@ -1,0 +1,49 @@
+tests/contract-snapshots/http-self-hosted.json
+  s_2a56bdb4351c48::t_8765edac430bbb 18,22
+tests/contract-snapshots/stdio-keyless.json
+  s_2a56bdb4351c48::t_8765edac430bbb 18
+tests/contract-snapshots/tool-definitions.json
+  s_2a56bdb4351c48::t_8765edac430bbb 7852,7952-7981,8182,8312-8315,8424-8473,8522-8524,8613,8743-8746,8899,10873-11685
+tests/mcp-shopping-tool.test.mjs
+  s_2a56bdb4351c48::t_8765edac430bbb 1-309
+tests/contract-snapshots/stdio-api-key.json
+  s_2a56bdb4351c48::t_8765edac430bbb 18,22,49
+tests/contract-snapshots/stdio-self-hosted.json
+  s_2a56bdb4351c48::t_8765edac430bbb 18,22
+server.json
+  s_2a56bdb4351c48::t_8765edac430bbb 6,15
+package.json
+  s_2a56bdb4351c48::t_8765edac430bbb 3
+src/shopping.ts
+  s_2a56bdb4351c48::t_8765edac430bbb 1-238
+tests/contract-snapshots/hosted-full.json
+  s_2a56bdb4351c48::t_e98ec249b44280 20,24,51,71
+gemini-extension.json
+  s_2a56bdb4351c48::t_8765edac430bbb 3,8
+tests/mcp-search-profile.test.mjs
+  s_2a56bdb4351c48::t_8765edac430bbb 57
+README.md
+  s_2a56bdb4351c48::t_8765edac430bbb 1324-1343
+CHANGELOG.md
+  s_2a56bdb4351c48::t_8765edac430bbb 3-30
+src/server.ts
+  s_2a56bdb4351c48::t_8765edac430bbb 92,633-637,2194-2199,2224-2235,2238-2239,2997-3020,3035-3036,3048-3053,3083-3088,4119
+tests/contract-snapshots/hosted-account.json
+  s_2a56bdb4351c48::t_8765edac430bbb 19,23,50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "e153fa88166a9a85b9ecb83f6e791c6ca172347c",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
