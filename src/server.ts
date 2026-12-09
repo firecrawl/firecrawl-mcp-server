@@ -2201,11 +2201,22 @@ Returns result groups in \`data\` and an operation \`id\`.
       if (items?.enum) items.enum = items.enum.filter((format) => format !== 'query');
       return schema;
     },
-    beforeValidate: (args: unknown) =>
-      refuseNestedZeroDataRetention(
+    beforeValidate: (args: unknown) => {
+      if (args && typeof args === 'object' && !Array.isArray(args)) {
+        const record = args as Record<string, unknown>;
+        if (
+          record.enrichment === undefined &&
+          typeof record.ultraSearch === 'boolean' &&
+          Object.isExtensible(record)
+        ) {
+          record.enrichment = record.ultraSearch;
+        }
+      }
+      return refuseNestedZeroDataRetention(
         args,
         'For zero data retention on firecrawl_search, set enterprise: ["zdr"] instead; it requires an account where Zero Data Retention is enabled.'
-      ),
+      );
+    },
     execute: async (args: unknown, { session, log, client: mcpClient }: ToolContext, tool = 'firecrawl_search'): Promise<ContentResult> => {
       const { query, ...opts } = args as Record<string, unknown>;
 
@@ -2972,12 +2983,12 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
         additionalResultsFeedback: z
           .array(
             z.object({
-              index: z.number().int().nonnegative().max(50),
+              index: z.number().int().nonnegative().max(7),
               helpful: z.boolean(),
               reason: z.string().max(500).optional(),
             })
           )
-          .max(25)
+          .max(8)
           .optional()
           .describe(
             'Optional per-item feedback on entries in `data.additionalResults`, keyed by 0-based index.'

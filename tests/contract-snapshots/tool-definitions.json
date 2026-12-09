@@ -7849,7 +7849,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search_feedback@cdf2282a2a7f": {
+  "firecrawl_search_feedback@14f41dfa24ce": {
     "annotations": {
       "title": "Firecrawl search feedback",
       "readOnlyHint": false,
@@ -7956,7 +7956,7 @@
         },
         "additionalResultsFeedback": {
           "description": "Optional per-item feedback on entries in `data.additionalResults`, keyed by 0-based index.",
-          "maxItems": 25,
+          "maxItems": 8,
           "type": "array",
           "items": {
             "type": "object",
@@ -7964,7 +7964,7 @@
               "index": {
                 "type": "integer",
                 "minimum": 0,
-                "maximum": 50
+                "maximum": 7
               },
               "helpful": {
                 "type": "boolean"
