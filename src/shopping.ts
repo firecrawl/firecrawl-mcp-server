@@ -36,6 +36,7 @@ const SORTS = ['relevance', 'price_low_to_high', 'price_high_to_low'] as const;
 
 const SEARCH_FIELDS = ['query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale'] as const;
 const OFFERS_FIELDS = ['product_token', 'more_stores', 'next_page'] as const;
+const OFFERS_IGNORED: readonly string[] = ['country', 'language', 'location'];
 
 const shoppingParameters = z.strictObject({
   query: z.string().max(300).optional().describe('What to shop for, e.g. "sony wh-1000xm5" or "standing desk". Up to 300 characters.'),
@@ -186,7 +187,7 @@ export function registerShoppingTools(
         const token = str(args.product_token);
         if (!token && !str(args.query) && !str(args.filters))
           throw new UserError('shopping_search needs something to look for. ' + SHOPPING_POINTER, { code: 'invalid_input', example: SEARCH_EXAMPLE });
-        const searchFields = SEARCH_FIELDS.filter((field) => args[field] !== undefined);
+        const searchFields = SEARCH_FIELDS.filter((field) => args[field] !== undefined && !(token && OFFERS_IGNORED.includes(field)));
         if (token && searchFields.length)
           throw new UserError(
             'product_token reads one product\'s store offers and takes only more_stores and next_page; ' + searchFields.join(', ') + ' belong to a search. Send them in a separate call without product_token.',

@@ -225,6 +225,42 @@ test('conversationId and objective are accepted and not sent, and near-miss shap
   assert.ok(!JSON.stringify(api.bodies).includes('c-1') && !JSON.stringify(api.bodies).includes('Compare desk prices'));
 });
 
+test('an offers lookup that repeats the search country, language or location drops them and sends only the token', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  const inputs = [
+    { product_token: TOKEN, location: 'Austin, Texas, United States' },
+    { product_token: TOKEN, country: 'uk', language: 'en-gb', location: 'London, England, United Kingdom', more_stores: true },
+  ];
+  for (const input of inputs) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: input });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(result.structuredContent.mode, 'offers');
+  }
+  assert.deepEqual(api.calls, [
+    { provider: 'firecrawl-shopping', capability: 'products/offers', options: { product_token: TOKEN } },
+    { provider: 'firecrawl-shopping', capability: 'products/offers', options: { product_token: TOKEN, more_stores: true } },
+  ]);
+});
+
+test('an offers lookup with other search inputs is still refused, naming only those inputs', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  for (const [args, named] of [
+    [{ product_token: TOKEN, location: 'Austin, Texas, United States', max_price: 400 }, 'max_price'],
+    [{ product_token: TOKEN, country: 'us', query: 'desk', sort: 'price_low_to_high' }, 'query, sort'],
+    [{ product_token: TOKEN, filters: 'CAESDRILEQAAAA', free_shipping: true, on_sale: true, min_price: 10 }, 'filters, min_price, free_shipping, on_sale'],
+  ]) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: args });
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.equal(
+      result.content[0].text,
+      "product_token reads one product's store offers and takes only more_stores and next_page; " + named + ' belong to a search. Send them in a separate call without product_token.'
+    );
+  }
+  assert.equal(api.calls.length, 0);
+});
+
 test('a call with nothing to look for, or search and offers inputs mixed, is refused and reaches no API', async (t) => {
   const api = await startApi(t);
   const client = await connect(t, { apiUrl: api.url });
