@@ -3907,16 +3907,13 @@ Stop the live interact session associated with a \`scrapeId\` and release its re
     }),
     execute: async (
       args: unknown,
-      { session, log, client: mcpClient }
+      { session, log }
     ): Promise<ContentResult> => {
       const client = getClient(session);
       const { scrapeId } = args as { scrapeId: string };
       log.info('Stopping interact session', { scrapeId });
-      const res = await (client as any).http.delete(
-        `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
-        originHeaders(requestOrigin(mcpClient, session))
-      );
-      return structuredText(res?.data ?? {});
+      const res = await client.stopInteraction(encodeURIComponent(scrapeId));
+      return structuredText(res ?? {});
     },
   });
 

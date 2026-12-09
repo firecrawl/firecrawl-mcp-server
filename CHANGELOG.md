@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- `firecrawl_interact_stop` stops the session through the SDK's `stopInteraction`, so a refused stop keeps the API's message, code and HTTP status (for example `INTERACT_DISABLED` with 403) in the text and in `structuredContent.error`, instead of `Request failed with status code 403`. A successful stop returns the same output as before.
+
 ## [3.43.0] - 2026-12-08
 
 ### Added

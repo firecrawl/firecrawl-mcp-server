@@ -18,6 +18,10 @@ const INTERACT_RESPONSE = {
   exitCode: 0,
 };
 
+const STOP_RESPONSE = { success: true, status: 'destroyed', sessionDurationMs: 4200, creditsBilled: 2 };
+const INTERACT_DISABLED_MESSAGE =
+  'Interact is disabled for your organization: interactive browser sessions and saved browser profiles are not allowed. An organization admin can change this under Enterprise Controls in the Firecrawl dashboard.';
+
 async function startFakeApi(t) {
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -25,7 +29,16 @@ async function startFakeApi(t) {
     req.setEncoding('utf8');
     for await (const chunk of req) raw += chunk;
     requests.push({ method: req.method, url: req.url, body: raw ? JSON.parse(raw) : undefined });
+    if (req.method === 'DELETE' && req.url === '/v2/scrape/job-off/interact') {
+      res.writeHead(403, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: false, code: 'INTERACT_DISABLED', error: INTERACT_DISABLED_MESSAGE }));
+      return;
+    }
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.method === 'DELETE' && req.url === '/v2/scrape/job-live/interact') {
+      res.end(JSON.stringify(STOP_RESPONSE));
+      return;
+    }
     if (req.method === 'POST' && req.url === '/v2/scrape/job-live/interact') {
       res.end(JSON.stringify(INTERACT_RESPONSE));
       return;
@@ -89,5 +102,40 @@ test('interact output keeps the live view URLs and leaves out cdpUrl', async (t)
   assert.equal(
     api.requests.filter((request) => request.url === '/v2/scrape/job-live/interact').length,
     2
+  );
+});
+
+test('interact stop returns the API answer, and a refusal keeps its code and message', async (t) => {
+  const api = await startFakeApi(t);
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-interact-test',
+    FIRECRAWL_API_URL: api.url,
+  });
+
+  const stopped = await client.request('tools/call', {
+    name: 'firecrawl_interact_stop',
+    arguments: { scrapeId: 'job-live' },
+  });
+  assert.notEqual(stopped.isError, true, JSON.stringify(stopped));
+  assert.deepEqual(JSON.parse(stopped.content[0].text), STOP_RESPONSE);
+  assert.equal(stopped.structuredContent.success, true);
+
+  const refused = await client.request('tools/call', {
+    name: 'firecrawl_interact_stop',
+    arguments: { scrapeId: 'job-off' },
+  });
+  assert.equal(refused.isError, true, JSON.stringify(refused));
+  assert.equal(
+    refused.content[0].text,
+    `Tool 'firecrawl_interact_stop' execution failed: ${INTERACT_DISABLED_MESSAGE}`
+  );
+  assert.deepEqual(refused.structuredContent, {
+    success: false,
+    error: { code: 'INTERACT_DISABLED', status: 403, message: INTERACT_DISABLED_MESSAGE },
+  });
+  assert.deepEqual(
+    api.requests.filter((request) => request.method === 'DELETE').map((request) => request.url),
+    ['/v2/scrape/job-live/interact', '/v2/scrape/job-off/interact']
   );
 });
