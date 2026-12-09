@@ -119,7 +119,9 @@ test('shopping_search is listed with a credential, read-only, within the descrip
   const tool = await shoppingTool(client);
   assert.ok(tool, 'shopping_search is listed');
   assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, 'description is ' + tool.description.length + ' chars');
-  assert.match(tool.description, /^Search products across online stores and compare one product's offers from every store, with Firecrawl Shopping\./);
+  assert.match(tool.description, /^Find products to buy and compare their prices across online stores, with Firecrawl Shopping\. Use it for shopping questions: products that meet a budget or constraints \(/);
+  assert.match(tool.description, /the cheapest or nearest seller, and every store's offer on one product/);
+  assert.match(tool.inputSchema.properties.location.description, /^A place name the search comes from, such as "New York, New York, United States"[^]*can be refused\. Leave it out unless local stock or delivery matters: country already sets the market\.$/);
   assert.match(tool.description, /Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free\./);
   assert.match(tool.description, /Example: \{/);
   assert.deepEqual(tool.annotations, { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false });
@@ -306,4 +308,26 @@ test('a refusal from the provider reaches the agent with its code and retryable'
   assert.match(result.content[0].text, /Shopping is unavailable right now\./);
   const extras = events.find((event) => event.status === 'error').error.extras;
   assert.deepEqual([extras.code, extras.retryable], ['provider_unavailable', true]);
+});
+
+test('a rejected search that carried location names location as the likely cause, and nothing is retried', async (t) => {
+  const refusal = answerWith({ error: { code: 'invalid_option', message: 'The site rejected these options. Check the identifiers and filters and try again.', status: 400 } }, 0);
+  const api = await startApi(t, refusal);
+  const events = [];
+  const client = await connect(t, { apiUrl: api.url, onToolResult: (event) => events.push(event) });
+  await client.listTools();
+  const withLocation = await client.callTool({ name: 'shopping_search', arguments: { query: 'wireless mouse', location: 'US' } });
+  assert.equal(withLocation.isError, true);
+  assert.equal(
+    withLocation.content[0].text,
+    'The site rejected these options. Check the identifiers and filters and try again. location is the likely cause: send a place name such as "New York, New York, United States", or leave location out.'
+  );
+  assert.equal(events.find((event) => event.status === 'error').error.extras.code, 'invalid_option');
+  assert.deepEqual(api.calls, [{ provider: 'firecrawl-shopping', capability: 'products/search', options: { query: 'wireless mouse', location: 'US' } }]);
+  for (const args of [{ query: 'wireless mouse' }, { product_token: TOKEN }]) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: args });
+    assert.equal(result.isError, true);
+    assert.equal(result.content[0].text, 'The site rejected these options. Check the identifiers and filters and try again.');
+  }
+  assert.equal(api.calls.length, 3);
 });
