@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.44.0] - 2026-12-09
+
+### Added
+
+- `shopping_search`: product search across online stores and every store's offer on one product, through Alexandria's Firecrawl Shopping provider (`firecrawl-shopping`). `query` or `filters` (a `filter_token` from an earlier search) runs `products/search`; `product_token` from a search row runs `products/offers`, with `more_stores` and `next_page` for more stores. Read-only, 5 credits per call; an offers lookup whose token matches nothing is free. Listed for authenticated sessions, not on the search-only profile (#804).
+
 ## [3.43.0] - 2026-12-08
 
 ### Added

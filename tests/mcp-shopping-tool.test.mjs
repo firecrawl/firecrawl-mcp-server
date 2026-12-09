@@ -245,6 +245,7 @@ test('a call with nothing to look for, or search and offers inputs mixed, is ref
   assert.match(range.content[0].text, /min_price must not exceed max_price/);
   const country = await client.callTool({ name: 'shopping_search', arguments: { query: 'desk', country: 'zz' } });
   assert.equal(country.isError, true);
+  assert.match(country.content[0].text, /Invalid shopping_search arguments\. country: /);
   assert.equal(api.calls.length, 0);
 });
 
