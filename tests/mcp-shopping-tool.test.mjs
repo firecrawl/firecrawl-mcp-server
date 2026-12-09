@@ -1,0 +1,309 @@
+// shopping_search: registration, refusals, the one firecrawl-shopping call per
+// input, the absent-provider and terms errors, and both response shapes of the
+// provider against the listed output schema.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
+import { createFirecrawlMcpServer } from '../dist/server.js';
+import { getFreePort, startStdio } from './helpers/exchange-mcp.mjs';
+import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
+
+const TOKEN = 'eyJzeW50aGV0aWMiOiJ0b2tlbiJ9';
+
+// Synthetic answers in the shape products/search and products/offers return.
+const SEARCH_ROW = {
+  position: 1,
+  title: 'Example Over-Ear Headphones',
+  product_id: '1234567890',
+  product_token: TOKEN,
+  source: 'Example Store',
+  multiple_sources: true,
+  price: '$92.00',
+  extracted_price: 92,
+  old_price: '$120.00',
+  extracted_old_price: 120,
+  rating: 4.6,
+  reviews: 1800,
+  snippet: 'Good sound quality (512 user reviews)',
+  extensions: ['23% OFF'],
+  tag: '23% OFF',
+  delivery: 'Free delivery by Wed',
+  second_hand_condition: 'refurbished',
+  thumbnail: 'https://images.example.com/headphones.jpg',
+};
+const SEARCH_DATA = {
+  search_information: { query_displayed: 'headphones', total_results: 96, shopping_results_state: 'Results for exact spelling' },
+  shopping_results: [SEARCH_ROW],
+  filters: [{ type: 'Price', input_type: 'price_range', options: [{ text: 'Under $40', filter_token: 'CAESDRILEQAAAA' }] }],
+  source_url: null,
+};
+const OFFERS_DATA = {
+  found: true,
+  product: {
+    title: 'Example Over-Ear Headphones',
+    brand: 'Example',
+    rating: 4.6,
+    reviews: 1800,
+    price_range: '$749-$891',
+    critic_ratings: [{ name: 'Example Reviews', rating: 4.5, link: 'https://reviews.example.com/headphones' }],
+    stores: [
+      {
+        name: 'Example Store',
+        link: 'https://store.example.com/p/headphones',
+        title: 'Example Over-Ear Headphones (Black)',
+        price: '$799.00',
+        extracted_price: 799,
+        original_price: '$891.00',
+        extracted_original_price: 891,
+        discount: '10% off',
+        shipping: 'Free',
+        estimated_tax: '$64.00',
+        additional_costs: '+tax',
+        total: '$863.00',
+        extracted_total: 863,
+        rating: 4.9,
+        reviews: 110,
+        details_and_offers: ['In stock online', 'Free 30-day returns'],
+      },
+    ],
+    stores_next_page_token: 'c3RvcmVzLW5leHQtcGFnZQ',
+    about_the_product: { title: 'Example headphones', description: 'Over-ear wireless headphones.', link: 'https://example.com/headphones', displayed_link: 'example.com', features: [{ title: 'Battery', value: '30 hours' }] },
+    thumbnails: ['https://images.example.com/headphones-1.jpg'],
+  },
+  source_url: null,
+};
+const NOT_FOUND = { found: false, product: null, source_url: null };
+
+async function startApi(t, respond) {
+  const calls = [];
+  const bodies = [];
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    requests.push(req.method + ' ' + req.url);
+    bodies.push(body);
+    calls.push(...body.alexandria);
+    const { status = 200, json } = respond?.(body.alexandria) ?? {};
+    const data = (call) => (call.capability === 'products/offers' ? OFFERS_DATA : SEARCH_DATA);
+    res.writeHead(status, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(json ?? { success: true, data: { alexandria: body.alexandria.map((call) => ({ provider: call.provider, capability: call.capability, data: data(call) })), creditsCost: 5 } }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return { url: 'http://127.0.0.1:' + server.address().port, calls, bodies, requests };
+}
+
+const answerWith = (entry, creditsCost = 5) => (batch) => ({
+  json: { success: true, data: { alexandria: batch.map((call) => ({ provider: call.provider, capability: call.capability, ...entry })), creditsCost } },
+});
+
+async function connect(t, { onToolResult, ...options }, session = { authType: 'api-key', firecrawlApiKey: 'fc-test' }) {
+  const port = await getFreePort();
+  const instance = createFirecrawlMcpServer({ transport: 'httpStream', ...options, unstable_hooks: { authenticate: async () => session, onToolResult } });
+  await instance.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => instance.stop());
+  const client = new Client({ name: 'shopping-tool-test', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp')));
+  t.after(() => client.close());
+  return client;
+}
+
+const shoppingTool = async (client) => (await client.listTools()).tools.find((entry) => entry.name === 'shopping_search');
+
+test('shopping_search is listed with a credential, read-only, within the description budget', async (t) => {
+  const client = await connect(t, {});
+  const tool = await shoppingTool(client);
+  assert.ok(tool, 'shopping_search is listed');
+  assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, 'description is ' + tool.description.length + ' chars');
+  assert.match(tool.description, /^Search products across online stores and compare one product's offers from every store, with Firecrawl Shopping\./);
+  assert.match(tool.description, /Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free\./);
+  assert.match(tool.description, /Example: \{/);
+  assert.deepEqual(tool.annotations, { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false });
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), [
+    'query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale', 'product_token', 'more_stores', 'next_page',
+  ]);
+  assert.equal(tool.inputSchema.additionalProperties, false);
+  for (const key of Object.keys(tool.inputSchema.properties)) assert.ok(!('default' in tool.inputSchema.properties[key]), key);
+  // Clients that take tool schemas as function definitions refuse a top-level combinator.
+  for (const key of ['anyOf', 'oneOf', 'allOf']) assert.ok(!(key in tool.inputSchema), key);
+});
+
+test('shopping_search is listed over stdio with an API key and not to keyless sessions', async (t) => {
+  const { client } = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-test' });
+  const { tools } = await client.request('tools/list', {});
+  assert.ok(tools.some((tool) => tool.name === 'shopping_search'));
+  const keyless = await connect(t, {}, { authType: 'keyless' });
+  assert.ok(!(await keyless.listTools()).tools.some((tool) => tool.name === 'shopping_search'));
+});
+
+test('the listed output schema names every field and forbids others', async (t) => {
+  const client = await connect(t, {});
+  const { outputSchema } = await shoppingTool(client);
+  assert.equal(outputSchema.additionalProperties, false);
+  assert.deepEqual(Object.keys(outputSchema.properties), [
+    'mode', 'search_information', 'shopping_results', 'filters', 'found', 'product', 'source_url', 'credits',
+  ]);
+  assert.deepEqual(Object.keys(outputSchema.properties.shopping_results.items.properties), Object.keys(SEARCH_ROW));
+  const product = outputSchema.properties.product.anyOf.find((entry) => entry.type === 'object');
+  assert.deepEqual(Object.keys(product.properties.stores.items.properties).sort(), Object.keys(OFFERS_DATA.product.stores[0]).sort());
+});
+
+test('a search sends one products/search call and an offers lookup one products/offers call', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  const search = { query: 'standing desk', country: 'uk', language: 'en-gb', location: 'London, England, United Kingdom', min_price: 100, max_price: 400, sort: 'price_low_to_high', free_shipping: true, on_sale: true };
+  const inputs = [search, { filters: 'CAESDRILEQAAAA' }, { product_token: TOKEN }, { product_token: TOKEN, more_stores: true, next_page: 'c3RvcmVzLW5leHQtcGFnZQ' }];
+  for (const input of inputs) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: input });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+  }
+  assert.deepEqual(api.calls, [
+    { provider: 'firecrawl-shopping', capability: 'products/search', options: search },
+    { provider: 'firecrawl-shopping', capability: 'products/search', options: { filters: 'CAESDRILEQAAAA' } },
+    { provider: 'firecrawl-shopping', capability: 'products/offers', options: { product_token: TOKEN } },
+    { provider: 'firecrawl-shopping', capability: 'products/offers', options: { product_token: TOKEN, more_stores: true, next_page: 'c3RvcmVzLW5leHQtcGFnZQ' } },
+  ]);
+  assert.deepEqual(api.requests, inputs.map(() => 'POST /v2/scrape'));
+  assert.equal(api.bodies[0].timeout, 60000);
+});
+
+test('both answers fit the listed output schema and come back with the mode and credits', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  const validate = new AjvJsonSchemaValidator().getValidator((await shoppingTool(client)).outputSchema);
+  for (const [args, data, mode] of [
+    [{ query: 'headphones' }, SEARCH_DATA, 'search'],
+    [{ product_token: TOKEN }, OFFERS_DATA, 'offers'],
+  ]) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: args });
+    assert.notEqual(result.isError, true, JSON.stringify(result.content));
+    const expected = { mode, ...data, credits: 5 };
+    const listed = validate(expected);
+    assert.ok(listed.valid, mode + ': ' + listed.errorMessage);
+    assert.deepEqual(result.structuredContent, expected, mode);
+    assert.equal(result.content[0].text, JSON.stringify(expected), mode);
+  }
+});
+
+test('an offers lookup that matches nothing comes back found false, not as an error', async (t) => {
+  const api = await startApi(t, answerWith({ data: NOT_FOUND }, 0));
+  const client = await connect(t, { apiUrl: api.url });
+  await client.listTools();
+  const result = await client.callTool({ name: 'shopping_search', arguments: { product_token: TOKEN } });
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent, { mode: 'offers', ...NOT_FOUND, credits: 0 });
+});
+
+test('sections outside the contract are left out of the answer, in the text too', async (t) => {
+  const extra = { title: 'Review', items: [{ snippet: 'x'.repeat(5000) }] };
+  const data = {
+    ...OFFERS_DATA,
+    product: { ...OFFERS_DATA.product, top_insights: [extra], user_reviews: [extra], videos: [extra], stores: [{ ...OFFERS_DATA.product.stores[0], logo: 'https://images.example.com/logo.png' }] },
+  };
+  const api = await startApi(t, answerWith({ data }));
+  const client = await connect(t, { apiUrl: api.url });
+  await client.listTools();
+  const result = await client.callTool({ name: 'shopping_search', arguments: { product_token: TOKEN } });
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent, { mode: 'offers', ...OFFERS_DATA, credits: 5 });
+  assert.equal(result.content[0].text, JSON.stringify(result.structuredContent));
+  assert.doesNotMatch(result.content[0].text, /top_insights|user_reviews|videos|logo/);
+});
+
+test('conversationId and objective are accepted and not sent, and near-miss shapes are repaired', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  const result = await client.callTool({ name: 'shopping_search', arguments: { conversationId: 'c-1', objective: 'Compare desk prices', query: 'standing desk', max_price: '400' } });
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.deepEqual(api.calls[0].options, { query: 'standing desk', max_price: 400 });
+  assert.ok(!JSON.stringify(api.bodies).includes('c-1') && !JSON.stringify(api.bodies).includes('Compare desk prices'));
+});
+
+test('a call with nothing to look for, or search and offers inputs mixed, is refused and reaches no API', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  for (const args of [{}, { objective: 'Find a desk' }, { max_price: 400, sort: 'price_low_to_high' }, { query: '  ' }]) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: args });
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.match(result.content[0].text, /Give query \(what to shop for\) or filters from an earlier search to search products, or a product_token/);
+  }
+  const mixed = await client.callTool({ name: 'shopping_search', arguments: { product_token: TOKEN, query: 'desk', max_price: 400 } });
+  assert.equal(mixed.isError, true);
+  assert.match(mixed.content[0].text, /product_token reads one product's store offers and takes only more_stores and next_page; query, max_price belong to a search/);
+  const paging = await client.callTool({ name: 'shopping_search', arguments: { query: 'desk', more_stores: true } });
+  assert.equal(paging.isError, true);
+  assert.match(paging.content[0].text, /more_stores needs product_token/);
+  const unknown = await client.callTool({ name: 'shopping_search', arguments: { query: 'desk', store: 'Walmart' } });
+  assert.equal(unknown.isError, true);
+  assert.match(unknown.content[0].text, /unknown field store; takes query, filters, country/);
+  const range = await client.callTool({ name: 'shopping_search', arguments: { query: 'desk', min_price: 300, max_price: 100 } });
+  assert.equal(range.isError, true);
+  assert.match(range.content[0].text, /min_price must not exceed max_price/);
+  const country = await client.callTool({ name: 'shopping_search', arguments: { query: 'desk', country: 'zz' } });
+  assert.equal(country.isError, true);
+  assert.equal(api.calls.length, 0);
+});
+
+for (const [where, respond] of [
+  ['the API refuses the request', () => ({ status: 404, json: { success: false, error: 'Unknown provider "firecrawl-shopping".', code: 'unknown_provider' } })],
+  ['the call comes back with unknown_provider', answerWith({ error: { code: 'unknown_provider', message: 'Unknown provider "firecrawl-shopping".', status: 404 } }, 0)],
+  ['the call comes back with unknown_capability', answerWith({ error: { code: 'unknown_capability', message: 'Unknown capability "products/search" on firecrawl-shopping.', status: 404 } }, 0)],
+]) {
+  test('an API without the provider gives a clear not-available error: ' + where, async (t) => {
+    const api = await startApi(t, respond);
+    const events = [];
+    const client = await connect(t, { apiUrl: api.url, onToolResult: (event) => events.push(event) });
+    // Listing first makes the client check the answer against the output schema, as agents' clients do.
+    await client.listTools();
+    const result = await client.callTool({ name: 'shopping_search', arguments: { query: 'standing desk' } });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /shopping_search is not available yet on this deployment/);
+    assert.doesNotMatch(result.content[0].text, /output schema|structured/i);
+    assert.equal(events.find((event) => event.status === 'error').error.extras.code, 'shopping_search_unavailable');
+    assert.equal(api.calls.length, 1);
+  });
+}
+
+test('a terms requirement reaches the agent with the provider terms to read', async (t) => {
+  const terms = { success: false, error: 'Terms required.', code: 'THIRD_PARTY_DATA_TERMS_REQUIRED', requiresAction: { type: 'accept_terms', terms: 'firecrawl-shopping', version: '1', url: 'https://example.com/terms' } };
+  const api = await startApi(t, () => ({ status: 403, json: terms }));
+  const events = [];
+  const client = await connect(t, { apiUrl: api.url, onToolResult: (event) => events.push(event) });
+  await client.listTools();
+  const result = await client.callTool({ name: 'shopping_search', arguments: { query: 'standing desk' } });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /An organization admin must accept the firecrawl-shopping provider's terms/);
+  assert.match(result.content[0].text, /call shopping_search again with the identical payload/);
+  const extras = events.find((event) => event.status === 'error').error.extras;
+  assert.equal(extras.code, 'THIRD_PARTY_DATA_TERMS_REQUIRED');
+  assert.deepEqual(extras.nextTool.arguments.alexandria, [{ provider: 'firecrawl', capability: 'terms/show', options: { provider: 'firecrawl-shopping' } }]);
+  assert.equal(api.calls.length, 1);
+});
+
+test('a provider disabled for the organization points to its terms and access settings', async (t) => {
+  const api = await startApi(t, () => ({ status: 403, json: { success: false, error: 'Access to firecrawl-shopping is disabled for this organization.' } }));
+  const events = [];
+  const client = await connect(t, { apiUrl: api.url, onToolResult: (event) => events.push(event) });
+  await client.listTools();
+  const result = await client.callTool({ name: 'shopping_search', arguments: { product_token: TOKEN } });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /^Access to firecrawl-shopping is disabled for this organization\. Read the provider terms/);
+  const extras = events.find((event) => event.status === 'error').error.extras;
+  assert.deepEqual(extras.nextTool.arguments.alexandria, [{ provider: 'firecrawl', capability: 'terms/show', options: { provider: 'firecrawl-shopping' } }]);
+});
+
+test('a refusal from the provider reaches the agent with its code and retryable', async (t) => {
+  const api = await startApi(t, answerWith({ error: { code: 'provider_unavailable', message: 'Shopping is unavailable right now.' } }, 0));
+  const events = [];
+  const client = await connect(t, { apiUrl: api.url, onToolResult: (event) => events.push(event) });
+  await client.listTools();
+  const result = await client.callTool({ name: 'shopping_search', arguments: { query: 'standing desk' } });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /Shopping is unavailable right now\./);
+  const extras = events.find((event) => event.status === 'error').error.extras;
+  assert.deepEqual([extras.code, extras.retryable], ['provider_unavailable', true]);
+});
