@@ -8179,7 +8179,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_search@0159a3dac2a7": {
+  "firecrawl_search@0e6d694d0c0e": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8212,10 +8212,6 @@
         },
         "highlights": {
           "description": "Return query-relevant page excerpts for web and news results when available (default). Highlights appear in web `description` and news `snippet`; otherwise, original snippets are returned. Set to false to keep the original search snippets.",
-          "type": "boolean"
-        },
-        "enrichment": {
-          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
           "type": "boolean"
         },
         "limit": {
@@ -8312,6 +8308,10 @@
               "zdr"
             ]
           }
+        },
+        "enrichment": {
+          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
+          "type": "boolean"
         },
         "scrapeOptions": {
           "description": "Fetches the full page of every web result in the same call, and each fetched result is billed as a scrape. Leave it unset unless the task needs the full text of a few results: highlights usually answer, and firecrawl_scrape can fetch only the URLs you need. These fetches ignore maxAge, so use firecrawl_scrape for a live fetch. scrapeOptions fetches web pages, never Alexandria provider tools.",
@@ -8556,7 +8556,7 @@
           ]
         },
         "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, `alexandria`, and optional `additionalResults`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
         },
         "error": {
           "description": "Error message or error object when the call did not succeed."
@@ -8610,7 +8610,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@50b62cea636f": {
+  "firecrawl_search@48960c7d0644": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8643,10 +8643,6 @@
         },
         "highlights": {
           "description": "Return query-relevant page excerpts for web and news results when available (default). Highlights appear in web `description` and news `snippet`; otherwise, original snippets are returned. Set to false to keep the original search snippets.",
-          "type": "boolean"
-        },
-        "enrichment": {
-          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
           "type": "boolean"
         },
         "limit": {
@@ -8743,6 +8739,10 @@
               "zdr"
             ]
           }
+        },
+        "enrichment": {
+          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
+          "type": "boolean"
         },
         "scrapeOptions": {
           "description": "Fetches the full page of every web result in the same call, and each fetched result is billed as a scrape. Leave it unset unless the task needs the full text of a few results: highlights usually answer, and firecrawl_scrape can fetch only the URLs you need. These fetches ignore maxAge, so use firecrawl_scrape for a live fetch. scrapeOptions fetches web pages, never Alexandria provider tools.",
@@ -8935,7 +8935,7 @@
           ]
         },
         "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, `alexandria`, and optional `additionalResults`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
         },
         "error": {
           "description": "Error message or error object when the call did not succeed."
@@ -8989,7 +8989,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@dd8c9722cd08": {
+  "firecrawl_search@ca0780361d15": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -9022,10 +9022,6 @@
         },
         "highlights": {
           "description": "Return query-relevant page excerpts for web and news results when available (default). Highlights appear in web `description` and news `snippet`; otherwise, original snippets are returned. Set to false to keep the original search snippets.",
-          "type": "boolean"
-        },
-        "enrichment": {
-          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
           "type": "boolean"
         },
         "limit": {
@@ -9147,7 +9143,7 @@
           ]
         },
         "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, `alexandria`, and optional `additionalResults`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
         },
         "error": {
           "description": "Error message or error object when the call did not succeed."

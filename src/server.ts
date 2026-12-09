@@ -2171,6 +2171,12 @@ Returns result groups in \`data\` and an operation \`id\`.
     parameters: z
       .object({
         ...searchFields,
+        enrichment: z
+          .boolean()
+          .optional()
+          .describe(
+            'Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.'
+          ),
         scrapeOptions: scrapeParamsSchema
           .omit({ url: true, zeroDataRetention: true })
           .extend(SAFE_MODE ? { profile: readOnlyProfileSchema } : {})
