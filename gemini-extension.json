@@ -1,11 +1,11 @@
 {
   "name": "firecrawl",
-  "version": "3.42.0",
+  "version": "3.43.0",
   "description": "Firecrawl MCP server. Search, scrape and interact with the web, plus Firecrawl Alexandria, our library of everything else.",
   "mcpServers": {
     "firecrawl": {
       "command": "npx",
-      "args": ["-y", "firecrawl-mcp@3.42.0"],
+      "args": ["-y", "firecrawl-mcp@3.43.0"],
       "env": {
         "FIRECRAWL_API_KEY": "${FIRECRAWL_API_KEY}"
       }
