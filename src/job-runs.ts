@@ -115,6 +115,73 @@ const jobOpSchema = z.object({
     .describe('Optional tag to group operations for filtered status checks or exports.'),
 });
 
+const jobExportFormatSchema = z
+  .enum(['json', 'jsonl', 'csv', 'tsv', 'markdown', 'xlsx', 'zip'])
+  .default('markdown')
+  .describe('Output filetype (default "markdown").');
+
+const jobExportOptionsSchema = z.object({
+  format: jobExportFormatSchema,
+  tag: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('Export only operations with this tag.'),
+  status: z
+    .enum(['completed', 'all'])
+    .optional()
+    .describe('Include only completed ops (default) or all ops.'),
+  columns: z
+    .array(z.string().min(1).max(64))
+    .max(50)
+    .optional()
+    .describe('Optional column subset for csv, tsv, or xlsx.'),
+  inline: z
+    .boolean()
+    .optional()
+    .describe('Return raw text content inline for text formats up to 2 MB (defaults to true for text formats).'),
+});
+
+type JobExportOptions = z.infer<typeof jobExportOptionsSchema>;
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function runInlineExport(
+  api: JobRunsApiConfig,
+  session: SessionData | undefined,
+  origin: string,
+  jobId: string,
+  options: JobExportOptions
+): Promise<unknown> {
+  try {
+    const exported = await jobsRequest(
+      api,
+      session,
+      origin,
+      `/jobs/${encodeURIComponent(jobId)}/export`,
+      {
+        method: 'POST',
+        body: {
+          format: options.format,
+          tag: options.tag,
+          status: options.status,
+          columns: options.columns,
+          inline: options.inline,
+        },
+      }
+    );
+    return isPlainRecord(exported) ? exported.export : undefined;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new UserError(
+      `Job ${jobId} operations completed, but inline export failed: ${detail}. Retry with firecrawl_job_export using jobId "${jobId}".`
+    );
+  }
+}
+
 async function jobsRequest(
   api: JobRunsApiConfig,
   session: SessionData | undefined,
@@ -230,10 +297,30 @@ export function registerJobRunTools(
         .max(500)
         .optional()
         .describe('Maximum parallel workers for initial ops (default 100, scales up to team concurrency limit, max 500).'),
+      export: jobExportOptionsSchema
+        .optional()
+        .describe('Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.'),
     }),
     execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
       const origin = requestOrigin(mcpClient, session);
-      const { label, metadata, ops, async: asyncMode, concurrency } = args;
+      const {
+        label,
+        metadata,
+        ops,
+        async: asyncMode,
+        concurrency,
+        export: exportOptions,
+      } = args;
+      if (exportOptions && asyncMode) {
+        throw new UserError(
+          'export cannot be combined with async: true; wait for completion with firecrawl_job_status(wait: true) and call firecrawl_job_export.'
+        );
+      }
+      if (exportOptions && (!ops || ops.length === 0)) {
+        throw new UserError(
+          'export requires initial ops on firecrawl_job_create.'
+        );
+      }
       const body: Record<string, unknown> = {};
       if (label !== undefined) body.label = label;
       if (metadata !== undefined) body.metadata = metadata;
@@ -244,6 +331,22 @@ export function registerJobRunTools(
         method: 'POST',
         body,
       });
+      if (exportOptions && isPlainRecord(data)) {
+        const jobObj = isPlainRecord(data.job) ? data.job : undefined;
+        const createdJobId = typeof jobObj?.id === 'string' ? jobObj.id : undefined;
+        if (createdJobId) {
+          const exportArtifact = await runInlineExport(
+            api,
+            session,
+            origin,
+            createdJobId,
+            exportOptions
+          );
+          if (exportArtifact !== undefined) {
+            return structuredText({ ...data, export: exportArtifact });
+          }
+        }
+      }
       return structuredText(data);
     },
   });
@@ -259,7 +362,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, and non-blocking async execution.',
+      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: z
@@ -288,10 +391,24 @@ export function registerJobRunTools(
         .max(500)
         .optional()
         .describe('Maximum parallel workers for this batch (default 100, scales up to team concurrency limit, max 500).'),
+      export: jobExportOptionsSchema
+        .optional()
+        .describe('Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.'),
     }),
     execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
       const origin = requestOrigin(mcpClient, session);
-      const { jobId, ops, async: asyncMode, concurrency } = args;
+      const {
+        jobId,
+        ops,
+        async: asyncMode,
+        concurrency,
+        export: exportOptions,
+      } = args;
+      if (exportOptions && asyncMode) {
+        throw new UserError(
+          'export cannot be combined with async: true; wait for completion with firecrawl_job_status(wait: true) and call firecrawl_job_export.'
+        );
+      }
       const body: Record<string, unknown> = { ops };
       if (asyncMode !== undefined) body.async = asyncMode;
       if (concurrency !== undefined) body.concurrency = concurrency;
@@ -305,6 +422,18 @@ export function registerJobRunTools(
           body,
         }
       );
+      if (exportOptions && isPlainRecord(data)) {
+        const exportArtifact = await runInlineExport(
+          api,
+          session,
+          origin,
+          jobId,
+          exportOptions
+        );
+        if (exportArtifact !== undefined) {
+          return structuredText({ ...data, export: exportArtifact });
+        }
+      }
       return structuredText(data);
     },
   });
@@ -412,16 +541,14 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Export results from a Firecrawl job as json, jsonl, csv, tsv, markdown, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.',
+      'Export results from a Firecrawl job as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.',
     outputSchema: jobExportOutputSchema,
     parameters: z.object({
       jobId: z
         .string()
         .min(1)
         .describe('Opaque job_... ID to export.'),
-      format: z
-        .enum(['json', 'jsonl', 'csv', 'tsv', 'markdown', 'xlsx', 'zip'])
-        .describe('Output filetype.'),
+      format: jobExportFormatSchema,
       tag: z
         .string()
         .min(1)

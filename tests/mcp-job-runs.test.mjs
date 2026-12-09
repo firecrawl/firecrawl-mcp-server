@@ -97,17 +97,23 @@ async function startFakeJobsApi(t) {
     }
 
     if (req.method === 'POST' && req.url?.endsWith('/export')) {
+      const format = body?.format ?? 'markdown';
+      const ext = format === 'markdown' ? 'md' : format;
+      const sampleContent =
+        format === 'markdown'
+          ? '# Firecrawl Job job_0123456789abcdef01234567\n\nhttps://example.com\n'
+          : 'title,url\nTest,https://example.com\n';
       res.end(
         JSON.stringify({
           success: true,
           export: {
             id: 'exp_0123456789abcdef01234567',
-            format: body?.format ?? 'csv',
-            filename: 'job_0123456789abcdef01234567.csv',
-            bytes: 64,
+            format,
+            filename: `job_0123456789abcdef01234567.${ext}`,
+            bytes: sampleContent.length,
             rowCount: 2,
             downloadPath: '/v2/jobs/job_0123456789abcdef01234567/exports/exp_0123456789abcdef01234567',
-            ...(body?.inline ? { content: 'title,url\nTest,https://example.com\n' } : {}),
+            ...(body?.inline !== false ? { content: sampleContent } : {}),
           },
           job: { id: 'job_0123456789abcdef01234567', status: 'completed' },
         })
@@ -281,7 +287,57 @@ test('firecrawl_job_create, firecrawl_job_run, firecrawl_job_status (including p
   });
   assert.equal(badListLimit.isError, true);
 
-  // 4. Export CSV inline.
+  // 4. Inline export on firecrawl_job_run (defaults to markdown) and firecrawl_job_create.
+  const runAndExport = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      ops: [{ op: 'scrape', url: 'https://example.com/report', tag: 'report' }],
+      export: {},
+    },
+  });
+  assert.equal(runAndExport.isError, undefined);
+  assert.equal(runAndExport.structuredContent.export.format, 'markdown');
+  assert.ok(runAndExport.structuredContent.export.content.includes('https://example.com'));
+  assert.equal(api.seen.at(-1).url, '/v2/jobs/job_0123456789abcdef01234567/export');
+  assert.equal(api.seen.at(-1).body.format, 'markdown');
+
+  const createAndExport = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: {
+      label: 'one-shot-csv',
+      ops: [{ op: 'pipe', query: 'firecrawl', scrapeTop: 2 }],
+      export: { format: 'csv', inline: true },
+    },
+  });
+  assert.equal(createAndExport.isError, undefined);
+  assert.equal(createAndExport.structuredContent.export.format, 'csv');
+
+  // Reject export combined with async: true or empty firecrawl_job_create.
+  const badAsyncExport = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      ops: [{ op: 'scrape', url: 'https://example.com/async' }],
+      async: true,
+      export: {},
+    },
+  });
+  assert.equal(badAsyncExport.isError, true);
+
+  const badEmptyCreateExport = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { label: 'empty', export: {} },
+  });
+  assert.equal(badEmptyCreateExport.isError, true);
+
+  // 5. Standalone firecrawl_job_export defaults to markdown and also supports csv.
+  const defaultExport = await client.callTool({
+    name: 'firecrawl_job_export',
+    arguments: { jobId: 'job_0123456789abcdef01234567' },
+  });
+  assert.equal(defaultExport.structuredContent.export.format, 'markdown');
+
   const exportRes = await client.callTool({
     name: 'firecrawl_job_export',
     arguments: {

@@ -3457,7 +3457,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_create@ace4ec404fc3": {
+  "firecrawl_job_create@8efda0fbb74a": {
     "annotations": {
       "title": "Create a Firecrawl job",
       "readOnlyHint": false,
@@ -3606,6 +3606,55 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500
+        },
+        "export": {
+          "description": "Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "Output filetype (default \"markdown\").",
+              "default": "markdown",
+              "type": "string",
+              "enum": [
+                "json",
+                "jsonl",
+                "csv",
+                "tsv",
+                "markdown",
+                "xlsx",
+                "zip"
+              ]
+            },
+            "tag": {
+              "description": "Export only operations with this tag.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "status": {
+              "description": "Include only completed ops (default) or all ops.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "all"
+              ]
+            },
+            "columns": {
+              "description": "Optional column subset for csv, tsv, or xlsx.",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "inline": {
+              "description": "Return raw text content inline for text formats up to 2 MB (defaults to true for text formats).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "additionalProperties": false
@@ -3638,12 +3687,15 @@
         },
         "data": {
           "description": "Drop-in operation results when initial `ops` ran synchronously."
+        },
+        "export": {
+          "description": "Generated export artifact when `export` was requested alongside synchronous initial `ops`."
         }
       },
       "additionalProperties": false
     }
   },
-  "firecrawl_job_export@77b185920b0f": {
+  "firecrawl_job_export@38bef5792ec1": {
     "annotations": {
       "title": "Export Firecrawl job results",
       "readOnlyHint": false,
@@ -3652,7 +3704,7 @@
       "destructiveHint": false
     },
     "title": "Export Firecrawl job results",
-    "description": "Export results from a Firecrawl job as json, jsonl, csv, tsv, markdown, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.",
+    "description": "Export results from a Firecrawl job as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3663,7 +3715,8 @@
           "minLength": 1
         },
         "format": {
-          "description": "Output filetype.",
+          "description": "Output filetype (default \"markdown\").",
+          "default": "markdown",
           "type": "string",
           "enum": [
             "json",
@@ -3705,8 +3758,7 @@
         }
       },
       "required": [
-        "jobId",
-        "format"
+        "jobId"
       ],
       "additionalProperties": false
     },
@@ -3740,7 +3792,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@f811a4f83698": {
+  "firecrawl_job_run@39f4493619e3": {
     "annotations": {
       "title": "Run Firecrawl job operations",
       "readOnlyHint": false,
@@ -3749,7 +3801,7 @@
       "destructiveHint": false
     },
     "title": "Run Firecrawl job operations",
-    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, and non-blocking async execution.",
+    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3880,6 +3932,55 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500
+        },
+        "export": {
+          "description": "Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "Output filetype (default \"markdown\").",
+              "default": "markdown",
+              "type": "string",
+              "enum": [
+                "json",
+                "jsonl",
+                "csv",
+                "tsv",
+                "markdown",
+                "xlsx",
+                "zip"
+              ]
+            },
+            "tag": {
+              "description": "Export only operations with this tag.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "status": {
+              "description": "Include only completed ops (default) or all ops.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "all"
+              ]
+            },
+            "columns": {
+              "description": "Optional column subset for csv, tsv, or xlsx.",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "inline": {
+              "description": "Return raw text content inline for text formats up to 2 MB (defaults to true for text formats).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         }
       },
       "required": [
@@ -3916,6 +4017,9 @@
         },
         "data": {
           "description": "Drop-in operation results when `async` is false."
+        },
+        "export": {
+          "description": "Generated export artifact when `export` was requested alongside synchronous ops."
         }
       },
       "additionalProperties": false
