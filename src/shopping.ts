@@ -47,7 +47,7 @@ const shoppingParameters = z.strictObject({
     .max(200)
     .optional()
     .describe(
-      'A place name the search comes from, such as "New York, New York, United States" or "Austin, Texas, United States". A two-letter code such as "US" or a city with a ZIP code can be refused. Leave it out unless local stock or delivery matters: country already sets the market.'
+      'A place name the search comes from, such as "New York, New York, United States" or "Austin, Texas, United States". Leave it out unless local stock or delivery matters: country already sets the market.'
     ),
   min_price: z.number().min(0).optional().describe("Lowest price, in the country's currency."),
   max_price: z.number().min(0).optional().describe("Highest price, in the country's currency."),

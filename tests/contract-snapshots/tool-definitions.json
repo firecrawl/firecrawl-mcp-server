@@ -10833,7 +10833,7 @@
       "additionalProperties": false
     }
   },
-  "shopping_search@fb15c706ef4a": {
+  "shopping_search@2fff0c476926": {
     "annotations": {
       "title": "Search products and store offers",
       "readOnlyHint": true,
@@ -10879,7 +10879,7 @@
           "type": "string"
         },
         "location": {
-          "description": "A place name the search comes from, such as \"New York, New York, United States\" or \"Austin, Texas, United States\". A two-letter code such as \"US\" or a city with a ZIP code can be refused. Leave it out unless local stock or delivery matters: country already sets the market.",
+          "description": "A place name the search comes from, such as \"New York, New York, United States\" or \"Austin, Texas, United States\". Leave it out unless local stock or delivery matters: country already sets the market.",
           "type": "string",
           "maxLength": 200
         },
