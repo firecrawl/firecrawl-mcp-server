@@ -2957,6 +2957,25 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
               'longer `description`.'
           ),
         querySuggestions: z.string().max(2000).optional(),
+        enrichmentHelpful: z
+          .boolean()
+          .optional()
+          .describe(
+            'Whether structured supplemental records in `data.additionalResults` were helpful, when present.'
+          ),
+        additionalResultsFeedback: z
+          .array(
+            z.object({
+              index: z.number().int().nonnegative().max(50),
+              helpful: z.boolean(),
+              reason: z.string().max(500).optional(),
+            })
+          )
+          .max(25)
+          .optional()
+          .describe(
+            'Optional per-item feedback on entries in `data.additionalResults`, keyed by 0-based index.'
+          ),
       }),
       execute: async (
         args: unknown,
@@ -2971,6 +2990,8 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           valuableResults,
           missingContent,
           querySuggestions,
+          enrichmentHelpful,
+          additionalResultsFeedback,
         } = args as {
           searchId: string;
           rating: 'good' | 'bad' | 'partial';
@@ -2982,6 +3003,12 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           }[];
           missingContent?: { topic: string; description?: string }[];
           querySuggestions?: string;
+          enrichmentHelpful?: boolean;
+          additionalResultsFeedback?: {
+            index: number;
+            helpful: boolean;
+            reason?: string;
+          }[];
         };
 
         if (searchId.trim() === '') {
@@ -3011,6 +3038,12 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           body.missingContent = missingContent;
         }
         if (querySuggestions) body.querySuggestions = querySuggestions;
+        if (enrichmentHelpful !== undefined) {
+          body.enrichmentHelpful = enrichmentHelpful;
+        }
+        if (additionalResultsFeedback && additionalResultsFeedback.length > 0) {
+          body.additionalResultsFeedback = additionalResultsFeedback;
+        }
 
         const headers: Record<string, string> = {
           ...originHeaders(origin),
@@ -3068,7 +3101,9 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             parsed?.feedbackErrorCode === 'INVALID_BODY' &&
             rating === 'good' &&
             !valuableResults?.length &&
-            !valuableSources?.length;
+            !valuableSources?.length &&
+            enrichmentHelpful === undefined &&
+            !additionalResultsFeedback?.length;
           return structuredText({
             success: false,
             status: response.status,

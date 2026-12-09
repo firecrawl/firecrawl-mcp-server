@@ -69,6 +69,12 @@ export const searchToolBaseFields = {
     .describe(
       'Return query-relevant page excerpts for web and news results when available (default). Highlights appear in web `description` and news `snippet`; otherwise, original snippets are returned. Set to false to keep the original search snippets.'
     ),
+  enrichment: z
+    .boolean()
+    .optional()
+    .describe(
+      'Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.'
+    ),
   limit: z.number().int().min(1).max(100).optional(),
   tbs: z.string().optional(),
   filter: z.string().optional(),

@@ -107,6 +107,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         sources,
         categories,
         highlights,
+        enrichment,
         enterprise,
         domainTools,
         toolDetail,
@@ -123,6 +124,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         sources?: Array<string | { type: string }>;
         categories?: string[];
         highlights?: boolean;
+        enrichment?: boolean;
         enterprise?: string[];
       };
 
@@ -152,6 +154,7 @@ Returns result groups in \`data\` and an operation \`id\`.
           sources: searchSources,
           categories,
           highlights,
+          enrichment,
           enterprise,
           toolDetail: toolDetail ?? 'compact',
           domainTools:
