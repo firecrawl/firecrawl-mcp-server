@@ -17,18 +17,19 @@ async function startFakeJobsApi(t) {
     res.writeHead(200, { 'content-type': 'application/json' });
 
     if (req.method === 'POST' && req.url === '/v2/jobs') {
+      const hasOps = Array.isArray(body?.ops) && body.ops.length > 0;
       res.end(
         JSON.stringify({
           success: true,
           job: {
             id: 'job_0123456789abcdef01234567',
             label: body?.label ?? null,
-            status: body?.async ? 'running' : 'completed',
+            status: !hasOps ? 'idle' : body?.async ? 'running' : 'completed',
             counts: { total: body?.ops?.length ?? 0, completed: body?.async ? 0 : body?.ops?.length ?? 0 },
-            pricing: { billingMode: 'free', listCredits: 2, billedCredits: 0, discountCredits: 2 },
+            pricing: { billingMode: 'tiered', listCredits: hasOps ? 2 : 0, billedCredits: hasOps ? 2 : 0, discountCredits: 0 },
           },
-          ops: [{ id: 'op_1', op: body?.ops?.[0]?.op ?? 'scrape', status: body?.async ? 'queued' : 'completed' }],
-          ...(body?.async ? {} : { data: [{ markdown: '# Hello from job' }] }),
+          ops: hasOps ? [{ id: 'op_1', op: body.ops[0].op, status: body?.async ? 'queued' : 'completed' }] : [],
+          ...(hasOps && !body?.async ? { data: [{ markdown: '# Hello from job' }] } : {}),
         })
       );
       return;
@@ -170,7 +171,13 @@ test('job run tools are listed for authenticated sessions within description bud
   const authed = await connect(t, api.url);
   const { tools } = await authed.listTools();
 
-  for (const name of ['firecrawl_job_run', 'firecrawl_job_status', 'firecrawl_job_export']) {
+  const expectedTools = [
+    'firecrawl_job_create',
+    'firecrawl_job_run',
+    'firecrawl_job_status',
+    'firecrawl_job_export',
+  ];
+  for (const name of expectedTools) {
     const tool = tools.find((entry) => entry.name === name);
     assert.ok(tool, name + ' is listed');
     assert.ok(
@@ -182,6 +189,15 @@ test('job run tools are listed for authenticated sessions within description bud
     }
   }
 
+  // Verify MCP annotations: status is strictly read-only, write tools are non-destructive and non-idempotent.
+  const statusTool = tools.find((entry) => entry.name === 'firecrawl_job_status');
+  const exportTool = tools.find((entry) => entry.name === 'firecrawl_job_export');
+  const runTool = tools.find((entry) => entry.name === 'firecrawl_job_run');
+  assert.equal(statusTool.annotations.readOnlyHint, true);
+  assert.equal(statusTool.annotations.destructiveHint, false);
+  assert.equal(exportTool.annotations.readOnlyHint, false);
+  assert.ok(runTool.inputSchema.required.includes('jobId'));
+
   // Phase 1 leaves existing search/scrape tool schemas untouched.
   const search = tools.find((entry) => entry.name === 'firecrawl_search');
   const scrape = tools.find((entry) => entry.name === 'firecrawl_scrape');
@@ -190,30 +206,51 @@ test('job run tools are listed for authenticated sessions within description bud
 
   const keyless = await connect(t, api.url, { authType: 'keyless' });
   const keylessTools = (await keyless.listTools()).tools;
-  assert.ok(!keylessTools.some((entry) => entry.name === 'firecrawl_job_run'));
-  assert.ok(!keylessTools.some((entry) => entry.name === 'firecrawl_job_status'));
-  assert.ok(!keylessTools.some((entry) => entry.name === 'firecrawl_job_export'));
+  for (const name of expectedTools) {
+    assert.ok(!keylessTools.some((entry) => entry.name === name));
+  }
 });
 
-test('firecrawl_job_run, firecrawl_job_status (including pagination), and firecrawl_job_export work end to end', async (t) => {
+test('firecrawl_job_create, firecrawl_job_run, firecrawl_job_status (including pagination), and firecrawl_job_export work end to end', async (t) => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url);
 
-  // 1. Run a labelled pipe job.
-  const runRes = await client.callTool({
-    name: 'firecrawl_job_run',
+  // 1. Create an empty job upfront, and also create with initial pipe ops.
+  const emptyCreate = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { label: 'fanout-job', metadata: { owner: 'agent-1' } },
+  });
+  assert.equal(emptyCreate.isError, undefined);
+  assert.equal(emptyCreate.structuredContent.job.id, 'job_0123456789abcdef01234567');
+  assert.equal(emptyCreate.structuredContent.job.status, 'idle');
+  assert.equal(api.seen[0].method, 'POST');
+  assert.equal(api.seen[0].url, '/v2/jobs');
+
+  const createWithOps = await client.callTool({
+    name: 'firecrawl_job_create',
     arguments: {
-      jobId: 'new',
       label: 'market-scan',
       ops: [{ op: 'pipe', query: 'firecrawl docs', scrapeTop: 3, tag: 'research' }],
     },
   });
-  assert.equal(runRes.isError, undefined);
-  assert.equal(runRes.structuredContent.job.id, 'job_0123456789abcdef01234567');
-  assert.equal(api.seen[0].method, 'POST');
-  assert.equal(api.seen[0].url, '/v2/jobs');
+  assert.equal(createWithOps.isError, undefined);
+  assert.equal(createWithOps.structuredContent.job.status, 'completed');
+  assert.equal(api.seen[1].url, '/v2/jobs');
 
-  // 2. Check status with wait, tag, and offset/limit pagination; list jobs, cancel, delete.
+  // 2. Append additional ops via firecrawl_job_run with required jobId.
+  const appendRes = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      ops: [{ op: 'scrape', url: 'https://example.com/pricing', tag: 'pages' }],
+      async: true,
+    },
+  });
+  assert.equal(appendRes.isError, undefined);
+  assert.equal(api.seen.at(-1).url, '/v2/jobs/job_0123456789abcdef01234567/ops');
+  assert.equal(api.seen.at(-1).body.async, true);
+
+  // 3. Check status with wait, tag, and offset/limit pagination; list jobs; reject list limit > 100.
   const statusRes = await client.callTool({
     name: 'firecrawl_job_status',
     arguments: {
@@ -238,13 +275,13 @@ test('firecrawl_job_run, firecrawl_job_status (including pagination), and firecr
   });
   assert.equal(listRes.structuredContent.jobs.length, 1);
 
-  const cancelRes = await client.callTool({
+  const badListLimit = await client.callTool({
     name: 'firecrawl_job_status',
-    arguments: { jobId: 'job_0123456789abcdef01234567', action: 'cancel' },
+    arguments: { limit: 200 },
   });
-  assert.equal(cancelRes.structuredContent.cancelledOps, 2);
+  assert.equal(badListLimit.isError, true);
 
-  // 3. Export CSV inline.
+  // 4. Export CSV inline.
   const exportRes = await client.callTool({
     name: 'firecrawl_job_export',
     arguments: {
@@ -255,24 +292,4 @@ test('firecrawl_job_run, firecrawl_job_status (including pagination), and firecr
   });
   assert.equal(exportRes.structuredContent.export.format, 'csv');
   assert.ok(exportRes.structuredContent.export.content.includes('https://example.com'));
-
-  // 4. Append additional ops to existing job handle.
-  const appendRes = await client.callTool({
-    name: 'firecrawl_job_run',
-    arguments: {
-      jobId: 'job_0123456789abcdef01234567',
-      ops: [{ op: 'scrape', url: 'https://example.com/pricing', tag: 'pages' }],
-      async: true,
-    },
-  });
-  assert.equal(appendRes.isError, undefined);
-  assert.equal(api.seen.at(-1).url, '/v2/jobs/job_0123456789abcdef01234567/ops');
-  assert.equal(api.seen.at(-1).body.async, true);
-
-  // 5. Delete job.
-  const delRes = await client.callTool({
-    name: 'firecrawl_job_status',
-    arguments: { jobId: 'job_0123456789abcdef01234567', action: 'delete' },
-  });
-  assert.equal(delRes.structuredContent.deleted, true);
 });

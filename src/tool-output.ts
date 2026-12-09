@@ -592,6 +592,16 @@ export const creditUsageOutputSchema = z
 
 // --- src/job-runs.ts tools --------------------------------------------------
 
+export const jobCreateOutputSchema = z
+  .object({
+    success,
+    error,
+    job: unknown('Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`.'),
+    ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
+    data: unknown('Drop-in operation results when initial `ops` ran synchronously.'),
+  })
+  .describe('Created Firecrawl job handle and optional initial operation results.');
+
 export const jobRunOutputSchema = z
   .object({
     success,
@@ -606,16 +616,13 @@ export const jobStatusOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Opaque job summary when querying or cancelling one job.'),
+    job: unknown('Opaque job summary when inspecting one job by `jobId`.'),
     jobs: unknown('Recent job summaries when listing team jobs without a `jobId`.'),
     ops: unknown('Job operations (filtered by `tag` and paginated via `offset`/`limit` when provided).'),
     pagination: unknown('Pagination metadata (`offset`, `limit`, `total`, `hasMore`, `nextOffset`) when inspecting a job.'),
     exports: unknown('Export artifacts attached to the job, each with `downloadPath` and optional signed `downloadUrl`.'),
-    cancelledOps: num('Number of queued operations cancelled by a cancel action.'),
-    deleted: bool('True when a delete action removed the job.'),
-    id: str('Deleted job identifier.'),
   })
-  .describe('Job status, list of recent jobs, or cancel/delete acknowledgement.');
+  .describe('Job status and results for one job, or a list of recent jobs.');
 
 export const jobExportOutputSchema = z
   .object({

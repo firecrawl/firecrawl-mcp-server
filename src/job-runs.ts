@@ -12,6 +12,7 @@ import {
 } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
 import {
+  jobCreateOutputSchema,
   jobExportOutputSchema,
   jobRunOutputSchema,
   jobStatusOutputSchema,
@@ -185,31 +186,88 @@ export function registerJobRunTools(
   const canList = (session?: SessionData) => api.hasCredential(session);
 
   server.addTool({
-    name: 'firecrawl_job_run',
+    name: 'firecrawl_job_create',
     annotations: {
-      title: 'Run Firecrawl job operations',
+      title: 'Create a Firecrawl job',
       readOnlyHint: false,
+      idempotentHint: false,
       openWorldHint: true,
       destructiveHint: false,
     },
     canList,
     description:
-      'Group search, scrape, pipe (search -> parallel scrape), and Alexandria calls under one opaque server-minted job handle (job_...). Combining calls in a job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Pass jobId: "new" to create a job, or reuse a returned job_... ID.',
-    outputSchema: jobRunOutputSchema,
+      'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
+    outputSchema: jobCreateOutputSchema,
     parameters: z.object({
-      jobId: z
-        .string()
-        .min(1)
-        .default('new')
-        .describe(
-          'Opaque job_... ID from an earlier Firecrawl call, or "new" to mint a fresh job.'
-        ),
       label: z
         .string()
         .min(1)
         .max(160)
         .optional()
-        .describe('Optional human-readable label when creating a new job.'),
+        .describe('Optional human-readable label for the job.'),
+      metadata: z
+        .record(z.string(), z.unknown())
+        .optional()
+        .describe('Optional key-value metadata stored on the job.'),
+      ops: z
+        .array(jobOpSchema)
+        .min(1)
+        .max(500)
+        .optional()
+        .describe(
+          'Optional initial operations to run in parallel inside the new job (search, scrape, pipe, or alexandria).'
+        ),
+      async: z
+        .boolean()
+        .optional()
+        .describe(
+          'When initial ops are provided, set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true).'
+        ),
+      concurrency: z
+        .number()
+        .int()
+        .min(1)
+        .max(500)
+        .optional()
+        .describe('Maximum parallel workers for initial ops (default 100, scales up to team concurrency limit, max 500).'),
+    }),
+    execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
+      const origin = requestOrigin(mcpClient, session);
+      const { label, metadata, ops, async: asyncMode, concurrency } = args;
+      const body: Record<string, unknown> = {};
+      if (label !== undefined) body.label = label;
+      if (metadata !== undefined) body.metadata = metadata;
+      if (ops !== undefined) body.ops = ops;
+      if (asyncMode !== undefined) body.async = asyncMode;
+      if (concurrency !== undefined) body.concurrency = concurrency;
+      const data = await jobsRequest(api, session, origin, '/jobs', {
+        method: 'POST',
+        body,
+      });
+      return structuredText(data);
+    },
+  });
+
+  server.addTool({
+    name: 'firecrawl_job_run',
+    annotations: {
+      title: 'Run Firecrawl job operations',
+      readOnlyHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+      destructiveHint: false,
+    },
+    canList,
+    description:
+      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, and non-blocking async execution.',
+    outputSchema: jobRunOutputSchema,
+    parameters: z.object({
+      jobId: z
+        .string()
+        .min(1)
+        .describe(
+          'Opaque job_... ID returned by firecrawl_job_create.'
+        ),
       ops: z
         .array(jobOpSchema)
         .min(1)
@@ -233,18 +291,20 @@ export function registerJobRunTools(
     }),
     execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
       const origin = requestOrigin(mcpClient, session);
-      const { jobId, label, ops, async: asyncMode, concurrency } = args;
-      const isNewWithLabel = jobId === 'new' && Boolean(label);
-      const path = isNewWithLabel
-        ? '/jobs'
-        : `/jobs/${encodeURIComponent(jobId)}/ops`;
-      const body = isNewWithLabel
-        ? { label, ops, async: asyncMode, concurrency }
-        : { ops, async: asyncMode, concurrency };
-      const data = await jobsRequest(api, session, origin, path, {
-        method: 'POST',
-        body,
-      });
+      const { jobId, ops, async: asyncMode, concurrency } = args;
+      const body: Record<string, unknown> = { ops };
+      if (asyncMode !== undefined) body.async = asyncMode;
+      if (concurrency !== undefined) body.concurrency = concurrency;
+      const data = await jobsRequest(
+        api,
+        session,
+        origin,
+        `/jobs/${encodeURIComponent(jobId)}/ops`,
+        {
+          method: 'POST',
+          body,
+        }
+      );
       return structuredText(data);
     },
   });
@@ -252,14 +312,14 @@ export function registerJobRunTools(
   server.addTool({
     name: 'firecrawl_job_status',
     annotations: {
-      title: 'Check or manage Firecrawl job status',
-      readOnlyHint: false,
+      title: 'Check Firecrawl job status',
+      readOnlyHint: true,
       openWorldHint: false,
       destructiveHint: false,
     },
     canList,
     description:
-      'Inspect a Firecrawl job by jobId (counts, per-tag progress, savings, results, and exports), wait for in-flight async work across agents (wait: true), list recent jobs (omit jobId), or cancel/delete a job.',
+      'Inspect a Firecrawl job by jobId (counts, per-tag progress, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
     outputSchema: jobStatusOutputSchema,
     parameters: z.object({
       jobId: z
@@ -301,10 +361,6 @@ export function registerJobRunTools(
         .max(500)
         .optional()
         .describe('Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).'),
-      action: z
-        .enum(['status', 'cancel', 'delete'])
-        .optional()
-        .describe('Default "status". Use "cancel" to cancel queued ops or "delete" to remove the job.'),
     }),
     execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
       const origin = requestOrigin(mcpClient, session);
@@ -316,10 +372,12 @@ export function registerJobRunTools(
         includeData,
         offset,
         limit,
-        action = 'status',
       } = args;
 
       if (!jobId) {
+        if (limit !== undefined && limit > 100) {
+          throw new UserError('limit must be at most 100 when listing recent jobs without a jobId.');
+        }
         const data = await jobsRequest(api, session, origin, '/jobs', {
           method: 'GET',
           query: { limit },
@@ -328,27 +386,6 @@ export function registerJobRunTools(
       }
 
       const encodedId = encodeURIComponent(jobId);
-      if (action === 'cancel') {
-        const data = await jobsRequest(
-          api,
-          session,
-          origin,
-          `/jobs/${encodedId}/cancel`,
-          { method: 'POST' }
-        );
-        return structuredText(data);
-      }
-      if (action === 'delete') {
-        const data = await jobsRequest(
-          api,
-          session,
-          origin,
-          `/jobs/${encodedId}`,
-          { method: 'DELETE' }
-        );
-        return structuredText(data);
-      }
-
       const data = await jobsRequest(api, session, origin, `/jobs/${encodedId}`, {
         method: 'GET',
         query: {
@@ -368,7 +405,8 @@ export function registerJobRunTools(
     name: 'firecrawl_job_export',
     annotations: {
       title: 'Export Firecrawl job results',
-      readOnlyHint: true,
+      readOnlyHint: false,
+      idempotentHint: false,
       openWorldHint: false,
       destructiveHint: false,
     },
