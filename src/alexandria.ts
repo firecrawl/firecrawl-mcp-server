@@ -131,7 +131,7 @@ export const ALEXANDRIA_SOURCES_ALWAYS_ON =
 // copy that changes behaviour sits in the first lines of each description and the
 // mechanics live on the parameters they describe.
 export const ALEXANDRIA_SEARCH_LEAD =
-  'Authenticated search also returns matching Alexandria data providers in data.tools (' + ALEXANDRIA_CATALOGUE_VERTICALS + '). Prefer a provider over scraping pages when the task needs the same fields across several entities, exact figures or timestamps, provenance, or many records; use web results when they already answer the question. ' + ALEXANDRIA_SOURCES_ALWAYS_ON;
+  'Authenticated search also returns matching Alexandria data providers in data.tools (' + ALEXANDRIA_CATALOGUE_VERTICALS + '). /library/creators/ holds verified creator Vaults (newsletters, YouTube channels, private research). Prefer a provider over scraping pages when the task needs the same fields across several entities, exact figures or timestamps, provenance, or many records; use web results when they already answer the question. ' + ALEXANDRIA_SOURCES_ALWAYS_ON;
 export const ALEXANDRIA_CONTRACT_GUIDANCE =
   'The selected contract marks required inputs and any requiresOneOf groups (at least one member per group); it may include example.request/example.response and a key field under response (which may differ from records). Where pagination is declared, its fields govern paging with the same filters; catalogue next is separate from provider pagination.';
 export const ALEXANDRIA_ENRICH_ROUTING =
@@ -264,7 +264,7 @@ export const ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS =
 // The category folders of the deployed library (`ls /library`, 2026-11-10). The
 // skills folder sits beside them and is not one.
 export const ALEXANDRIA_LIBRARY_CATEGORIES = [
-  'agriculture', 'ai-models', 'apps', 'automotive', 'community', 'companies', 'developer',
+  'agriculture', 'ai-models', 'apps', 'automotive', 'community', 'companies', 'creators', 'developer',
   'digital-intelligence', 'education', 'energy', 'entertainment', 'finance', 'game-development',
   'government', 'health', 'healthcare', 'jobs', 'knowledge', 'life-sciences', 'marketing', 'music',
   'news', 'people', 'places', 'podcasts', 'political-science', 'real-estate', 'research',
@@ -274,7 +274,7 @@ export const ALEXANDRIA_LIBRARY_CATEGORIES = [
 const ALEXANDRIA_LIBRARY_CALL = 'Send {"command": "<shell command>"}';
 
 const ALEXANDRIA_LIBRARY_CATALOGUE_BODY =
-  "Explore the Alexandria library: Firecrawl's catalogue of data providers that return typed, sourced records (" + ALEXANDRIA_CATALOGUE_VERTICALS + ') as a read-only filesystem, using shell commands. Use this to find out whether a provider covers the data a task needs, and to read its contract before alexandria_library_read. Layout: /library/<category>/<provider>/<capability>.md, one file per capability holding its contract (when to use it, inputs, outputs, and the call to send); /library, each category folder and each provider folder has a README.md describing what is inside. Category folders: ' + ALEXANDRIA_LIBRARY_CATEGORIES.join(', ') + '; `ls /library` shows any added since. Available commands: ls, tree, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, jq, xargs, with pipes. Typical starts: `ls /library` and `cat /library/README.md`. A file path is the execute address: /library/finance/fred/series/observations.md is provider "fred", capability "series/observations". Recorded example responses are under /examples/<provider>/<capability>.json. Free; does not run providers.';
+  "Explore the Alexandria library: Firecrawl's catalogue of data providers that return typed, sourced records (" + ALEXANDRIA_CATALOGUE_VERTICALS + ') as a read-only filesystem, using shell commands. Check provider coverage and read contracts before alexandria_library_read. Layout: /library/<category>/<provider>/<capability>.md holds each contract (inputs, outputs, call); /library, category, and provider folders have a README.md. Category folders: ' + ALEXANDRIA_LIBRARY_CATEGORIES.join(', ') + '; `ls /library` shows any added since. Available commands: ls, tree, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, jq, xargs, with pipes. Typical starts: `ls /library` and `cat /library/README.md`. /library/creators/ holds verified creator Vaults (newsletters, YouTube channels, private research). A file path is the execute address: /library/finance/fred/series/observations.md is provider "fred", capability "series/observations". Recorded example responses are under /examples/<provider>/<capability>.json. Free; does not run providers.';
 
 // The library without its skills, for a server started with librarySkills: false.
 export const ALEXANDRIA_LIBRARY_CATALOGUE_DESCRIPTION =

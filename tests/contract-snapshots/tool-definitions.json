@@ -1,5 +1,5 @@
 {
-  "alexandria_library_read@1455f18d2189": {
+  "alexandria_library_read@3f66fd67ae0c": {
     "annotations": {
       "title": "Alexandria library read",
       "readOnlyHint": true,
@@ -235,6 +235,9 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "vaultNotice": {
+          "description": "Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results."
         }
       },
       "additionalProperties": false
@@ -243,7 +246,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "alexandria_library_search@e973e5f388d9": {
+  "alexandria_library_search@63e16a06703b": {
     "annotations": {
       "title": "Alexandria library search",
       "readOnlyHint": true,
@@ -252,7 +255,7 @@
       "idempotentHint": true
     },
     "title": "Alexandria library search",
-    "description": "Send {\"command\": \"<shell command>\"}. Find the task's data source first: {\"command\": \"grep -ril \\\"<word>\\\" /library\"} lists the capabilities that cover it. For a specific workflow a skill may cover (prospect lists, pre-call briefs), `cat /library/skills/search/<words>` with two or three distinctive words, e.g. investor-list, not generic ones like research. Keyword matching lists any skill sharing a word: cat one only if it fits, else none covers the task. Explore the Alexandria library: Firecrawl's catalogue of data providers that return typed, sourced records (companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more) as a read-only filesystem, using shell commands. Use this to find out whether a provider covers the data a task needs, and to read its contract before alexandria_library_read. Layout: /library/<category>/<provider>/<capability>.md, one file per capability holding its contract (when to use it, inputs, outputs, and the call to send); /library, each category folder and each provider folder has a README.md describing what is inside. Category folders: agriculture, ai-models, apps, automotive, community, companies, developer, digital-intelligence, education, energy, entertainment, finance, game-development, government, health, healthcare, jobs, knowledge, life-sciences, marketing, music, news, people, places, podcasts, political-science, real-estate, research, restaurants, shopping, social, software, sports, travel; `ls /library` shows any added since. Available commands: ls, tree, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, jq, xargs, with pipes. Typical starts: `ls /library` and `cat /library/README.md`. A file path is the execute address: /library/finance/fred/series/observations.md is provider \"fred\", capability \"series/observations\". Recorded example responses are under /examples/<provider>/<capability>.json. Free; does not run providers.",
+    "description": "Send {\"command\": \"<shell command>\"}. Find the task's data source first: {\"command\": \"grep -ril \\\"<word>\\\" /library\"} lists the capabilities that cover it. For a specific workflow a skill may cover (prospect lists, pre-call briefs), `cat /library/skills/search/<words>` with two or three distinctive words, e.g. investor-list, not generic ones like research. Keyword matching lists any skill sharing a word: cat one only if it fits, else none covers the task. Explore the Alexandria library: Firecrawl's catalogue of data providers that return typed, sourced records (companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more) as a read-only filesystem, using shell commands. Check provider coverage and read contracts before alexandria_library_read. Layout: /library/<category>/<provider>/<capability>.md holds each contract (inputs, outputs, call); /library, category, and provider folders have a README.md. Category folders: agriculture, ai-models, apps, automotive, community, companies, creators, developer, digital-intelligence, education, energy, entertainment, finance, game-development, government, health, healthcare, jobs, knowledge, life-sciences, marketing, music, news, people, places, podcasts, political-science, real-estate, research, restaurants, shopping, social, software, sports, travel; `ls /library` shows any added since. Available commands: ls, tree, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, jq, xargs, with pipes. Typical starts: `ls /library` and `cat /library/README.md`. /library/creators/ holds verified creator Vaults (newsletters, YouTube channels, private research). A file path is the execute address: /library/finance/fred/series/observations.md is provider \"fred\", capability \"series/observations\". Recorded example responses are under /examples/<provider>/<capability>.json. Free; does not run providers.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -6796,7 +6799,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_save_skill@67f227c5ab59": {
+  "firecrawl_save_skill@4fe9e3e6fd10": {
     "annotations": {
       "title": "Save Skill",
       "readOnlyHint": false,
@@ -7030,12 +7033,15 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "vaultNotice": {
+          "description": "Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results."
         }
       },
       "additionalProperties": false
     }
   },
-  "firecrawl_scrape@61b80828d324": {
+  "firecrawl_scrape@2415ae753e22": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -7501,6 +7507,9 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "vaultNotice": {
+          "description": "Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results."
         }
       },
       "additionalProperties": false
@@ -7509,7 +7518,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@a15ea50c1fb1": {
+  "firecrawl_scrape@83bc1abad324": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": false,
@@ -8027,6 +8036,9 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "vaultNotice": {
+          "description": "Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results."
         }
       },
       "additionalProperties": false
@@ -8035,7 +8047,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@d54bad7450db": {
+  "firecrawl_scrape@a34bb3f9b12b": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -8501,6 +8513,9 @@
         },
         "feedbackRefs": {
           "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        },
+        "vaultNotice": {
+          "description": "Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results."
         }
       },
       "additionalProperties": false

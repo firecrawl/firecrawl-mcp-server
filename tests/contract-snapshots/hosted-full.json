@@ -15,12 +15,12 @@
         }
       },
       "tools": [
-        "firecrawl_scrape@d54bad7450db",
+        "firecrawl_scrape@a34bb3f9b12b",
         "firecrawl_map@93062a6f49a8",
         "firecrawl_search@48960c7d0644",
-        "alexandria_library_search@e973e5f388d9",
-        "alexandria_library_read@1455f18d2189",
-        "firecrawl_save_skill@67f227c5ab59",
+        "alexandria_library_search@63e16a06703b",
+        "alexandria_library_read@3f66fd67ae0c",
+        "firecrawl_save_skill@4fe9e3e6fd10",
         "firecrawl_search_feedback@b279de0bcc91",
         "firecrawl_feedback@272939d42d17",
         "firecrawl_crawl@c618f667a121",
@@ -71,7 +71,7 @@
         }
       },
       "tools": [
-        "firecrawl_scrape@d54bad7450db",
+        "firecrawl_scrape@a34bb3f9b12b",
         "firecrawl_search@48960c7d0644",
         "firecrawl_parse@c580a94e95a5"
       ]
