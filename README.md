@@ -304,8 +304,9 @@ Optionally, you can add it to a file called `.vscode/mcp.json` in your workspace
 - `FIRECRAWL_API_KEY`: Your Firecrawl API key
   - Required when using cloud API (default)
   - Optional when using self-hosted instance with `FIRECRAWL_API_URL`
-- `FIRECRAWL_API_URL` (Optional): Custom API endpoint for self-hosted instances
+- `FIRECRAWL_API_URL` (Optional): Custom API base URL for self-hosted instances
   - Example: `https://firecrawl.your-domain.com`
+  - Use the base URL without `/v1` or `/v2` (for example, `http://localhost:3002`), even if your cURL requests include a version. The Firecrawl SDK appends the API version to endpoint paths; including it in the base URL can cause `404 Not Found` errors (for example, `/v1/v2/scrape`).
   - If not provided, the cloud API will be used (requires API key)
   - A self-hosted API has no Alexandria. If it refuses the cloud-only search fields (an `alexandria` source the server adds, `toolDetail`, `domainTools`, `enrichment`), `firecrawl_search` sends the search again without them and leaves them out of later searches. A `firecrawl.dev` URL is treated as the cloud and never takes this path
   - Over stdio, Alexandria tools are sent to this endpoint even when no API key is set here, and it answers for the account. [Firecrawl Local](https://github.com/firecrawl/firecrawl/tree/main/apps/local) signs them with the login it holds
