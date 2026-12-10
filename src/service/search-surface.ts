@@ -53,7 +53,7 @@ On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOO
 // by the schema and the body construction, not a runtime filter.
 function registerMarketplaceSearchTool(
   registrar: ToolRegistrar,
-  { getClient: getClientFn, hasCredential }: ExtraToolsContext
+  { getClient: getClientFn, hasCredential, cloudSearchFields }: ExtraToolsContext
 ): void {
   registrar.addTool({
     name: 'firecrawl_search',
@@ -170,7 +170,8 @@ Returns result groups in \`data\` and an operation \`id\`.
           client,
           searchBody,
           addsAlexandria && domainTools !== true,
-          requestedSources
+          requestedSources,
+          cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool: 'firecrawl_search' });
       return structuredCompact(annotateResultPositions(httpRes?.data ?? {}));
