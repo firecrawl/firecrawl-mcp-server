@@ -90,6 +90,8 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
+import { registerJobRunTools } from './job-runs';
+import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
@@ -628,6 +630,11 @@ type CachedAuthRequest = AuthenticationRequest & {
 
 /** Placeholder SDK key for sessions whose credential is supplied per request. */
 const REQUEST_SCOPED_CREDENTIAL = 'request-scoped-credential';
+
+/** Maximum per-item `data.additionalResults` feedback entries accepted by POST /v2/search/{jobId}/feedback. */
+const MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS = 8;
+const MAX_ADDITIONAL_RESULTS_FEEDBACK_INDEX =
+  MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS - 1;
 
 function headerApiKey(headers: IncomingHttpHeaders): string | undefined {
   const explicit = normalizeHeader(
@@ -2171,6 +2178,12 @@ Returns result groups in \`data\` and an operation \`id\`.
     parameters: z
       .object({
         ...searchFields,
+        enrichment: z
+          .boolean()
+          .optional()
+          .describe(
+            'Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.'
+          ),
         scrapeOptions: scrapeParamsSchema
           .omit({ url: true, zeroDataRetention: true })
           .extend(SAFE_MODE ? { profile: readOnlyProfileSchema } : {})
@@ -2195,11 +2208,22 @@ Returns result groups in \`data\` and an operation \`id\`.
       if (items?.enum) items.enum = items.enum.filter((format) => format !== 'query');
       return schema;
     },
-    beforeValidate: (args: unknown) =>
-      refuseNestedZeroDataRetention(
+    beforeValidate: (args: unknown) => {
+      if (args && typeof args === 'object' && !Array.isArray(args)) {
+        const record = args as Record<string, unknown>;
+        if (
+          record.enrichment === undefined &&
+          typeof record.ultraSearch === 'boolean' &&
+          Object.isExtensible(record)
+        ) {
+          record.enrichment = record.ultraSearch;
+        }
+      }
+      return refuseNestedZeroDataRetention(
         args,
         'For zero data retention on firecrawl_search, set enterprise: ["zdr"] instead; it requires an account where Zero Data Retention is enabled.'
-      ),
+      );
+    },
     execute: async (args: unknown, { session, log, client: mcpClient }: ToolContext, tool = 'firecrawl_search'): Promise<ContentResult> => {
       const { query, ...opts } = args as Record<string, unknown>;
 
@@ -2958,6 +2982,30 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
               'longer `description`.'
           ),
         querySuggestions: z.string().max(2000).optional(),
+        enrichmentHelpful: z
+          .boolean()
+          .optional()
+          .describe(
+            'Whether structured supplemental records in `data.additionalResults` were helpful, when present.'
+          ),
+        // Matches the /v2/search/{jobId}/feedback API cap of up to 8 additionalResults entries (0-based indexes 0-7).
+        additionalResultsFeedback: z
+          .array(
+            z.object({
+              index: z
+                .number()
+                .int()
+                .nonnegative()
+                .max(MAX_ADDITIONAL_RESULTS_FEEDBACK_INDEX),
+              helpful: z.boolean(),
+              reason: z.string().max(500).optional(),
+            })
+          )
+          .max(MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS)
+          .optional()
+          .describe(
+            'Optional per-item feedback on up to 8 entries in `data.additionalResults`, keyed by 0-based index (0-7).'
+          ),
       }),
       execute: async (
         args: unknown,
@@ -2972,6 +3020,8 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           valuableResults,
           missingContent,
           querySuggestions,
+          enrichmentHelpful,
+          additionalResultsFeedback,
         } = args as {
           searchId: string;
           rating: 'good' | 'bad' | 'partial';
@@ -2983,6 +3033,12 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           }[];
           missingContent?: { topic: string; description?: string }[];
           querySuggestions?: string;
+          enrichmentHelpful?: boolean;
+          additionalResultsFeedback?: {
+            index: number;
+            helpful: boolean;
+            reason?: string;
+          }[];
         };
 
         if (searchId.trim() === '') {
@@ -3012,6 +3068,12 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           body.missingContent = missingContent;
         }
         if (querySuggestions) body.querySuggestions = querySuggestions;
+        if (enrichmentHelpful !== undefined) {
+          body.enrichmentHelpful = enrichmentHelpful;
+        }
+        if (additionalResultsFeedback && additionalResultsFeedback.length > 0) {
+          body.additionalResultsFeedback = additionalResultsFeedback;
+        }
 
         const headers: Record<string, string> = {
           ...originHeaders(origin),
@@ -4036,12 +4098,18 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
   });
+  registerJobRunTools(server, {
+    apiUrl: config.apiUrl,
+    resolveOutbound,
+    hasCredential,
+  });
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);
   if (!isLocalKeylessStartup()) {
     registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
+    registerShoppingTools(server, getClient, assertExchangeCredential, hasCredential);
   }
   registerUsageTools(server, getClient);
 
