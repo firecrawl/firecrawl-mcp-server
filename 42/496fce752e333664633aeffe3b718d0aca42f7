@@ -1,0 +1,54 @@
+tests/helpers/exchange-api.mjs
+  s_2a56bdb4351c48::t_5a6295fe266314 208-217
+src/server.ts
+  s_2a56bdb4351c48::t_6288f570ae30b1 92,121,125,384-389,606-608,1901-1910,2325-2326,4103-4107,4126
+  s_2a56bdb4351c48::t_1f78c0f6e55b15 2111-2115,2118-2130,2134
+tests/mcp-search-self-hosted.test.mjs
+  s_2a56bdb4351c48::t_0ee704d978e9ab 1-256
+tests/contract-snapshots/tool-definitions.json
+  s_2a56bdb4351c48::t_0ee704d978e9ab 3460-4119,8512,11504,11512,11550
+tests/contract-snapshots/stdio-api-key.json
+  s_2a56bdb4351c48::t_0ee704d978e9ab 22,39-42,53
+tests/contract-snapshots/stdio-self-hosted.json
+  s_2a56bdb4351c48::t_0ee704d978e9ab 22
+src/shopping.ts
+  s_2a56bdb4351c48::t_0ee704d978e9ab 39,46-52,174-175,190
+src/job-runs.ts
+  s_2a56bdb4351c48::t_0ee704d978e9ab 1-588
+tests/contract-snapshots/hosted-full.json
+  s_2a56bdb4351c48::t_0ee704d978e9ab 24,41-44,55
+tests/mcp-alexandria-scrape.test.mjs
+  s_2a56bdb4351c48::t_5a6295fe266314 221-239
+tests/mcp-job-runs.test.mjs
+  s_2a56bdb4351c48::t_0ee704d978e9ab 1-351
+tests/contract-snapshots/http-self-hosted.json
+  s_2a56bdb4351c48::t_0ee704d978e9ab 22
+src/tool-output.ts
+  s_2a56bdb4351c48::t_0ee704d978e9ab 592-636
+src/service/search-surface.ts
+  s_2a56bdb4351c48::t_0ee704d978e9ab 56,173-174
+tests/contract-snapshots/hosted-account.json
+  s_2a56bdb4351c48::t_0ee704d978e9ab 23,40-43,54
+README.md
+  s_2a56bdb4351c48::t_0ee704d978e9ab 310
+src/tool-helpers.ts
+  s_2a56bdb4351c48::t_1f78c0f6e55b15 3,405-486,491-512,536-537,542,545-552,556-566
+tests/mcp-shopping-tool.test.mjs
+  s_2a56bdb4351c48::t_0ee704d978e9ab 122-124,228-261
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "42496fce752e333664633aeffe3b718d0aca42f7",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
