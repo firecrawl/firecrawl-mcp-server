@@ -949,6 +949,15 @@ export function createFirecrawlMcpServer(
     const execute = tool.execute;
     const instrumented: RegisteredTool = {
       ...tool,
+      beforeValidate: (args, session) => {
+        if (hasRedactedUrlHost(args)) {
+          throw new UserError(REDACTED_URL_MESSAGE, {
+            success: false,
+            error: { code: 'invalid_input', message: REDACTED_URL_MESSAGE },
+          });
+        }
+        return tool.beforeValidate?.(args, session);
+      },
       execute: async (args, context) => {
         const session = context.session as SessionData;
         const requestId = session.requestId as string;
@@ -1015,14 +1024,6 @@ export function createFirecrawlMcpServer(
     return {
       ...wrapped,
       beforeValidate: (args, session) => {
-        if (hasRedactedUrlHost(args)) {
-          return delivered(() => {
-            throw new UserError(REDACTED_URL_MESSAGE, {
-              success: false,
-              error: { code: 'invalid_input', message: REDACTED_URL_MESSAGE },
-            });
-          });
-        }
         normalizeToolArguments(wrapped.parameters, args);
         return delivered(() => wrapped.beforeValidate?.(args, session));
       },
