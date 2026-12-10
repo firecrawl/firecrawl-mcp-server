@@ -1,4 +1,5 @@
 import { ALEXANDRIA_LIBRARY_TOOL, executeToolCall, type AlexandriaTools } from './alexandria.js';
+import { nextStepPointsAtFeedback } from './alexandria-feedback.js';
 
 const INLINE_TOKEN_BUDGET = 20_000;
 // Shared by every call in one read; measured as UTF-8 bytes / 4 like the inline budget.
@@ -117,10 +118,13 @@ export async function alexandriaOutput(
         alexandria: payload.data.alexandria.map((item: any) => (isBlocked(item) ? { ...item, note: blockedNote(tools) } : item)),
       },
     };
-  const serialized = JSON.stringify({ ...payload, ...extras });
+  const items = payload?.data?.alexandria;
+  // A result whose own nextStep points at feedback needs no second pointer.
+  const inlineExtras =
+    Array.isArray(items) && items.some(nextStepPointsAtFeedback) ? { ...extras, feedbackTool: undefined } : extras;
+  const serialized = JSON.stringify({ ...payload, ...inlineExtras });
   const responseBytes = Buffer.byteLength(serialized, 'utf8');
   const estimatedTokens = Math.ceil(responseBytes / 4);
-  const items = payload?.data?.alexandria;
   if (
     estimatedTokens <= INLINE_TOKEN_BUDGET ||
     payload?.success !== true ||
