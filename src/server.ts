@@ -135,7 +135,7 @@ import {
   searchToolBaseFields,
   termsWriteError,
 } from './tool-helpers.js';
-import { httpUrl, normalizeToolArguments } from './tool-arguments.js';
+import { REDACTED_URL_MESSAGE, hasRedactedUrlHost, httpUrl, normalizeToolArguments } from './tool-arguments.js';
 
 /**
  * Library entry point: `import { createFirecrawlMcpServer } from 'firecrawl-mcp/server'`.
@@ -1015,6 +1015,14 @@ export function createFirecrawlMcpServer(
     return {
       ...wrapped,
       beforeValidate: (args, session) => {
+        if (hasRedactedUrlHost(args)) {
+          return delivered(() => {
+            throw new UserError(REDACTED_URL_MESSAGE, {
+              success: false,
+              error: { code: 'invalid_input', message: REDACTED_URL_MESSAGE },
+            });
+          });
+        }
         normalizeToolArguments(wrapped.parameters, args);
         return delivered(() => wrapped.beforeValidate?.(args, session));
       },
@@ -3410,7 +3418,7 @@ Start a multi-page crawl at a website URL, poll it to a terminal state, and retu
 Crawl results can be large; use conservative limits when full-site coverage is unnecessary. Webhooks and interactive scrape actions are unavailable in safe mode. \`zeroDataRetention\` runs the crawl with zero data retention and requires an eligible authenticated account. Returns the crawl ID, status, and page data.
 `,
     parameters: z.object({
-      url: z.string(),
+      url: httpUrl(),
       prompt: z.string().optional(),
       excludePaths: z.array(z.string()).optional(),
       includePaths: z.array(z.string()).optional(),
