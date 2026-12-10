@@ -218,6 +218,25 @@ test('a default-on scrape retries without discovery when the team cannot use it'
   assert.notEqual(bodies[1].domainTools, true);
 });
 
+test('a self-hosted API that refuses the discovery fields is scraped without them from then on', async (t) => {
+  const { api, client } = await startStdioWithApi(t, { scrapeRefusesCloudFields: true });
+  for (let i = 0; i < 2; i++) {
+    const result = await client.request('tools/call', {
+      name: 'firecrawl_scrape',
+      arguments: { url: 'https://example.com' },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(toolText(result).markdown, '# hi');
+  }
+  const bodies = scrapeBodies(api);
+  assert.equal(bodies.length, 3);
+  assert.equal(bodies[0].domainTools, true);
+  for (const body of bodies.slice(1)) {
+    assert.equal('domainTools' in body, false);
+    assert.equal('toolDetail' in body, false);
+  }
+});
+
 test('an explicit domainTools: true is not retried when discovery is refused', async (t) => {
   const { api, client } = await startStdioWithApi(t, {
     scrapeRefusal: 'Provider discovery does not support zero data retention.',

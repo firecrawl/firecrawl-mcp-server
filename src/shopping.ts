@@ -36,13 +36,20 @@ const SORTS = ['relevance', 'price_low_to_high', 'price_high_to_low'] as const;
 
 const SEARCH_FIELDS = ['query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale'] as const;
 const OFFERS_FIELDS = ['product_token', 'more_stores', 'next_page'] as const;
+const OFFERS_IGNORED: readonly string[] = ['country', 'language', 'location'];
 
 const shoppingParameters = z.strictObject({
   query: z.string().max(300).optional().describe('What to shop for, e.g. "sony wh-1000xm5" or "standing desk". Up to 300 characters.'),
   filters: z.string().optional().describe('A filter token copied from filters[].options[].filter_token of an earlier search, to narrow it; joins several with ||. Replaces query or goes with it.'),
   country: z.enum(COUNTRIES).optional().describe('Shopping country, default "us". Prices are in its currency.'),
   language: z.string().optional().describe('Interface language code, e.g. "en" or "en-gb".'),
-  location: z.string().max(200).optional().describe('City, region or country the search comes from, e.g. "Austin, Texas, United States", for local stock and delivery.'),
+  location: z
+    .string()
+    .max(200)
+    .optional()
+    .describe(
+      'A place name the search comes from, such as "New York, New York, United States" or "Austin, Texas, United States". Leave it out unless local stock or delivery matters: country already sets the market.'
+    ),
   min_price: z.number().min(0).optional().describe("Lowest price, in the country's currency."),
   max_price: z.number().min(0).optional().describe("Highest price, in the country's currency."),
   sort: z.enum(SORTS).optional().describe('Result order, default relevance.'),
@@ -164,7 +171,8 @@ export function registerShoppingTools(
     annotations: { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false },
     canList,
     description:
-      "Search products across online stores and compare one product's offers from every store, with Firecrawl Shopping. Use it to: find products for a query with title, store, price, previous price, rating, review count, delivery and a thumbnail (query, with min_price, max_price, sort by price, free_shipping or on_sale, country and location); narrow a search with a filter token from its filters (filters); and get every store's offer on one product, with store name and link, price, shipping, tax, total and stock notes, plus the product's price range and rating (product_token from a search result; more_stores reads up to 13 stores). " +
+      "Find products to buy and compare their prices across online stores, with Firecrawl Shopping. Use it for shopping questions: products that meet a budget or constraints (query with min_price, max_price, sort by price, free_shipping or on_sale, country and location), the cheapest or nearest seller, and every store's offer on one product (product_token from a search row, with price, shipping, tax, total, stock and a link to the store; more_stores reads up to 13 stores). " +
+      'Each product in a search has title, store, price, previous price, rating, review count, delivery and a thumbnail; narrow a search with a filter_token from its filters (filters). ' +
       'A search returns one page of about 40 products; each has a product_token, and multiple_sources is true when more stores sell it. Links point to the stores; source_url is always null. ' +
       'Each call is charged ' + CREDITS_PER_CALL + ' credits; an offers lookup whose product_token matches nothing is free. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
@@ -179,7 +187,7 @@ export function registerShoppingTools(
         const token = str(args.product_token);
         if (!token && !str(args.query) && !str(args.filters))
           throw new UserError('shopping_search needs something to look for. ' + SHOPPING_POINTER, { code: 'invalid_input', example: SEARCH_EXAMPLE });
-        const searchFields = SEARCH_FIELDS.filter((field) => args[field] !== undefined);
+        const searchFields = SEARCH_FIELDS.filter((field) => args[field] !== undefined && !(token && OFFERS_IGNORED.includes(field)));
         if (token && searchFields.length)
           throw new UserError(
             'product_token reads one product\'s store offers and takes only more_stores and next_page; ' + searchFields.join(', ') + ' belong to a search. Send them in a separate call without product_token.',

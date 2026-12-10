@@ -89,6 +89,7 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
+import { registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { registerResearchTools } from './research';
@@ -117,9 +118,11 @@ import {
   EXCHANGE_MAX_CALLS,
   exchangeCallSchema,
   exchangeCallsSchema,
+  isFirecrawlCloudApiUrl,
   isTermsWrite,
   postSearchWithFallback,
   relayExchangeError,
+  type CloudSearchFieldsState,
   relayTermsRequired,
   removeEmptyTopLevel,
   scrapeWithDomainToolsFallback,
@@ -378,6 +381,12 @@ export type ExtraToolsContext = {
   getClient(session?: SessionData): FirecrawlApp;
   /** Whether a session will send a credential to the Firecrawl API. */
   hasCredential(session?: SessionData): boolean;
+  /**
+   * What this server knows about its API's answer to the cloud-only search
+   * fields. Pass it to `postSearchWithFallback` so a self-hosted API that
+   * refuses them gets a search without them.
+   */
+  cloudSearchFields: CloudSearchFieldsState;
   /** A built-in tool definition, including one `toolFilter` excluded. */
   /** Built-in tools always answer a complete result. */
   builtInTool(name: string): ToolDefinition<ToolResult> | undefined;
@@ -594,6 +603,9 @@ export {
 export { searchOutputSchema } from './tool-output.js';
 export {
   assertExchangeCredential,
+  CLOUD_ONLY_SEARCH_FIELDS,
+  type CloudSearchFieldsState,
+  isFirecrawlCloudApiUrl,
   postSearchWithFallback,
   relayExchangeError,
   relayTermsRequired,
@@ -629,11 +641,6 @@ type CachedAuthRequest = AuthenticationRequest & {
 
 /** Placeholder SDK key for sessions whose credential is supplied per request. */
 const REQUEST_SCOPED_CREDENTIAL = 'request-scoped-credential';
-
-/** Maximum per-item `data.additionalResults` feedback entries accepted by POST /v2/search/{jobId}/feedback. */
-const MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS = 8;
-const MAX_ADDITIONAL_RESULTS_FEEDBACK_INDEX =
-  MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS - 1;
 
 function headerApiKey(headers: IncomingHttpHeaders): string | undefined {
   const explicit = normalizeHeader(
@@ -1891,6 +1898,17 @@ export function createFirecrawlMcpServer(
       : { ...options, formats: ['rawBase64'], parsers: undefined };
   }
 
+  // A self-hosted firecrawl/firecrawl API has no Alexandria and refuses the
+  // cloud-only search fields with a 400. Only an API URL outside firecrawl.dev
+  // may be one: the cloud and the hosted service never take that path. Such a
+  // URL may also be a local API that passes search on to the cloud, like
+  // Firecrawl Local, which takes the fields, so the server sends them until the
+  // API refuses them, then searches without them from then on.
+  const cloudSearchFields: CloudSearchFieldsState = {
+    selfHostedApi: !config.safeMode && !isFirecrawlCloudApiUrl(config.apiUrl),
+    refused: false,
+  };
+
   // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
   // maxAge with a 400. A server on one that hears this, on stdio or HTTP, sends
   // the request again without it, and leaves it out from then on.
@@ -2090,21 +2108,30 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         hasCredential(session) &&
         !cleaned.zeroDataRetention &&
         !cleaned.lockdown;
-      if (implicitTools || cleaned.domainTools === true) cleaned.toolDetail ??= 'compact';
-      const scrape = (body: Record<string, unknown>) =>
-        relayTermsRequired(
+      if (cleaned.domainTools === true) cleaned.toolDetail ??= 'compact';
+      const scrape = (body: Record<string, unknown>) => {
+        // Checked per request: a refusal from a self-hosted API turns it off.
+        const discover = implicitTools && !cloudSearchFields.refused;
+        return relayTermsRequired(
           () =>
             scrapeWithDomainToolsFallback(
-              (domainTools) =>
-                client.scrape(String(url), {
-                  ...body,
-                  ...(implicitTools ? { domainTools } : {}),
-                  origin,
-                } as any),
-              implicitTools
+              (domainTools) => {
+                const request: Record<string, unknown> = { ...body, origin };
+                if (domainTools) {
+                  request.domainTools = true;
+                  request.toolDetail ??= 'compact';
+                } else if (discover) {
+                  // Discovery this server added was refused; send neither field.
+                  delete request.toolDetail;
+                }
+                return client.scrape(String(url), request as any);
+              },
+              discover,
+              cloudSearchFields
             ),
           { tool: 'firecrawl_scrape', alexandriaTools }
         );
+      };
       const withoutMaxAge: Record<string, unknown> = { ...cleaned };
       delete withoutMaxAge.maxAge;
       const selfHostedFile = file && selfHostedApi;
@@ -2295,7 +2322,8 @@ Returns result groups in \`data\` and an operation \`id\`.
           client,
           searchBody,
           addsAlexandria && opts.domainTools !== true,
-          requestedSources
+          requestedSources,
+          cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
       return searchResult(httpRes?.data ?? {});
@@ -2994,30 +3022,6 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
               'longer `description`.'
           ),
         querySuggestions: z.string().max(2000).optional(),
-        enrichmentHelpful: z
-          .boolean()
-          .optional()
-          .describe(
-            'Whether structured supplemental records in `data.additionalResults` were helpful, when present.'
-          ),
-        // Matches the /v2/search/{jobId}/feedback API cap of up to 8 additionalResults entries (0-based indexes 0-7).
-        additionalResultsFeedback: z
-          .array(
-            z.object({
-              index: z
-                .number()
-                .int()
-                .nonnegative()
-                .max(MAX_ADDITIONAL_RESULTS_FEEDBACK_INDEX),
-              helpful: z.boolean(),
-              reason: z.string().max(500).optional(),
-            })
-          )
-          .max(MAX_ADDITIONAL_RESULTS_FEEDBACK_ITEMS)
-          .optional()
-          .describe(
-            'Optional per-item feedback on up to 8 entries in `data.additionalResults`, keyed by 0-based index (0-7).'
-          ),
       }),
       execute: async (
         args: unknown,
@@ -3032,8 +3036,6 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           valuableResults,
           missingContent,
           querySuggestions,
-          enrichmentHelpful,
-          additionalResultsFeedback,
         } = args as {
           searchId: string;
           rating: 'good' | 'bad' | 'partial';
@@ -3045,12 +3047,6 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           }[];
           missingContent?: { topic: string; description?: string }[];
           querySuggestions?: string;
-          enrichmentHelpful?: boolean;
-          additionalResultsFeedback?: {
-            index: number;
-            helpful: boolean;
-            reason?: string;
-          }[];
         };
 
         if (searchId.trim() === '') {
@@ -3080,12 +3076,6 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           body.missingContent = missingContent;
         }
         if (querySuggestions) body.querySuggestions = querySuggestions;
-        if (enrichmentHelpful !== undefined) {
-          body.enrichmentHelpful = enrichmentHelpful;
-        }
-        if (additionalResultsFeedback && additionalResultsFeedback.length > 0) {
-          body.additionalResultsFeedback = additionalResultsFeedback;
-        }
 
         const headers: Record<string, string> = {
           ...originHeaders(origin),
@@ -4110,6 +4100,11 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
   });
+  registerJobRunTools(server, {
+    apiUrl: config.apiUrl,
+    resolveOutbound,
+    hasCredential,
+  });
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);
@@ -4128,6 +4123,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     {
       getClient,
       hasCredential,
+      cloudSearchFields,
       builtInTool: (name) =>
         builtInTools.get(name) as unknown as ToolDefinition<ToolResult> | undefined,
       addTaskHandler: (handler) => {

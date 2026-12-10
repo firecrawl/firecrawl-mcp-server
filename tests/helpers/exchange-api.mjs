@@ -205,6 +205,16 @@ async function startFakeExchangeApi(options = {}) {
         if (options.scrapeRefusal && parsedBody.domainTools) {
           return json(403, { success: false, error: options.scrapeRefusal });
         }
+        if (options.scrapeRefusesCloudFields) {
+          const keys = ['domainTools', 'toolDetail'].filter((key) => key in parsedBody);
+          if (keys.length) {
+            return json(400, {
+              success: false,
+              error: 'Invalid request body',
+              details: [{ code: 'unrecognized_keys', keys, path: [], message: 'Unrecognized keys' }],
+            });
+          }
+        }
         return json(200, {
           success: true,
           data: parsedBody.domainTools

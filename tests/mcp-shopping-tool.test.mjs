@@ -119,7 +119,9 @@ test('shopping_search is listed with a credential, read-only, within the descrip
   const tool = await shoppingTool(client);
   assert.ok(tool, 'shopping_search is listed');
   assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, 'description is ' + tool.description.length + ' chars');
-  assert.match(tool.description, /^Search products across online stores and compare one product's offers from every store, with Firecrawl Shopping\./);
+  assert.match(tool.description, /^Find products to buy and compare their prices across online stores, with Firecrawl Shopping\. Use it for shopping questions: products that meet a budget or constraints \(/);
+  assert.match(tool.description, /the cheapest or nearest seller, and every store's offer on one product/);
+  assert.match(tool.inputSchema.properties.location.description, /^A place name the search comes from, such as "New York, New York, United States" or "Austin, Texas, United States"\. Leave it out unless local stock or delivery matters: country already sets the market\.$/);
   assert.match(tool.description, /Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free\./);
   assert.match(tool.description, /Example: \{/);
   assert.deepEqual(tool.annotations, { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false });
@@ -221,6 +223,42 @@ test('conversationId and objective are accepted and not sent, and near-miss shap
   assert.notEqual(result.isError, true, JSON.stringify(result));
   assert.deepEqual(api.calls[0].options, { query: 'standing desk', max_price: 400 });
   assert.ok(!JSON.stringify(api.bodies).includes('c-1') && !JSON.stringify(api.bodies).includes('Compare desk prices'));
+});
+
+test('an offers lookup that repeats the search country, language or location drops them and sends only the token', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  const inputs = [
+    { product_token: TOKEN, location: 'Austin, Texas, United States' },
+    { product_token: TOKEN, country: 'uk', language: 'en-gb', location: 'London, England, United Kingdom', more_stores: true },
+  ];
+  for (const input of inputs) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: input });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(result.structuredContent.mode, 'offers');
+  }
+  assert.deepEqual(api.calls, [
+    { provider: 'firecrawl-shopping', capability: 'products/offers', options: { product_token: TOKEN } },
+    { provider: 'firecrawl-shopping', capability: 'products/offers', options: { product_token: TOKEN, more_stores: true } },
+  ]);
+});
+
+test('an offers lookup with other search inputs is still refused, naming only those inputs', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  for (const [args, named] of [
+    [{ product_token: TOKEN, location: 'Austin, Texas, United States', max_price: 400 }, 'max_price'],
+    [{ product_token: TOKEN, country: 'us', query: 'desk', sort: 'price_low_to_high' }, 'query, sort'],
+    [{ product_token: TOKEN, filters: 'CAESDRILEQAAAA', free_shipping: true, on_sale: true, min_price: 10 }, 'filters, min_price, free_shipping, on_sale'],
+  ]) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: args });
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.equal(
+      result.content[0].text,
+      "product_token reads one product's store offers and takes only more_stores and next_page; " + named + ' belong to a search. Send them in a separate call without product_token.'
+    );
+  }
+  assert.equal(api.calls.length, 0);
 });
 
 test('a call with nothing to look for, or search and offers inputs mixed, is refused and reaches no API', async (t) => {
