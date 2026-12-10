@@ -8509,7 +8509,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search_feedback@47fd76cdf1c8": {
+  "firecrawl_search_feedback@b279de0bcc91": {
     "annotations": {
       "title": "Firecrawl search feedback",
       "readOnlyHint": false,
@@ -8609,36 +8609,6 @@
         "querySuggestions": {
           "type": "string",
           "maxLength": 2000
-        },
-        "enrichmentHelpful": {
-          "description": "Whether structured supplemental records in `data.additionalResults` were helpful, when present.",
-          "type": "boolean"
-        },
-        "additionalResultsFeedback": {
-          "description": "Optional per-item feedback on up to 8 entries in `data.additionalResults`, keyed by 0-based index (0-7).",
-          "maxItems": 8,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "index": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 7
-              },
-              "helpful": {
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string",
-                "maxLength": 500
-              }
-            },
-            "required": [
-              "index",
-              "helpful"
-            ]
-          }
         }
       },
       "required": [

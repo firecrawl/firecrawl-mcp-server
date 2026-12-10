@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.43.1] - 2026-12-10
+
+### Fixed
+
+- `firecrawl_search` falls back without cloud-only fields (`toolDetail`, `domainTools`, `enrichment`, and server-added `alexandria` source) when a self-hosted API rejects them (#816).
+
 ## [3.43.0] - 2026-12-08
 
 ### Added
