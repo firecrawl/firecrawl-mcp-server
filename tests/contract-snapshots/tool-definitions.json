@@ -3457,6 +3457,666 @@
       "additionalProperties": false
     }
   },
+  "firecrawl_job_create@8efda0fbb74a": {
+    "annotations": {
+      "title": "Create a Firecrawl job",
+      "readOnlyHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Create a Firecrawl job",
+    "description": "Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "label": {
+          "description": "Optional human-readable label for the job.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "metadata": {
+          "description": "Optional key-value metadata stored on the job.",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": true
+        },
+        "ops": {
+          "description": "Optional initial operations to run in parallel inside the new job (search, scrape, pipe, or alexandria).",
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "description": "Operation kind: \"search\" (web search), \"scrape\" (page fetch), \"pipe\" (search and auto-scrape top unique results in parallel), or \"alexandria\" (provider capability).",
+                "type": "string",
+                "enum": [
+                  "search",
+                  "scrape",
+                  "pipe",
+                  "alexandria"
+                ]
+              },
+              "query": {
+                "description": "Search query (required for \"search\" and \"pipe\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "url": {
+                "description": "Page URL (required for \"scrape\").",
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri"
+              },
+              "limit": {
+                "description": "Maximum search results for \"search\" or \"pipe\".",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "scrapeTop": {
+                "description": "Number of top unique search URLs to auto-scrape in a \"pipe\" op (default 5).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25
+              },
+              "formats": {
+                "description": "Output formats for \"scrape\", e.g. [\"markdown\"].",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "onlyMainContent": {
+                "description": "Return main page content only for \"scrape\".",
+                "type": "boolean"
+              },
+              "scrapeOptions": {
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "provider": {
+                "description": "Alexandria provider ID (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "tool": {
+                "description": "Alexandria capability name (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "args": {
+                "description": "Capability arguments for \"alexandria\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "includeDomains": {
+                "description": "Restrict search or pipe results to these domains.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "excludeDomains": {
+                "description": "Exclude these domains from search or pipe results.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tag": {
+                "description": "Optional tag to group operations for filtered status checks or exports.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "op"
+            ]
+          }
+        },
+        "async": {
+          "description": "When initial ops are provided, set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true).",
+          "type": "boolean"
+        },
+        "concurrency": {
+          "description": "Maximum parallel workers for initial ops (default 100, scales up to team concurrency limit, max 500).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "export": {
+          "description": "Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "Output filetype (default \"markdown\").",
+              "default": "markdown",
+              "type": "string",
+              "enum": [
+                "json",
+                "jsonl",
+                "csv",
+                "tsv",
+                "markdown",
+                "xlsx",
+                "zip"
+              ]
+            },
+            "tag": {
+              "description": "Export only operations with this tag.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "status": {
+              "description": "Include only completed ops (default) or all ops.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "all"
+              ]
+            },
+            "columns": {
+              "description": "Optional column subset for csv, tsv, or xlsx.",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "inline": {
+              "description": "Return raw text content inline for text formats up to 2 MB (defaults to true for text formats).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_create",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Created Firecrawl job handle and optional initial operation results.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "job": {
+          "description": "Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`."
+        },
+        "ops": {
+          "description": "Per-operation receipts and statuses when initial `ops` were supplied."
+        },
+        "data": {
+          "description": "Drop-in operation results when initial `ops` ran synchronously."
+        },
+        "export": {
+          "description": "Generated export artifact when `export` was requested alongside synchronous initial `ops`."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_export@38bef5792ec1": {
+    "annotations": {
+      "title": "Export Firecrawl job results",
+      "readOnlyHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false
+    },
+    "title": "Export Firecrawl job results",
+    "description": "Export results from a Firecrawl job as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID to export.",
+          "type": "string",
+          "minLength": 1
+        },
+        "format": {
+          "description": "Output filetype (default \"markdown\").",
+          "default": "markdown",
+          "type": "string",
+          "enum": [
+            "json",
+            "jsonl",
+            "csv",
+            "tsv",
+            "markdown",
+            "xlsx",
+            "zip"
+          ]
+        },
+        "tag": {
+          "description": "Export only operations with this tag.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "status": {
+          "description": "Include only completed ops (default) or all ops.",
+          "type": "string",
+          "enum": [
+            "completed",
+            "all"
+          ]
+        },
+        "columns": {
+          "description": "Optional column subset for csv, tsv, or xlsx.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "inline": {
+          "description": "Return raw text content inline for text formats (json, jsonl, csv, tsv, markdown).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_export",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Generated Firecrawl job export metadata and optional inline content.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "export": {
+          "description": "Export artifact metadata (`id`, `format`, `filename`, `bytes`, `rowCount`, `downloadPath`, optional signed `downloadUrl`, and optional inline `content`)."
+        },
+        "job": {
+          "description": "Updated job summary."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_run@39f4493619e3": {
+    "annotations": {
+      "title": "Run Firecrawl job operations",
+      "readOnlyHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Run Firecrawl job operations",
+    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID returned by firecrawl_job_create.",
+          "type": "string",
+          "minLength": 1
+        },
+        "ops": {
+          "description": "One or more operations to run in parallel inside the job (search, scrape, pipe, or alexandria).",
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "description": "Operation kind: \"search\" (web search), \"scrape\" (page fetch), \"pipe\" (search and auto-scrape top unique results in parallel), or \"alexandria\" (provider capability).",
+                "type": "string",
+                "enum": [
+                  "search",
+                  "scrape",
+                  "pipe",
+                  "alexandria"
+                ]
+              },
+              "query": {
+                "description": "Search query (required for \"search\" and \"pipe\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "url": {
+                "description": "Page URL (required for \"scrape\").",
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri"
+              },
+              "limit": {
+                "description": "Maximum search results for \"search\" or \"pipe\".",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "scrapeTop": {
+                "description": "Number of top unique search URLs to auto-scrape in a \"pipe\" op (default 5).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25
+              },
+              "formats": {
+                "description": "Output formats for \"scrape\", e.g. [\"markdown\"].",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "onlyMainContent": {
+                "description": "Return main page content only for \"scrape\".",
+                "type": "boolean"
+              },
+              "scrapeOptions": {
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "provider": {
+                "description": "Alexandria provider ID (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "tool": {
+                "description": "Alexandria capability name (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "args": {
+                "description": "Capability arguments for \"alexandria\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "includeDomains": {
+                "description": "Restrict search or pipe results to these domains.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "excludeDomains": {
+                "description": "Exclude these domains from search or pipe results.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tag": {
+                "description": "Optional tag to group operations for filtered status checks or exports.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "op"
+            ]
+          }
+        },
+        "async": {
+          "description": "Set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true).",
+          "type": "boolean"
+        },
+        "concurrency": {
+          "description": "Maximum parallel workers for this batch (default 100, scales up to team concurrency limit, max 500).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "export": {
+          "description": "Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "Output filetype (default \"markdown\").",
+              "default": "markdown",
+              "type": "string",
+              "enum": [
+                "json",
+                "jsonl",
+                "csv",
+                "tsv",
+                "markdown",
+                "xlsx",
+                "zip"
+              ]
+            },
+            "tag": {
+              "description": "Export only operations with this tag.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "status": {
+              "description": "Include only completed ops (default) or all ops.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "all"
+              ]
+            },
+            "columns": {
+              "description": "Optional column subset for csv, tsv, or xlsx.",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "inline": {
+              "description": "Return raw text content inline for text formats up to 2 MB (defaults to true for text formats).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "jobId",
+        "ops"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_run",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "job": {
+          "description": "Opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`."
+        },
+        "ops": {
+          "description": "Per-operation receipts and statuses for the submitted batch."
+        },
+        "data": {
+          "description": "Drop-in operation results when `async` is false."
+        },
+        "export": {
+          "description": "Generated export artifact when `export` was requested alongside synchronous ops."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_status@369f7762ad81": {
+    "annotations": {
+      "title": "Check Firecrawl job status",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false
+    },
+    "title": "Check Firecrawl job status",
+    "description": "Inspect a Firecrawl job by jobId (counts, per-tag progress, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID to inspect. Omit to list recent jobs for your team.",
+          "type": "string",
+          "minLength": 1
+        },
+        "wait": {
+          "description": "When true, block until all queued and running ops finish or timeoutMs elapses.",
+          "type": "boolean"
+        },
+        "timeoutMs": {
+          "description": "Max wait duration in milliseconds when wait is true (default 15000, max 30000).",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 30000
+        },
+        "tag": {
+          "description": "Filter returned ops to a single tag.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "includeData": {
+          "description": "Set false for compact status counts without op result payloads (default true).",
+          "type": "boolean"
+        },
+        "offset": {
+          "description": "Starting op offset for paginating ops on a single job (default 0).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_status",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Job status and results for one job, or a list of recent jobs.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "job": {
+          "description": "Opaque job summary when inspecting one job by `jobId`."
+        },
+        "jobs": {
+          "description": "Recent job summaries when listing team jobs without a `jobId`."
+        },
+        "ops": {
+          "description": "Job operations (filtered by `tag` and paginated via `offset`/`limit` when provided)."
+        },
+        "pagination": {
+          "description": "Pagination metadata (`offset`, `limit`, `total`, `hasMore`, `nextOffset`) when inspecting a job."
+        },
+        "exports": {
+          "description": "Export artifacts attached to the job, each with `downloadPath` and optional signed `downloadUrl`."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
   "firecrawl_map@93062a6f49a8": {
     "annotations": {
       "title": "Firecrawl website map",
@@ -7849,7 +8509,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search_feedback@b279de0bcc91": {
+  "firecrawl_search_feedback@47fd76cdf1c8": {
     "annotations": {
       "title": "Firecrawl search feedback",
       "readOnlyHint": false,
@@ -7949,6 +8609,36 @@
         "querySuggestions": {
           "type": "string",
           "maxLength": 2000
+        },
+        "enrichmentHelpful": {
+          "description": "Whether structured supplemental records in `data.additionalResults` were helpful, when present.",
+          "type": "boolean"
+        },
+        "additionalResultsFeedback": {
+          "description": "Optional per-item feedback on up to 8 entries in `data.additionalResults`, keyed by 0-based index (0-7).",
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7
+              },
+              "helpful": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 500
+              }
+            },
+            "required": [
+              "index",
+              "helpful"
+            ]
+          }
         }
       },
       "required": [
@@ -8149,7 +8839,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_search@109a8cb0cac7": {
+  "firecrawl_search@387584af0633": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8278,6 +8968,10 @@
               "zdr"
             ]
           }
+        },
+        "enrichment": {
+          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
+          "type": "boolean"
         },
         "scrapeOptions": {
           "description": "Fetches the full page of every web result in the same call, and each fetched result is billed as a scrape. Leave it unset unless the task needs the full text of a few results: highlights usually answer, and firecrawl_scrape can fetch only the URLs you need. These fetches ignore maxAge, so use firecrawl_scrape for a live fetch. scrapeOptions fetches web pages, never Alexandria provider tools.",
@@ -8576,7 +9270,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@451a4656022e": {
+  "firecrawl_search@df82aef6a418": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8705,6 +9399,218 @@
               "zdr"
             ]
           }
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_search",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Ranked search results grouped by source.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "data": {
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "warning": {
+          "description": "Non-fatal warning about the result.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "description": "Search identifier, for optional `firecrawl_search_feedback`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsUsed": {
+          "description": "Credits this search consumed.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tools": {
+          "description": "Domain-matched Alexandria tools for the results. For people and company enrichment or search, use people_company_enrich or people_company_search when they are listed, and for job postings use jobs_search when it is listed; call a provider here directly only when the user asks for that provider."
+        },
+        "nextTool": {
+          "description": "A follow-up tool call that continues this search."
+        },
+        "feedbackTool": {
+          "description": "Pointer to the feedback tool for this search."
+        }
+      },
+      "additionalProperties": false
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    }
+  },
+  "firecrawl_search@e0432dff843d": {
+    "annotations": {
+      "title": "Firecrawl web search",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Firecrawl web search",
+    "description": "Use this when you need current or specific information from the web: recent events, latest releases and versions, prices, people and companies, statistics, or any fact that may have changed since your training data or that you are not sure of. Returns ranked results with query-relevant highlights; each web result is a title, URL, and description. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. `includeDomains` and `excludeDomains` are mutually exclusive hostname filters; categories limit result types to `research`, `pdf`, `developer`, or `gov`.\n\nFor a programming question, add `categories: [\"developer\"]`. It searches an index of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and returns the results in `data.web` with `category: \"developer\"`.\n\nFor a legal or regulatory question, `categories: [\"gov\"]` returns results in `data.web` with `category: \"gov\"` and cannot be combined with other categories; authenticated sessions also have `firecrawl_gov_search` as the dedicated tool. Verify gov results' issuer, jurisdiction, status, and version before citing current law.\n\nAuthenticated search combines web results, semantic tool summaries and domain matches. Use sources: [\"alexandria\"] for semantic tools only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On an authenticated session, tool matches describe available structured-data capabilities, not executed data. toolDetail: \"compact\" (default) returns only provider, capability and description; \"summary\" adds metadata; \"full\" includes their input and output contracts. alexandria_library_read runs a selected capability; alexandria_library_search explores the whole library and reads full contracts.\n\nReturns result groups in `data` and an operation `id`.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "toolDetail": {
+          "description": "Compact by default. Compact returns only provider, capability and description; full includes contracts. Read a selected tool's contract with alexandria_library_search.",
+          "type": "string",
+          "enum": [
+            "compact",
+            "summary",
+            "full"
+          ]
+        },
+        "query": {
+          "description": "Query for web and semantic tool discovery. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. Browse the whole library with alexandria_library_search.",
+          "type": "string",
+          "minLength": 1
+        },
+        "domainTools": {
+          "description": "Include domain-matched tools for result URLs. Defaults to true when Alexandria is combined with web, news or images; semantic-only search leaves domain matching off.",
+          "type": "boolean"
+        },
+        "highlights": {
+          "description": "Return query-relevant page excerpts for web and news results when available (default). Highlights appear in web `description` and news `snippet`; otherwise, original snippets are returned. Set to false to keep the original search snippets.",
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "tbs": {
+          "type": "string"
+        },
+        "filter": {
+          "type": "string"
+        },
+        "location": {
+          "type": "string"
+        },
+        "includeDomains": {
+          "description": "Hostnames to restrict results to. Mutually exclusive with excludeDomains.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$"
+          }
+        },
+        "excludeDomains": {
+          "description": "Hostnames to leave out of results. Mutually exclusive with includeDomains.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 253,
+            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$"
+          }
+        },
+        "sources": {
+          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On enterprise zdr or anon searches, tools are matched to the domains of the results only. Use [\"alexandria\"] alone for provider discovery without web results.",
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "web",
+                  "images",
+                  "news",
+                  "alexandria",
+                  "exchange"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "web",
+                      "images",
+                      "news",
+                      "alexandria",
+                      "exchange"
+                    ]
+                  }
+                },
+                "required": [
+                  "type"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "categories": {
+          "description": "Limit results to specific source types. `research` restricts ordinary web results to research-affiliated websites and returns page snippets, which is separate from the `firecrawl_research_*` tools that search paper abstracts and full text across biomedical (PubMed, bioRxiv, medRxiv) and arXiv literature; `pdf` searches PDF results; `developer` searches an index built for coding agents over public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation; `gov` searches the Government Index of US federal, state, and local legal and regulatory sources, the index behind firecrawl_gov_search, and cannot be combined with other categories; gov hits can include historical versions, bill text, agency guidance, and third-party reproductions, so verify the issuer, jurisdiction, enacted/effective status, and version before citing current governing law, clarify a missing jurisdiction or ambiguous as-of date, and use general search for non-US questions or missing coverage (no hits does not establish that no applicable law exists). `developer` and `gov` return hits in `data.web` with `category` set to their name; the other categories also filter `data.web`.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "research",
+              "pdf",
+              "developer",
+              "gov"
+            ]
+          }
+        },
+        "enterprise": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "default",
+              "anon",
+              "zdr"
+            ]
+          }
+        },
+        "enrichment": {
+          "description": "Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.",
+          "type": "boolean"
         },
         "scrapeOptions": {
           "description": "Fetches the full page of every web result in the same call, and each fetched result is billed as a scrape. Leave it unset unless the task needs the full text of a few results: highlights usually answer, and firecrawl_scrape can fetch only the URLs you need. These fetches ignore maxAge, so use firecrawl_scrape for a live fetch. scrapeOptions fetches web pages, never Alexandria provider tools.",
@@ -8872,214 +9778,6 @@
             }
           },
           "additionalProperties": false
-        }
-      },
-      "required": [
-        "query"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_search",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "Ranked search results grouped by source.",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "warning": {
-          "description": "Non-fatal warning about the result.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "id": {
-          "description": "Search identifier, for optional `firecrawl_search_feedback`.",
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "creditsUsed": {
-          "description": "Credits this search consumed.",
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "tools": {
-          "description": "Domain-matched Alexandria tools for the results. For people and company enrichment or search, use people_company_enrich or people_company_search when they are listed, and for job postings use jobs_search when it is listed; call a provider here directly only when the user asks for that provider."
-        },
-        "nextTool": {
-          "description": "A follow-up tool call that continues this search."
-        },
-        "feedbackTool": {
-          "description": "Pointer to the feedback tool for this search."
-        }
-      },
-      "additionalProperties": false
-    },
-    "_meta": {
-      "anthropic/alwaysLoad": true
-    }
-  },
-  "firecrawl_search@df82aef6a418": {
-    "annotations": {
-      "title": "Firecrawl web search",
-      "readOnlyHint": true,
-      "openWorldHint": true,
-      "destructiveHint": false
-    },
-    "title": "Firecrawl web search",
-    "description": "Use this when you need current or specific information from the web: recent events, latest releases and versions, prices, people and companies, statistics, or any fact that may have changed since your training data or that you are not sure of. Returns ranked results with query-relevant highlights; each web result is a title, URL, and description. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. `includeDomains` and `excludeDomains` are mutually exclusive hostname filters; categories limit result types to `research`, `pdf`, `developer`, or `gov`.\n\nFor a programming question, add `categories: [\"developer\"]`. It searches an index of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and returns the results in `data.web` with `category: \"developer\"`.\n\nFor a legal or regulatory question, `categories: [\"gov\"]` returns results in `data.web` with `category: \"gov\"` and cannot be combined with other categories; authenticated sessions also have `firecrawl_gov_search` as the dedicated tool. Verify gov results' issuer, jurisdiction, status, and version before citing current law.\n\nAuthenticated search combines web results, semantic tool summaries and domain matches. Use sources: [\"alexandria\"] for semantic tools only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On an authenticated session, tool matches describe available structured-data capabilities, not executed data. toolDetail: \"compact\" (default) returns only provider, capability and description; \"summary\" adds metadata; \"full\" includes their input and output contracts. alexandria_library_read runs a selected capability; alexandria_library_search explores the whole library and reads full contracts.\n\nReturns result groups in `data` and an operation `id`.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "toolDetail": {
-          "description": "Compact by default. Compact returns only provider, capability and description; full includes contracts. Read a selected tool's contract with alexandria_library_search.",
-          "type": "string",
-          "enum": [
-            "compact",
-            "summary",
-            "full"
-          ]
-        },
-        "query": {
-          "description": "Query for web and semantic tool discovery. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. Browse the whole library with alexandria_library_search.",
-          "type": "string",
-          "minLength": 1
-        },
-        "domainTools": {
-          "description": "Include domain-matched tools for result URLs. Defaults to true when Alexandria is combined with web, news or images; semantic-only search leaves domain matching off.",
-          "type": "boolean"
-        },
-        "highlights": {
-          "description": "Return query-relevant page excerpts for web and news results when available (default). Highlights appear in web `description` and news `snippet`; otherwise, original snippets are returned. Set to false to keep the original search snippets.",
-          "type": "boolean"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100
-        },
-        "tbs": {
-          "type": "string"
-        },
-        "filter": {
-          "type": "string"
-        },
-        "location": {
-          "type": "string"
-        },
-        "includeDomains": {
-          "description": "Hostnames to restrict results to. Mutually exclusive with excludeDomains.",
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 253,
-            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$"
-          }
-        },
-        "excludeDomains": {
-          "description": "Hostnames to leave out of results. Mutually exclusive with includeDomains.",
-          "type": "array",
-          "items": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 253,
-            "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$"
-          }
-        },
-        "sources": {
-          "description": "Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On enterprise zdr or anon searches, tools are matched to the domains of the results only. Use [\"alexandria\"] alone for provider discovery without web results.",
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "web",
-                  "images",
-                  "news",
-                  "alexandria",
-                  "exchange"
-                ]
-              },
-              {
-                "type": "object",
-                "properties": {
-                  "type": {
-                    "type": "string",
-                    "enum": [
-                      "web",
-                      "images",
-                      "news",
-                      "alexandria",
-                      "exchange"
-                    ]
-                  }
-                },
-                "required": [
-                  "type"
-                ],
-                "additionalProperties": false
-              }
-            ]
-          }
-        },
-        "categories": {
-          "description": "Limit results to specific source types. `research` restricts ordinary web results to research-affiliated websites and returns page snippets, which is separate from the `firecrawl_research_*` tools that search paper abstracts and full text across biomedical (PubMed, bioRxiv, medRxiv) and arXiv literature; `pdf` searches PDF results; `developer` searches an index built for coding agents over public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation; `gov` searches the Government Index of US federal, state, and local legal and regulatory sources, the index behind firecrawl_gov_search, and cannot be combined with other categories; gov hits can include historical versions, bill text, agency guidance, and third-party reproductions, so verify the issuer, jurisdiction, enacted/effective status, and version before citing current governing law, clarify a missing jurisdiction or ambiguous as-of date, and use general search for non-US questions or missing coverage (no hits does not establish that no applicable law exists). `developer` and `gov` return hits in `data.web` with `category` set to their name; the other categories also filter `data.web`.",
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "research",
-              "pdf",
-              "developer",
-              "gov"
-            ]
-          }
-        },
-        "enterprise": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "default",
-              "anon",
-              "zdr"
-            ]
-          }
         }
       },
       "required": [
@@ -10833,7 +11531,7 @@
       "additionalProperties": false
     }
   },
-  "shopping_search@fe518d291fa2": {
+  "shopping_search@2fff0c476926": {
     "annotations": {
       "title": "Search products and store offers",
       "readOnlyHint": true,
@@ -10841,7 +11539,7 @@
       "destructiveHint": false
     },
     "title": "Search products and store offers",
-    "description": "Search products across online stores and compare one product's offers from every store, with Firecrawl Shopping. Use it to: find products for a query with title, store, price, previous price, rating, review count, delivery and a thumbnail (query, with min_price, max_price, sort by price, free_shipping or on_sale, country and location); narrow a search with a filter token from its filters (filters); and get every store's offer on one product, with store name and link, price, shipping, tax, total and stock notes, plus the product's price range and rating (product_token from a search result; more_stores reads up to 13 stores). A search returns one page of about 40 products; each has a product_token, and multiple_sources is true when more stores sell it. Links point to the stores; source_url is always null. Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free. Example: {\"query\":\"standing desk\",\"max_price\":400,\"sort\":\"price_low_to_high\"}.",
+    "description": "Find products to buy and compare their prices across online stores, with Firecrawl Shopping. Use it for shopping questions: products that meet a budget or constraints (query with min_price, max_price, sort by price, free_shipping or on_sale, country and location), the cheapest or nearest seller, and every store's offer on one product (product_token from a search row, with price, shipping, tax, total, stock and a link to the store; more_stores reads up to 13 stores). Each product in a search has title, store, price, previous price, rating, review count, delivery and a thumbnail; narrow a search with a filter_token from its filters (filters). A search returns one page of about 40 products; each has a product_token, and multiple_sources is true when more stores sell it. Links point to the stores; source_url is always null. Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free. Example: {\"query\":\"standing desk\",\"max_price\":400,\"sort\":\"price_low_to_high\"}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -10879,7 +11577,7 @@
           "type": "string"
         },
         "location": {
-          "description": "City, region or country the search comes from, e.g. \"Austin, Texas, United States\", for local stock and delivery.",
+          "description": "A place name the search comes from, such as \"New York, New York, United States\" or \"Austin, Texas, United States\". Leave it out unless local stock or delivery matters: country already sets the market.",
           "type": "string",
           "maxLength": 200
         },

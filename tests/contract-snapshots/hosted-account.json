@@ -16,11 +16,11 @@
     "tools": [
       "firecrawl_scrape@d54bad7450db",
       "firecrawl_map@93062a6f49a8",
-      "firecrawl_search@451a4656022e",
+      "firecrawl_search@e0432dff843d",
       "alexandria_library_search@e973e5f388d9",
       "alexandria_library_read@1455f18d2189",
       "firecrawl_save_skill@67f227c5ab59",
-      "firecrawl_search_feedback@b279de0bcc91",
+      "firecrawl_search_feedback@47fd76cdf1c8",
       "firecrawl_feedback@272939d42d17",
       "firecrawl_crawl@c618f667a121",
       "firecrawl_check_crawl_status@9b7dbbcd3898",
@@ -37,6 +37,10 @@
       "firecrawl_monitor_run@f4236bc9215a",
       "firecrawl_monitor_checks@6d055dacd7be",
       "firecrawl_monitor_check@b1cd50babee8",
+      "firecrawl_job_create@8efda0fbb74a",
+      "firecrawl_job_run@39f4493619e3",
+      "firecrawl_job_status@369f7762ad81",
+      "firecrawl_job_export@38bef5792ec1",
       "firecrawl_research_search_papers@6d5555d4a81f",
       "firecrawl_research_inspect_paper@cdcbf0b822b7",
       "firecrawl_research_related_papers@530ca9018fd6",
@@ -47,7 +51,7 @@
       "people_company_search@f92da903a36f",
       "people_company_enrich@f6764587c933",
       "jobs_search@206a7e3f525b",
-      "shopping_search@fe518d291fa2",
+      "shopping_search@2fff0c476926",
       "firecrawl_credit_usage@e15c13ee4979"
     ]
   },
