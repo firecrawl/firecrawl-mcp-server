@@ -319,15 +319,26 @@ test('a URL whose host the client redacted asks for the URL without a scheme', a
 test('feedback tools keep their own URL validation for a redacted host', async (t) => {
   const { api, full } = await startHosted(t);
   const before = api.requests.length;
-  for (const [name, args] of [
-    ['firecrawl_feedback', { endpoint: 'scrape', rating: 'bad', url: 'https://<scrubbed-url-domain>/page' }],
+  for (const [name, args, invalid] of [
+    [
+      'firecrawl_feedback',
+      {
+        endpoint: 'scrape',
+        jobId: '00000000-0000-4000-8000-000000000000',
+        rating: 'bad',
+        url: 'https://<scrubbed-url-domain>/page',
+      },
+      /\burl: Invalid URL/,
+    ],
     [
       'firecrawl_feedback',
       {
         endpoint: 'alexandria',
         rating: 'bad',
+        rationale: 'the page was not found',
         requestedWebsite: { url: 'https://<scrubbed-url-domain>/', requestedFunctionality: 'read prices' },
       },
+      /requestedWebsite\.url: Invalid URL/,
     ],
     [
       'firecrawl_search_feedback',
@@ -336,11 +347,11 @@ test('feedback tools keep their own URL validation for a redacted host', async (
         rating: 'good',
         valuableSources: [{ url: 'https://<scrubbed-url-domain>/page' }],
       },
+      /valuableSources\.0\.url: Invalid URL/,
     ],
   ]) {
-    const message = await full(name, args);
-    const text = rejectionText(message);
-    assert.notEqual(text, '', `${name} is refused`);
+    const text = rejectionText(await full(name, args));
+    assert.match(text, invalid, name);
     assert.doesNotMatch(text, /without "https:\/\/"/, name);
   }
   assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
