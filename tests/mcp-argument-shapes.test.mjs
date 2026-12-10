@@ -315,3 +315,33 @@ test('a URL whose host the client redacted asks for the URL without a scheme', a
   }
   assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
 });
+
+test('feedback tools keep their own URL validation for a redacted host', async (t) => {
+  const { api, full } = await startHosted(t);
+  const before = api.requests.length;
+  for (const [name, args] of [
+    ['firecrawl_feedback', { endpoint: 'scrape', rating: 'bad', url: 'https://<scrubbed-url-domain>/page' }],
+    [
+      'firecrawl_feedback',
+      {
+        endpoint: 'alexandria',
+        rating: 'bad',
+        requestedWebsite: { url: 'https://<scrubbed-url-domain>/', requestedFunctionality: 'read prices' },
+      },
+    ],
+    [
+      'firecrawl_search_feedback',
+      {
+        searchId: '00000000-0000-4000-8000-000000000000',
+        rating: 'good',
+        valuableSources: [{ url: 'https://<scrubbed-url-domain>/page' }],
+      },
+    ],
+  ]) {
+    const message = await full(name, args);
+    const text = rejectionText(message);
+    assert.notEqual(text, '', `${name} is refused`);
+    assert.doesNotMatch(text, /without "https:\/\/"/, name);
+  }
+  assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
+});

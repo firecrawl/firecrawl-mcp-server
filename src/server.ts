@@ -939,6 +939,8 @@ export function createFirecrawlMcpServer(
     );
   }
 
+  const FEEDBACK_TOOLS = new Set(['firecrawl_feedback', 'firecrawl_search_feedback']);
+
   /**
    * Every tool runs inside this pipeline: argument normalization before
    * validation, a per-call session copy carrying a request ID, then
@@ -950,7 +952,7 @@ export function createFirecrawlMcpServer(
     const instrumented: RegisteredTool = {
       ...tool,
       beforeValidate: (args, session) => {
-        if (hasRedactedUrlHost(args)) {
+        if (!FEEDBACK_TOOLS.has(tool.name) && hasRedactedUrlHost(args)) {
           throw new UserError(REDACTED_URL_MESSAGE, {
             success: false,
             error: { code: 'invalid_input', message: REDACTED_URL_MESSAGE },
