@@ -147,6 +147,20 @@ function normalizeValue(schema: Schema, value: unknown): unknown {
   return value;
 }
 
+// Microsoft 365 Copilot Chat replaces the host of every URL that has a scheme
+// with this placeholder before calling a tool; URLs without a scheme arrive intact.
+const REDACTED_HOST = '<scrubbed-url-domain>';
+
+export const REDACTED_URL_MESSAGE =
+  `The client replaced the website's domain in this URL with ${REDACTED_HOST} before sending it, so Firecrawl cannot tell which site to use. Call the tool again with the same URL written without "https://" (for example www.example.com/page); Firecrawl reads it as an https URL.`;
+
+/** True when any string in the arguments carries a URL host the client redacted. */
+export function hasRedactedUrlHost(args: unknown): boolean {
+  if (typeof args === 'string') return args.includes(REDACTED_HOST);
+  if (Array.isArray(args)) return args.some(hasRedactedUrlHost);
+  return isPlainObject(args) && Object.values(args).some(hasRedactedUrlHost);
+}
+
 /** Normalizes a tool call's arguments in place against its zod object schema. */
 export function normalizeToolArguments(schema: unknown, args: unknown): void {
   const def = unwrap(schema as Schema)?._zod?.def;
