@@ -3457,7 +3457,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_create@ca7b999c3d63": {
+  "firecrawl_job_create@867969d714d8": {
     "annotations": {
       "title": "Create a Firecrawl job",
       "readOnlyHint": false,
@@ -3680,7 +3680,7 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, `pricing`, and `estimate` (ETA while running)."
+          "description": "Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
         },
         "ops": {
           "description": "Per-operation receipts and statuses when initial `ops` were supplied."
@@ -3792,7 +3792,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@cf07fb4099fe": {
+  "firecrawl_job_run@cf2ea907e06d": {
     "annotations": {
       "title": "Run Firecrawl job operations",
       "readOnlyHint": false,
@@ -4010,7 +4010,7 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Opaque job handle summary with `id`, `status`, `counts`, `byTag`, `pricing`, and `estimate` (ETA while running)."
+          "description": "Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
         },
         "ops": {
           "description": "Per-operation receipts and statuses for the submitted batch."
@@ -4025,7 +4025,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@8eb63d704860": {
+  "firecrawl_job_status@187a0b893331": {
     "annotations": {
       "title": "Check Firecrawl job status",
       "readOnlyHint": true,
@@ -4099,7 +4099,7 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Opaque job summary when inspecting one job by `jobId`."
+          "description": "Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`."
         },
         "jobs": {
           "description": "Recent job summaries when listing team jobs without a `jobId`."
