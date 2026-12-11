@@ -228,6 +228,36 @@ test('the built-in surface does not advertise resources unless an embedder regis
   assert.equal(Object.hasOwn(initialized.capabilities, 'resources'), false);
 });
 
+test('wrapTool layers see a call refused for a redacted URL host', async (t) => {
+  const api = await startFakeApi(t);
+  const refused = [];
+  const port = await startEmbedded(t, {
+    apiUrl: api.url,
+    unstable_hooks: {
+      authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-embedded' }),
+      wrapTool: (tool) => ({
+        ...tool,
+        beforeValidate: async (args, session) => {
+          try {
+            return await tool.beforeValidate?.(args, session);
+          } catch (error) {
+            refused.push([tool.name, error.extras?.error?.code]);
+            throw error;
+          }
+        },
+      }),
+    },
+  });
+
+  const result = await callTool(port, 'firecrawl_scrape', {
+    url: 'https://<scrubbed-url-domain>/page',
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /without "https:\/\/"/);
+  assert.deepEqual(refused, [['firecrawl_scrape', 'invalid_input']]);
+  assert.equal(api.requests.length, 0);
+});
+
 test('a custom authenticate session reaches tool handlers with a per-call request ID', async (t) => {
   const port = await startEmbedded(t, {
     apiUrl: 'http://127.0.0.1:9',
