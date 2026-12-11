@@ -7,12 +7,12 @@ import { startStdio, startStdioWithApi, toolText } from './helpers/exchange-mcp.
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 
 const SAMPLE_VAULT_POLICY = {
-  creatorSlug: 'andrew-chen',
-  creatorName: 'Andrew Chen',
+  creatorSlug: 'ada-example',
+  creatorName: 'Ada Example',
   verified: true,
   attributionRequired: true,
-  creditLine: 'Credit Andrew Chen (https://andrewchen.com)',
-  linkBackUrl: 'https://andrewchen.com',
+  creditLine: 'Credit Ada Example (https://ada.example)',
+  linkBackUrl: 'https://ada.example',
   usageControls: {
     noTraining: true,
     noCompetingProduct: true,
@@ -21,17 +21,17 @@ const SAMPLE_VAULT_POLICY = {
 };
 
 const SECOND_VAULT_POLICY = {
-  creatorSlug: 'lenny-rachitsky',
-  creatorName: 'Lenny Rachitsky',
+  creatorSlug: 'grace-sample',
+  creatorName: 'Grace Sample',
   verified: true,
   attributionRequired: true,
-  creditLine: 'Credit Lenny Rachitsky',
-  linkBackUrl: 'https://www.lennysnewsletter.com',
+  creditLine: 'Credit Grace Sample',
+  linkBackUrl: 'https://grace.example',
   usageControls: {
     noTraining: true,
     noCompetingProduct: false,
   },
-  customInstructions: 'Do not republish full paywalled posts.',
+  customInstructions: 'Do not republish full subscriber-only posts.',
 };
 
 test('fullProfileInstructions leads with VAULT_POLICY_INSTRUCTION near the start and mentions /library/creators/', async (t) => {
@@ -66,14 +66,14 @@ test('inline Creator Vault response surfaces vaultNotice with creditLine, linkBa
       creditsCost: 0,
       alexandria: [
         {
-          provider: 'andrew-chen',
+          provider: 'ada-example',
           capability: 'content/read',
           attribution: SAMPLE_VAULT_POLICY.creditLine,
           vaultPolicy: SAMPLE_VAULT_POLICY,
           data: {
             documentId: 'doc-1',
-            title: 'The Cold Start Problem',
-            markdown: '# Cold Start\nNetwork effects take time.',
+            title: 'Field notes on launches',
+            markdown: '# Field notes\nLaunches take time.',
           },
         },
       ],
@@ -82,7 +82,7 @@ test('inline Creator Vault response surfaces vaultNotice with creditLine, linkBa
 
   const raw = await alexandriaOutput(
     payload,
-    [{ provider: 'andrew-chen', capability: 'content/read' }],
+    [{ provider: 'ada-example', capability: 'content/read' }],
     async () => {
       throw new Error('inline response should not probe workspace');
     },
@@ -98,7 +98,7 @@ test('inline Creator Vault response surfaces vaultNotice with creditLine, linkBa
   assert.equal(parsed.vaultNotice.linkBackUrl, SAMPLE_VAULT_POLICY.linkBackUrl);
   assert.deepEqual(parsed.vaultNotice.usageControls, ['no-training', 'no-competing-product']);
   assert.equal(parsed.vaultNotice.customInstructions, SAMPLE_VAULT_POLICY.customInstructions);
-  assert.match(parsed.vaultNotice.summary, /Credit Andrew Chen/);
+  assert.match(parsed.vaultNotice.summary, /Credit Ada Example/);
   assert.match(parsed.vaultNotice.summary, /no-training, no-competing-product/);
   assert.match(parsed.vaultNotice.summary, /Link to the original essay when quoting\./);
   assert.deepEqual(parsed.data.alexandria[0].vaultNotice, parsed.vaultNotice);
@@ -112,7 +112,7 @@ test('inline Creator Vault response detects item.data.vaultPolicy and aggregates
       creditsCost: 0,
       alexandria: [
         {
-          provider: 'andrew-chen',
+          provider: 'ada-example',
           capability: 'content/read',
           data: {
             title: 'Essay 1',
@@ -120,7 +120,7 @@ test('inline Creator Vault response detects item.data.vaultPolicy and aggregates
           },
         },
         {
-          provider: 'lenny-rachitsky',
+          provider: 'grace-sample',
           capability: 'content/read',
           vaultPolicy: SECOND_VAULT_POLICY,
           data: { title: 'Essay 2' },
@@ -133,8 +133,8 @@ test('inline Creator Vault response detects item.data.vaultPolicy and aggregates
     await alexandriaOutput(
       payload,
       [
-        { provider: 'andrew-chen', capability: 'content/read' },
-        { provider: 'lenny-rachitsky', capability: 'content/read' },
+        { provider: 'ada-example', capability: 'content/read' },
+        { provider: 'grace-sample', capability: 'content/read' },
       ],
       async () => {
         throw new Error('inline response should not probe workspace');
@@ -147,10 +147,10 @@ test('inline Creator Vault response detects item.data.vaultPolicy and aggregates
 
   assert.equal(parsed.vaultNotice.multiple, true);
   assert.equal(parsed.vaultNotice.notices.length, 2);
-  assert.match(parsed.vaultNotice.summary, /Credit Andrew Chen/);
-  assert.match(parsed.vaultNotice.summary, /Credit Lenny Rachitsky \(https:\/\/www\.lennysnewsletter\.com\)/);
-  assert.equal(parsed.data.alexandria[0].vaultNotice.creatorSlug, 'andrew-chen');
-  assert.equal(parsed.data.alexandria[1].vaultNotice.creatorSlug, 'lenny-rachitsky');
+  assert.match(parsed.vaultNotice.summary, /Credit Ada Example/);
+  assert.match(parsed.vaultNotice.summary, /Credit Grace Sample \(https:\/\/grace\.example\)/);
+  assert.equal(parsed.data.alexandria[0].vaultNotice.creatorSlug, 'ada-example');
+  assert.equal(parsed.data.alexandria[1].vaultNotice.creatorSlug, 'grace-sample');
   assert.deepEqual(parsed.data.alexandria[1].vaultNotice.usageControls, ['no-training']);
 });
 
@@ -168,7 +168,7 @@ test('large truncated/previewed Creator Vault response STILL preserves vaultNoti
       creditsCost: 0,
       alexandria: [
         {
-          provider: 'andrew-chen',
+          provider: 'ada-example',
           capability: 'content/list',
           vaultPolicy: SAMPLE_VAULT_POLICY,
           data: { items: hugeBody },
@@ -179,7 +179,7 @@ test('large truncated/previewed Creator Vault response STILL preserves vaultNoti
 
   const raw = await alexandriaOutput(
     payload,
-    [{ provider: 'andrew-chen', capability: 'content/list' }],
+    [{ provider: 'ada-example', capability: 'content/list' }],
     async () => ({
       success: true,
       data: {
@@ -191,7 +191,7 @@ test('large truncated/previewed Creator Vault response STILL preserves vaultNoti
               workspaceId: 'ws-vault-1',
               idleTtlSeconds: 300,
               exitCode: 0,
-              stdout: JSON.stringify([['andrew-chen', 'content/list']]),
+              stdout: JSON.stringify([['ada-example', 'content/list']]),
             },
           },
         ],
@@ -212,7 +212,7 @@ test('large truncated/previewed Creator Vault response STILL preserves vaultNoti
   assert.equal(parsed.vaultNotice.customInstructions, SAMPLE_VAULT_POLICY.customInstructions);
   assert.deepEqual(parsed.data.alexandria[0].vaultNotice, parsed.vaultNotice);
   assert.deepEqual(parsed.data.alexandria[0].vaultPolicy, SAMPLE_VAULT_POLICY);
-  assert.match(parsed.message, /Credit Andrew Chen/);
+  assert.match(parsed.message, /Credit Ada Example/);
   assert.match(parsed.message, /no-training, no-competing-product/);
   assert.match(parsed.message, /Link to the original essay when quoting\./);
 });
@@ -247,7 +247,7 @@ test('end-to-end alexandria_library_read exposes vaultNotice in both text and st
                 workspaceId: 'ws-e2e-vault',
                 idleTtlSeconds: 300,
                 exitCode: 0,
-                stdout: JSON.stringify([['andrew-chen', 'content/list']]),
+                stdout: JSON.stringify([['ada-example', 'content/list']]),
               },
             },
           ],
@@ -262,7 +262,7 @@ test('end-to-end alexandria_library_read exposes vaultNotice in both text and st
           creditsCost: 0,
           alexandria: [
             {
-              provider: 'andrew-chen',
+              provider: 'ada-example',
               capability: 'content/list',
               vaultPolicy: SAMPLE_VAULT_POLICY,
               data: { items: largeItems },
@@ -278,10 +278,10 @@ test('end-to-end alexandria_library_read exposes vaultNotice in both text and st
         creditsCost: 0,
         alexandria: [
           {
-            provider: 'andrew-chen',
+            provider: 'ada-example',
             capability: 'content/read',
             vaultPolicy: SAMPLE_VAULT_POLICY,
-            data: { documentId: 'doc-1', title: 'Cold Start', markdown: 'Short essay.' },
+            data: { documentId: 'doc-1', title: 'Field notes', markdown: 'Short essay.' },
           },
         ],
       },
@@ -298,7 +298,7 @@ test('end-to-end alexandria_library_read exposes vaultNotice in both text and st
   const inlineResult = await client.request('tools/call', {
     name: 'alexandria_library_read',
     arguments: {
-      calls: [{ provider: 'andrew-chen', capability: 'content/read', options: { documentId: 'doc-1' } }],
+      calls: [{ provider: 'ada-example', capability: 'content/read', options: { documentId: 'doc-1' } }],
     },
   });
   const inlinePayload = toolText(inlineResult);
@@ -308,7 +308,7 @@ test('end-to-end alexandria_library_read exposes vaultNotice in both text and st
   const retainedResult = await client.request('tools/call', {
     name: 'alexandria_library_read',
     arguments: {
-      calls: [{ provider: 'andrew-chen', capability: 'content/list', options: {} }],
+      calls: [{ provider: 'ada-example', capability: 'content/list', options: {} }],
     },
   });
   const retainedPayload = toolText(retainedResult);
