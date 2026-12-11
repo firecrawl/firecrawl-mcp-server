@@ -349,3 +349,196 @@ test('firecrawl_job_create, firecrawl_job_run, firecrawl_job_status (including p
   assert.equal(exportRes.structuredContent.export.format, 'csv');
   assert.ok(exportRes.structuredContent.export.content.includes('https://example.com'));
 });
+
+test('job tools forward maxCredits and surface budget-exhaustion and 402 insufficient-credits notices clearly', async (t) => {
+  const seen = [];
+  let mode = 'budget-stop';
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : undefined;
+    seen.push({ method: req.method, url: req.url, body });
+
+    if (mode === 'preflight-402') {
+      res.writeHead(402, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          success: false,
+          code: 'INSUFFICIENT_CREDITS',
+          error:
+            'Insufficient credits to run this job batch (5 credits remaining, batch needs ~20 credits).',
+          insufficientCredits: true,
+          stopReason: 'insufficient_credits',
+          creditsSpent: 0,
+          creditsRemaining: 5,
+          creditsRequired: 20,
+          maxCredits: null,
+          budgetRemaining: null,
+        })
+      );
+      return;
+    }
+
+    res.writeHead(200, { 'content-type': 'application/json' });
+    if (req.method === 'POST' && req.url === '/v2/jobs') {
+      res.end(
+        JSON.stringify({
+          success: true,
+          job: {
+            id: 'job_fedcba9876543210fedcba98',
+            status: 'partial',
+            maxCredits: body?.maxCredits ?? null,
+            creditsSpent: 3,
+            budgetRemaining: 0,
+            insufficientCredits: false,
+            stopReason: 'max_credits_reached',
+            counts: { total: 10, queued: 0, running: 0, completed: 3, failed: 0, cancelled: 7 },
+            pricing: { billedCredits: 3, creditsSpent: 3, maxCredits: body?.maxCredits ?? null, budgetRemaining: 0 },
+          },
+          ops: [],
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'POST' && req.url?.endsWith('/ops')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          creditsSpent: 5,
+          maxCredits: body?.maxCredits ?? 10,
+          budgetRemaining: 5,
+          insufficientCredits: false,
+          stopReason: null,
+          job: {
+            id: 'job_fedcba9876543210fedcba98',
+            status: 'completed',
+            maxCredits: body?.maxCredits ?? 10,
+            creditsSpent: 5,
+            budgetRemaining: 5,
+            insufficientCredits: false,
+            stopReason: null,
+            counts: { total: 5, completed: 5, cancelled: 0 },
+          },
+          ops: [],
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'GET' && req.url?.startsWith('/v2/jobs/job_')) {
+      res.end(
+        JSON.stringify({
+          success: true,
+          creditsSpent: 5,
+          maxCredits: null,
+          budgetRemaining: null,
+          insufficientCredits: true,
+          stopReason: 'insufficient_credits',
+          notice:
+            'Stopped early: Insufficient credits to continue job (0 credits remaining). Do not retry or loop with smaller batches or lower concurrency.',
+          job: {
+            id: 'job_fedcba9876543210fedcba98',
+            status: 'partial',
+            creditsSpent: 5,
+            maxCredits: null,
+            budgetRemaining: null,
+            insufficientCredits: true,
+            stopReason: 'insufficient_credits',
+            counts: { total: 10, completed: 5, cancelled: 5, queued: 0, running: 0, failed: 0 },
+          },
+          ops: [],
+        })
+      );
+      return;
+    }
+
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const apiUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const port = await getFreePort();
+  const instance = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl,
+    unstable_hooks: {
+      authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-budget-test' }),
+    },
+  });
+  await instance.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => instance.stop());
+
+  const client = new Client({ name: 'job-budget-test', version: '1.0.0' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+  t.after(() => client.close());
+
+  // 1. firecrawl_job_create forwards maxCredits and leads with a clear budget-stopped notice.
+  const createRes = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: {
+      label: 'budget-cap',
+      maxCredits: 3,
+      ops: [{ op: 'scrape', url: 'https://example.com/a' }],
+    },
+  });
+  assert.equal(createRes.isError, undefined);
+  assert.equal(seen.at(-1).body.maxCredits, 3);
+  assert.equal(createRes.structuredContent.creditsSpent, 3);
+  assert.equal(createRes.structuredContent.maxCredits, 3);
+  assert.equal(createRes.structuredContent.budgetRemaining, 0);
+  assert.equal(createRes.structuredContent.insufficientCredits, false);
+  assert.equal(createRes.structuredContent.stopReason, 'max_credits_reached');
+  assert.match(createRes.content[0].text, /^Stopped early: job reached its maxCredits budget of 3/);
+
+  // 2. firecrawl_job_run forwards maxCredits and exposes creditsSpent / budgetRemaining.
+  const runRes = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_fedcba9876543210fedcba98',
+      maxCredits: 10,
+      ops: [{ op: 'scrape', url: 'https://example.com/b' }],
+    },
+  });
+  assert.equal(runRes.isError, undefined);
+  assert.equal(seen.at(-1).body.maxCredits, 10);
+  assert.equal(runRes.structuredContent.creditsSpent, 5);
+  assert.equal(runRes.structuredContent.budgetRemaining, 5);
+  assert.equal(runRes.structuredContent.insufficientCredits, false);
+
+  // 3. firecrawl_job_status leads with a clear insufficient-credits notice so agents stop looping.
+  const statusRes = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: { jobId: 'job_fedcba9876543210fedcba98', includeData: false },
+  });
+  assert.equal(statusRes.isError, undefined);
+  assert.equal(statusRes.structuredContent.insufficientCredits, true);
+  assert.equal(statusRes.structuredContent.stopReason, 'insufficient_credits');
+  assert.equal(statusRes.structuredContent.creditsSpent, 5);
+  assert.match(statusRes.content[0].text, /^Stopped early:.*Do not retry or loop/i);
+
+  // 4. HTTP 402 preflight rejection returns structured insufficientCredits fields and clear no-loop guidance.
+  mode = 'preflight-402';
+  const errRes = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_fedcba9876543210fedcba98',
+      ops: [{ op: 'scrape', url: 'https://example.com/too-big' }],
+    },
+  });
+  assert.equal(errRes.isError, true);
+  assert.match(errRes.content[0].text, /Insufficient Firecrawl credits \(HTTP 402\)/);
+  assert.match(errRes.content[0].text, /Do not retry or loop/i);
+  assert.equal(errRes.structuredContent.success, false);
+  assert.equal(errRes.structuredContent.insufficientCredits, true);
+  assert.equal(errRes.structuredContent.stopReason, 'insufficient_credits');
+  assert.equal(errRes.structuredContent.creditsRemaining, 5);
+  assert.equal(errRes.structuredContent.creditsRequired, 20);
+  assert.equal(errRes.structuredContent.creditsSpent, 0);
+});

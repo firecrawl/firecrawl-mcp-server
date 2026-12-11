@@ -17,6 +17,7 @@ import {
   jobRunOutputSchema,
   jobStatusOutputSchema,
   structuredText,
+  withStructured,
 } from './tool-output';
 import { CoreHttpError } from './core-http-error.js';
 
@@ -149,6 +150,108 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function readFiniteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function readNullableNumber(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return readFiniteNumber(value);
+}
+
+function formatJobResult(data: unknown): ContentResult {
+  if (!isPlainRecord(data)) {
+    return structuredText(data);
+  }
+  const job = isPlainRecord(data.job) ? data.job : undefined;
+  if (!job) {
+    return structuredText(data);
+  }
+  const pricing = isPlainRecord(job.pricing) ? job.pricing : undefined;
+  const counts = isPlainRecord(job.counts) ? job.counts : undefined;
+
+  const creditsSpent =
+    readFiniteNumber(data.creditsSpent) ??
+    readFiniteNumber(job.creditsSpent) ??
+    readFiniteNumber(pricing?.creditsSpent) ??
+    readFiniteNumber(pricing?.billedCredits);
+
+  const maxCredits =
+    readNullableNumber(data.maxCredits) ??
+    readNullableNumber(job.maxCredits) ??
+    readNullableNumber(pricing?.maxCredits);
+
+  let budgetRemaining =
+    readNullableNumber(data.budgetRemaining) ??
+    readNullableNumber(job.budgetRemaining) ??
+    readNullableNumber(pricing?.budgetRemaining);
+  if (budgetRemaining === undefined) {
+    if (typeof maxCredits === 'number' && typeof creditsSpent === 'number') {
+      budgetRemaining = Math.round(Math.max(0, maxCredits - creditsSpent) * 10_000) / 10_000;
+    } else if (maxCredits === null) {
+      budgetRemaining = null;
+    }
+  }
+
+  const rawStopReason =
+    typeof data.stopReason === 'string'
+      ? data.stopReason
+      : typeof job.stopReason === 'string'
+        ? job.stopReason
+        : data.stopReason === null || job.stopReason === null
+          ? null
+          : undefined;
+
+  const insufficientCredits =
+    typeof data.insufficientCredits === 'boolean'
+      ? data.insufficientCredits
+      : typeof job.insufficientCredits === 'boolean'
+        ? job.insufficientCredits
+        : typeof pricing?.insufficientCredits === 'boolean'
+          ? pricing.insufficientCredits
+          : rawStopReason === 'insufficient_credits'
+            ? true
+            : undefined;
+
+  let notice =
+    typeof data.notice === 'string' && data.notice.trim().length > 0
+      ? data.notice.trim()
+      : typeof job.notice === 'string' && job.notice.trim().length > 0
+        ? job.notice.trim()
+        : undefined;
+
+  const stoppedForCredits =
+    insufficientCredits === true ||
+    rawStopReason === 'insufficient_credits' ||
+    rawStopReason === 'max_credits_reached';
+
+  if (stoppedForCredits && !notice) {
+    const completed = readFiniteNumber(counts?.completed) ?? 0;
+    const cancelled = readFiniteNumber(counts?.cancelled) ?? 0;
+    const spentLabel = creditsSpent !== undefined ? String(creditsSpent) : 'unknown';
+    if (insufficientCredits === true || rawStopReason === 'insufficient_credits') {
+      notice = `Stopped early: Firecrawl team credit balance is exhausted (${spentLabel} credits spent; ${completed} completed, ${cancelled} cancelled). Do not retry or loop with smaller batches or lower concurrency; inform the user that their account needs more credits at https://www.firecrawl.dev/pricing.`;
+    } else {
+      const capLabel = typeof maxCredits === 'number' ? String(maxCredits) : 'configured';
+      const remainingLabel = typeof budgetRemaining === 'number' ? String(budgetRemaining) : '0';
+      notice = `Stopped early: job reached its maxCredits budget of ${capLabel} (${spentLabel} credits spent, ${remainingLabel} remaining; ${completed} completed, ${cancelled} cancelled). Review completed results or continue with a higher maxCredits only if the user approves more spend.`;
+    }
+  }
+
+  const payload: Record<string, unknown> = { ...data };
+  if (creditsSpent !== undefined) payload.creditsSpent = creditsSpent;
+  if (maxCredits !== undefined) payload.maxCredits = maxCredits;
+  if (budgetRemaining !== undefined) payload.budgetRemaining = budgetRemaining;
+  if (insufficientCredits !== undefined) payload.insufficientCredits = insufficientCredits;
+  if (rawStopReason !== undefined) payload.stopReason = rawStopReason;
+  if (notice !== undefined) payload.notice = notice;
+
+  if (stoppedForCredits && notice) {
+    return withStructured(`${notice}\n\n${JSON.stringify(payload, null, 2)}`, payload);
+  }
+  return structuredText(payload);
+}
+
 async function runInlineExport(
   api: JobRunsApiConfig,
   session: SessionData | undefined,
@@ -240,6 +343,35 @@ async function jobsRequest(
       (typeof parsed?.error === 'string' && parsed.error) ||
       `Jobs API request failed with status ${response.status}: ${text}`;
     const code = typeof parsed?.code === 'string' ? parsed.code : undefined;
+    if (response.status === 402) {
+      const isBudgetCap = code?.toLowerCase() === 'max_credits_exceeded';
+      const stopReason = isBudgetCap ? 'max_credits_reached' : 'insufficient_credits';
+      const notice = isBudgetCap
+        ? `Stopped: request exceeded maxCredits budget. ${message} Raise maxCredits only if the user approves more spend.`
+        : `Insufficient Firecrawl credits (HTTP 402). ${message} Do not retry or loop with smaller batches or lower concurrency; inform the user that their account needs more credits.`;
+      const extras: Record<string, unknown> = {
+        success: false,
+        error: {
+          code: code ?? (isBudgetCap ? 'max_credits_exceeded' : 'insufficient_credits'),
+          status: 402,
+          message,
+        },
+        insufficientCredits: !isBudgetCap,
+        stopReason,
+        notice,
+      };
+      const creditsSpent = readFiniteNumber(parsed?.creditsSpent);
+      const creditsRemaining = readNullableNumber(parsed?.creditsRemaining);
+      const creditsRequired = readFiniteNumber(parsed?.creditsRequired);
+      const maxCredits = readNullableNumber(parsed?.maxCredits);
+      const budgetRemaining = readNullableNumber(parsed?.budgetRemaining);
+      if (creditsSpent !== undefined) extras.creditsSpent = creditsSpent;
+      if (creditsRemaining !== undefined) extras.creditsRemaining = creditsRemaining;
+      if (creditsRequired !== undefined) extras.creditsRequired = creditsRequired;
+      if (maxCredits !== undefined) extras.maxCredits = maxCredits;
+      if (budgetRemaining !== undefined) extras.budgetRemaining = budgetRemaining;
+      throw new UserError(notice, extras);
+    }
     throw new CoreHttpError(message, response.status, code);
   }
 
@@ -263,7 +395,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
+      'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, optional maxCredits budget capping, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
     outputSchema: jobCreateOutputSchema,
     parameters: z.object({
       label: z
@@ -297,6 +429,12 @@ export function registerJobRunTools(
         .max(500)
         .optional()
         .describe('Maximum parallel workers for initial ops (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).'),
+      maxCredits: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe('Optional cumulative credit budget cap for this job. When reached, remaining queued ops stop cleanly instead of spending more credits. Omit to use default behavior.'),
       export: jobExportOptionsSchema
         .optional()
         .describe('Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.'),
@@ -309,6 +447,7 @@ export function registerJobRunTools(
         ops,
         async: asyncMode,
         concurrency,
+        maxCredits,
         export: exportOptions,
       } = args;
       if (exportOptions && asyncMode) {
@@ -327,6 +466,7 @@ export function registerJobRunTools(
       if (ops !== undefined) body.ops = ops;
       if (asyncMode !== undefined) body.async = asyncMode;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      if (maxCredits !== undefined) body.maxCredits = maxCredits;
       const data = await jobsRequest(api, session, origin, '/jobs', {
         method: 'POST',
         body,
@@ -343,11 +483,11 @@ export function registerJobRunTools(
             exportOptions
           );
           if (exportArtifact !== undefined) {
-            return structuredText({ ...data, export: exportArtifact });
+            return formatJobResult({ ...data, export: exportArtifact });
           }
         }
       }
-      return structuredText(data);
+      return formatJobResult(data);
     },
   });
 
@@ -362,7 +502,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
+      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, optional maxCredits budget capping, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: z
@@ -391,6 +531,12 @@ export function registerJobRunTools(
         .max(500)
         .optional()
         .describe('Maximum parallel workers for this batch (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).'),
+      maxCredits: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe('Optional cumulative credit budget cap for this job. When reached, remaining queued ops stop cleanly instead of spending more credits; pass a higher value to raise an existing cap. Omit to keep the current setting.'),
       export: jobExportOptionsSchema
         .optional()
         .describe('Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.'),
@@ -402,6 +548,7 @@ export function registerJobRunTools(
         ops,
         async: asyncMode,
         concurrency,
+        maxCredits,
         export: exportOptions,
       } = args;
       if (exportOptions && asyncMode) {
@@ -412,6 +559,7 @@ export function registerJobRunTools(
       const body: Record<string, unknown> = { ops };
       if (asyncMode !== undefined) body.async = asyncMode;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      if (maxCredits !== undefined) body.maxCredits = maxCredits;
       const data = await jobsRequest(
         api,
         session,
@@ -434,10 +582,10 @@ export function registerJobRunTools(
           exportOptions
         );
         if (exportArtifact !== undefined) {
-          return structuredText({ ...data, export: exportArtifact });
+          return formatJobResult({ ...data, export: exportArtifact });
         }
       }
-      return structuredText(data);
+      return formatJobResult(data);
     },
   });
 
@@ -451,7 +599,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
+      'Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA, creditsSpent/budgetRemaining/insufficientCredits status, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
     outputSchema: jobStatusOutputSchema,
     parameters: z.object({
       jobId: z
@@ -529,7 +677,7 @@ export function registerJobRunTools(
           limit,
         },
       });
-      return structuredText(data);
+      return formatJobResult(data);
     },
   });
 

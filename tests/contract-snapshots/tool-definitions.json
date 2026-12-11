@@ -3457,7 +3457,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_create@867969d714d8": {
+  "firecrawl_job_create@fa0eb3b793b1": {
     "annotations": {
       "title": "Create a Firecrawl job",
       "readOnlyHint": false,
@@ -3466,7 +3466,7 @@
       "destructiveHint": false
     },
     "title": "Create a Firecrawl job",
-    "description": "Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.",
+    "description": "Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, optional maxCredits budget capping, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3607,6 +3607,12 @@
           "minimum": 1,
           "maximum": 500
         },
+        "maxCredits": {
+          "description": "Optional cumulative credit budget cap for this job. When reached, remaining queued ops stop cleanly instead of spending more credits. Omit to use default behavior.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "export": {
           "description": "Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.",
           "type": "object",
@@ -3680,7 +3686,95 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
+          "description": "Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `maxCredits`, `creditsSpent`, `budgetRemaining`, `insufficientCredits`, `stopReason`, `counts`, `byTag`, `pricing`, and `estimate`."
+        },
+        "creditsSpent": {
+          "description": "Total credits spent on this job so far.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxCredits": {
+          "description": "Configured cumulative credit budget cap for this job, or null when uncapped.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "budgetRemaining": {
+          "description": "Remaining credits in the job maxCredits budget, or null when uncapped.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "insufficientCredits": {
+          "description": "True when the job or batch stopped because team credits were exhausted; do not retry or loop.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stopReason": {
+          "description": "Why the job stopped early: `max_credits_reached` or `insufficient_credits`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notice": {
+          "description": "Plain-language notice when a job stopped early due to maxCredits or credit exhaustion.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsRemaining": {
+          "description": "Team credit balance remaining when a batch was rejected for insufficient credits.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsRequired": {
+          "description": "Estimated credits needed by a rejected batch when insufficient credits occurred.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "ops": {
           "description": "Per-operation receipts and statuses when initial `ops` were supplied."
@@ -3792,7 +3886,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@cf2ea907e06d": {
+  "firecrawl_job_run@51a75e06e11b": {
     "annotations": {
       "title": "Run Firecrawl job operations",
       "readOnlyHint": false,
@@ -3801,7 +3895,7 @@
       "destructiveHint": false
     },
     "title": "Run Firecrawl job operations",
-    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.",
+    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, optional maxCredits budget capping, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -3933,6 +4027,12 @@
           "minimum": 1,
           "maximum": 500
         },
+        "maxCredits": {
+          "description": "Optional cumulative credit budget cap for this job. When reached, remaining queued ops stop cleanly instead of spending more credits; pass a higher value to raise an existing cap. Omit to keep the current setting.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
         "export": {
           "description": "Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.",
           "type": "object",
@@ -4010,7 +4110,95 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
+          "description": "Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `maxCredits`, `creditsSpent`, `budgetRemaining`, `insufficientCredits`, `stopReason`, `counts`, `byTag`, `pricing`, and `estimate`."
+        },
+        "creditsSpent": {
+          "description": "Total credits spent on this job so far.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxCredits": {
+          "description": "Configured cumulative credit budget cap for this job, or null when uncapped.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "budgetRemaining": {
+          "description": "Remaining credits in the job maxCredits budget, or null when uncapped.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "insufficientCredits": {
+          "description": "True when the job or batch stopped because team credits were exhausted; do not retry or loop.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stopReason": {
+          "description": "Why the job stopped early: `max_credits_reached` or `insufficient_credits`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notice": {
+          "description": "Plain-language notice when a job stopped early due to maxCredits or credit exhaustion.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsRemaining": {
+          "description": "Team credit balance remaining when a batch was rejected for insufficient credits.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsRequired": {
+          "description": "Estimated credits needed by a rejected batch when insufficient credits occurred.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "ops": {
           "description": "Per-operation receipts and statuses for the submitted batch."
@@ -4025,7 +4213,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@187a0b893331": {
+  "firecrawl_job_status@e5b88080987f": {
     "annotations": {
       "title": "Check Firecrawl job status",
       "readOnlyHint": true,
@@ -4033,7 +4221,7 @@
       "destructiveHint": false
     },
     "title": "Check Firecrawl job status",
-    "description": "Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
+    "description": "Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA, creditsSpent/budgetRemaining/insufficientCredits status, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4099,7 +4287,95 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`."
+          "description": "Opaque job summary (including `concurrencyLimit`, `maxCredits`, `creditsSpent`, `budgetRemaining`, `insufficientCredits`, `stopReason`, and `estimate` while queued/running) when inspecting one job by `jobId`."
+        },
+        "creditsSpent": {
+          "description": "Total credits spent on this job so far.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxCredits": {
+          "description": "Configured cumulative credit budget cap for this job, or null when uncapped.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "budgetRemaining": {
+          "description": "Remaining credits in the job maxCredits budget, or null when uncapped.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "insufficientCredits": {
+          "description": "True when the job or batch stopped because team credits were exhausted; do not retry or loop.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stopReason": {
+          "description": "Why the job stopped early: `max_credits_reached` or `insufficient_credits`.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notice": {
+          "description": "Plain-language notice when a job stopped early due to maxCredits or credit exhaustion.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsRemaining": {
+          "description": "Team credit balance remaining when a batch was rejected for insufficient credits.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creditsRequired": {
+          "description": "Estimated credits needed by a rejected batch when insufficient credits occurred.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "jobs": {
           "description": "Recent job summaries when listing team jobs without a `jobId`."
