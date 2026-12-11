@@ -1,0 +1,843 @@
+/**
+ * Publishing to a creator's Vault from an MCP client.
+ *
+ * A Vault is a creator's own space in Alexandria: agents find its items, read
+ * them, and receive the creator's credit and usage policy with them. Two tools
+ * cover the flow a creator has inside an AI app: firecrawl_vault_save stores a
+ * piece as a draft and publishes it as a separate, explicit step, and
+ * firecrawl_vault_status shows the caller's Vaults, drafts and reads.
+ *
+ * The tools talk to the creator content API under /exchange/creator-providers.
+ * Drafts, formats, provenance and item pages are announced by the API as
+ * `capabilities.publishing`; against an API that does not announce them the
+ * tools say what is not available yet instead of publishing in place of a draft.
+ */
+
+import { z } from 'zod';
+import { buildVaultNotice, type VaultPolicy } from './alexandria-output.js';
+import { CoreHttpError } from './core-http-error.js';
+import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError } from './mcp/runtime.js';
+import { originHeaders, requestOrigin } from './origin';
+import { httpUrl } from './tool-arguments.js';
+import { structuredText } from './tool-output';
+
+interface SessionData {
+  firecrawlApiKey?: string;
+  clientUserAgent?: string;
+  [key: string]: unknown;
+}
+
+export interface VaultApiConfig {
+  apiUrl?: string;
+  resolveOutbound(session?: SessionData): {
+    credential?: string;
+    headers: Record<string, string>;
+  };
+  hasCredential(session?: SessionData): boolean;
+}
+
+export const VAULT_SAVE_TOOL = 'firecrawl_vault_save';
+export const VAULT_STATUS_TOOL = 'firecrawl_vault_status';
+
+/** Where a creator creates a Vault, accepts the creator agreement and reviews drafts. */
+export const VAULT_DASHBOARD_URL = 'https://www.firecrawl.dev/app/vault';
+const API_KEYS_URL = 'https://www.firecrawl.dev/app/api-keys';
+
+const DEFAULT_API_URL = 'https://api.firecrawl.dev';
+const VAULT_API_PATH = '/exchange/creator-providers';
+const READ_TIMEOUT_MS = 25_000;
+const WRITE_TIMEOUT_MS = 65_000;
+
+// The API's own limits, checked here so an oversized piece is refused before it is sent.
+const MAX_CONTENT_CHARS = 250_000;
+const MAX_TITLE_CHARS = 300;
+const MAX_SUMMARY_CHARS = 1_000;
+const MAX_TAGS = 20;
+const MAX_TAG_CHARS = 64;
+const MAX_SOURCES = 50;
+const MAX_SLUG_CHARS = 96;
+const EXCERPT_CHARS = 280;
+
+export const VAULT_FORMATS = ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes'] as const;
+export const VAULT_PROVENANCES = ['human', 'ai_assisted', 'ai_generated'] as const;
+type VaultFormat = (typeof VAULT_FORMATS)[number];
+
+// One line per format, used in the tool schema and when the API does not serve
+// its own definitions. The API's definitions, when it has them, add each
+// format's sections, rules and a starter skeleton.
+export const VAULT_FORMAT_GUIDANCE: Record<VaultFormat, { name: string; description: string }> = {
+  article: { name: 'Article', description: 'an essay, post or explainer in prose under headings' },
+  research_brief: { name: 'Research brief', description: 'one question, the findings, the evidence and method behind them, and the sources' },
+  dataset: { name: 'Dataset', description: 'structured rows (a Markdown table, CSV or JSON) with what each column means, what is covered and how it was collected' },
+  playbook: { name: 'Playbook', description: 'how to get something done: when to use it, what is needed, numbered steps and pitfalls' },
+  faq: { name: 'FAQ', description: 'questions as headings, each with a direct answer' },
+  notes: { name: 'Notes', description: 'working notes or a short observation, lightly structured' },
+};
+
+const FORMAT_LINES = VAULT_FORMATS.map((format) => format + ': ' + VAULT_FORMAT_GUIDANCE[format].description).join('; ');
+
+type Json = Record<string, any>;
+
+const isPlain = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
+const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+const compact = <T extends object>(record: T): T =>
+  Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T;
+
+// ---------- API ----------
+
+/** A refusal from the creator content API, with the code and details it gave. */
+class VaultApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | undefined,
+    readonly details: Json,
+    readonly retryAfterSeconds: number | undefined
+  ) {
+    super(message);
+    this.name = 'VaultApiError';
+  }
+}
+
+type VaultRequest = (
+  method: 'GET' | 'POST' | 'PATCH',
+  path: string,
+  init?: { body?: Json; query?: Record<string, string | number | undefined> }
+) => Promise<Json>;
+
+function vaultClient(api: VaultApiConfig, session: SessionData | undefined, origin: string): VaultRequest {
+  return async (method, path, init = {}) => {
+    const { credential, headers: extraHeaders } = api.resolveOutbound(session);
+    if (!credential && !api.apiUrl) {
+      throw new UserError('Unauthorized: a Firecrawl API key or signed-in session is required for Vault tools.', {
+        success: false,
+        code: 'unauthorized',
+      });
+    }
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(init.query ?? {})) {
+      if (value !== undefined && value !== '') query.set(key, String(value));
+    }
+    const base = (api.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, '');
+    const url = base + VAULT_API_PATH + path + (query.size ? '?' + query.toString() : '');
+    const headers: Record<string, string> = { ...originHeaders(origin), ...extraHeaders };
+    if (credential) headers.Authorization = 'Bearer ' + credential;
+    if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+
+    const response = await fetch(url, {
+      method,
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      signal: AbortSignal.timeout(method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS),
+    }).catch((error: unknown) => {
+      if ((error as { name?: unknown } | null)?.name !== 'TimeoutError') throw error;
+      const message =
+        'The Vault request timed out.' +
+        (method === 'GET' ? ' Try again shortly.' : ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.');
+      throw new UserError(message, { success: false, code: 'timeout', message });
+    });
+    const raw = await response.text();
+    let payload: unknown;
+    try {
+      payload = raw ? JSON.parse(raw) : {};
+    } catch {
+      payload = undefined;
+    }
+    if (response.ok && isPlain(payload) && payload.success !== false) return payload;
+
+    // A refusal comes as { success: false, error: { code, message, ...details } }
+    // or as { success: false, error: "message", code? }.
+    const body = isPlain(payload) ? payload : {};
+    const error = isPlain(body.error) ? body.error : {};
+    const message = str(error.message) ?? str(body.error) ?? str(body.message) ?? 'The Vault request failed (HTTP ' + response.status + ').';
+    const code = str(error.code) ?? str(body.code);
+    // A rejected credential keeps the shape the server's credential recovery reads.
+    if (response.status === 401) throw new CoreHttpError(message, 401, code);
+    const details: Json = {
+      ...(isPlain(body.requiresAction) ? { requiresAction: body.requiresAction } : {}),
+      ...error,
+      ...(isPlain(error.details) ? error.details : {}),
+    };
+    const retryAfter =
+      num(details.retryAfterSeconds) ?? num(body.retryAfterSeconds) ?? (Number(response.headers.get('retry-after')) || undefined);
+    throw new VaultApiError(message, response.ok ? 502 : response.status, code, details, retryAfter && retryAfter > 0 ? retryAfter : undefined);
+  };
+}
+
+function waitText(seconds: number | undefined): string {
+  if (!seconds) return 'Try again later.';
+  if (seconds < 90) return 'Try again in about ' + Math.ceil(seconds) + ' seconds.';
+  if (seconds < 5400) return 'Try again in about ' + Math.round(seconds / 60) + ' minutes.';
+  return 'Try again in about ' + Math.round(seconds / 3600) + ' hours.';
+}
+
+type RefusalContext = {
+  /** What was being done, for the sentence that says what did not happen. */
+  action: 'list' | 'read' | 'save' | 'edit' | 'publish' | 'unpublish';
+  vault?: VaultRef;
+  documentId?: string;
+  format?: string;
+};
+
+const NOTHING: Record<RefusalContext['action'], string> = {
+  list: 'Nothing was changed.',
+  read: 'Nothing was changed.',
+  save: 'Nothing was saved.',
+  edit: 'The item was not changed.',
+  publish: 'Nothing was published; the draft is kept as it was.',
+  unpublish: 'The item was not changed.',
+};
+
+/** The error a model can act on for a refusal of the creator content API. */
+function refusal(error: unknown, context: RefusalContext): unknown {
+  if (!(error instanceof VaultApiError)) return error;
+  const { status, details } = error;
+  const code = error.code ?? '';
+  const nothing = NOTHING[context.action];
+  const write = !['list', 'read'].includes(context.action);
+  const extras = (fields: Json): Json => ({
+    success: false,
+    code: fields.code ?? (code || 'vault_error'),
+    ...fields,
+    error: compact({ code: fields.code ?? (code || 'vault_error'), status, retryAfterSeconds: error.retryAfterSeconds }),
+    ...(context.vault ? { vault: { slug: context.vault.slug, name: context.vault.name } } : {}),
+    ...(context.documentId ? { documentId: context.documentId } : {}),
+    dashboardUrl: VAULT_DASHBOARD_URL,
+  });
+  const fail = (message: string, fields: Json = {}) => new UserError(message, extras({ message, ...fields }));
+
+  if (/terms|agreement/i.test(code) || /creator (agreement|terms)/i.test(error.message)) {
+    const url = str(details.url) ?? str(details.requiresAction?.url) ?? VAULT_DASHBOARD_URL;
+    return fail(
+      'The creator agreement has not been accepted for this Vault yet. ' + nothing + ' Ask the user to read and accept it in the Vault dashboard (' + url + '), then try again. It cannot be accepted through this connection.',
+      { requiresAction: { type: 'accept_creator_agreement', url } }
+    );
+  }
+  if (status === 403 && /scope|permission/i.test(error.message)) {
+    const scope = /scope:\s*([a-z_]+:[a-z]+)/i.exec(error.message)?.[1] ?? (write ? 'team:write' : 'team:read');
+    return fail(
+      "This connection's Firecrawl credential is not permitted to manage Vault content: it needs the " + scope + ' permission. ' + nothing + ' The user can connect with an API key that has it (keys are managed at ' + API_KEYS_URL + ') or do this in the Vault dashboard: ' + VAULT_DASHBOARD_URL + '.',
+      { code: 'insufficient_scope', requiredScope: scope }
+    );
+  }
+  if (code === 'duplicate_content') {
+    const duplicate = isPlain(details.duplicateOf) ? details.duplicateOf : undefined;
+    const named = duplicate ? ': "' + (str(duplicate.title) ?? 'untitled') + '" (documentId ' + duplicate.documentId + (str(duplicate.visibility) ? ', ' + duplicate.visibility : '') + ')' : '';
+    return fail(
+      'This Vault already has an item with the same content' + named + '. ' + nothing + ' To change that item, call ' + VAULT_SAVE_TOOL + ' with its documentId; to keep both, the content has to differ.',
+      duplicate ? { duplicateOf: duplicate } : {}
+    );
+  }
+  if (code === 'sources_required') {
+    return fail(
+      'AI-generated work cannot be published without its sources. ' + nothing + ' Add the sources that were used as sources: [{url, title}] (ask the user when you do not have them), or correct the provenance if the user wrote it, then publish again.'
+    );
+  }
+  if (code === 'invalid_format') {
+    const problems = Array.isArray(details.problems) ? details.problems.filter((problem: unknown) => typeof problem === 'string') : [];
+    return fail(
+      'The piece does not have the structure of ' + (context.format ? 'the ' + context.format + ' format' : 'its format') + ' yet' + (problems.length ? ': ' + problems.join('; ').replace(/\.$/, '') : '') + '. ' + nothing + ' Fix it and try again, or pick the format that fits; ' + VAULT_STATUS_TOOL + ' with formats: true shows what each format needs.',
+      compact({ problems: problems.length ? problems : undefined, skeleton: str(details.skeleton) })
+    );
+  }
+  if (code === 'slug_taken') return fail('Another item of this Vault already uses that slug. ' + nothing + ' Choose another slug, or leave it out to have one made from the title.');
+  if (code === 'slug_locked') return fail('The slug of an item that has been published no longer changes, so its link stays valid. ' + nothing + ' Send the edit again without slug.');
+  if (status === 429) {
+    const limit = num(details.limit);
+    const window = str(details.window);
+    return code === 'publish_rate_limited'
+      ? fail(
+          'This Vault has reached its publishing limit' + (limit && window ? ' (' + limit + ' items per ' + window + ')' : '') + '. ' + nothing + ' ' + waitText(error.retryAfterSeconds),
+          compact({ limit, window })
+        )
+      : fail('Firecrawl is rate limiting this connection. ' + nothing + ' ' + waitText(error.retryAfterSeconds), { code: code || 'rate_limited' });
+  }
+  if (status === 413) {
+    return fail('The piece is too large for one Vault item (at most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters). ' + nothing + ' Shorten it or split it into parts.', { code: 'payload_too_large' });
+  }
+  if (status === 404) {
+    return context.action === 'list' && !context.vault
+      ? fail('Vaults are not available on this Firecrawl API.', { code: 'vault_unavailable' })
+      : fail(
+          (context.documentId ? 'No item ' + context.documentId + ' was found in' : 'This connection could not find') + ' the Vault' + (context.vault ? ' "' + context.vault.slug + '"' : '') + '. ' + (context.action === 'save' ? nothing : 'Nothing was changed.') + ' ' + VAULT_STATUS_TOOL + ' lists the Vaults and items of this account.',
+          { code: 'not_found' }
+        );
+  }
+  if (status >= 500) {
+    return fail(
+      'Firecrawl could not complete the Vault request (HTTP ' + status + ').' + (write ? ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.' : ' Try again shortly.'),
+      { code: code || 'server_error' }
+    );
+  }
+  return fail(error.message + ' ' + nothing);
+}
+
+// ---------- Vaults ----------
+
+type Publishing = { drafts: boolean; formats?: string[]; provenance?: boolean; itemPages?: boolean };
+
+type VaultRef = {
+  slug: string;
+  name: string;
+  status?: string;
+  verified: boolean;
+  itemCount?: number;
+  /** Set when the API announces direct publishing for this Vault. */
+  publishing?: Publishing;
+};
+
+function publishingOf(...holders: unknown[]): Publishing | undefined {
+  for (const holder of holders) {
+    const publishing = isPlain(holder) && isPlain(holder.capabilities) ? holder.capabilities.publishing : undefined;
+    if (!isPlain(publishing)) continue;
+    return compact({
+      drafts: publishing.drafts === true,
+      formats: Array.isArray(publishing.formats) ? publishing.formats.filter((format: unknown) => typeof format === 'string') : undefined,
+      provenance: publishing.provenance === true ? true : undefined,
+      itemPages: publishing.itemPages === true ? true : undefined,
+    });
+  }
+  return undefined;
+}
+
+async function listVaults(request: VaultRequest): Promise<VaultRef[]> {
+  const response = await request('GET', '').catch((error: unknown) => {
+    throw refusal(error, { action: 'list' });
+  });
+  const providers = Array.isArray(response.providers) ? response.providers : [];
+  return providers
+    .filter((provider: unknown) => isPlain(provider) && str(provider.slug) && provider.status !== 'removed')
+    .map((provider: Json) =>
+      compact({
+        slug: provider.slug as string,
+        name: str(provider.displayName) ?? (provider.slug as string),
+        status: str(provider.status),
+        verified: provider.verificationStatus === 'verified',
+        itemCount: num(provider.itemCount),
+        publishing: publishingOf(provider, response),
+      })
+    );
+}
+
+const vaultLabel = (vault: VaultRef) => vault.slug + ' (' + vault.name + ')';
+const vaultSummary = (vault: VaultRef) =>
+  compact({
+    slug: vault.slug,
+    name: vault.name,
+    status: vault.status,
+    verified: vault.verified,
+    itemCount: vault.itemCount,
+    drafts: vault.publishing?.drafts === true,
+  });
+
+function findVault(vaults: VaultRef[], wanted: string): VaultRef | undefined {
+  const key = wanted.trim().toLowerCase();
+  return vaults.find((vault) => vault.slug.toLowerCase() === key) ?? vaults.find((vault) => vault.name.toLowerCase() === key);
+}
+
+const NO_VAULT_MESSAGE =
+  'This account has no Vault yet. A Vault is created in the Firecrawl dashboard, where the creator chooses its name and accepts the creator agreement: ' + VAULT_DASHBOARD_URL + '. Tell the user; this connection does not create one.';
+
+/** One Vault to write to: the one named, or the only one. Never a guess among several. */
+function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
+  const listed = { vaults: vaults.map(vaultSummary), dashboardUrl: VAULT_DASHBOARD_URL };
+  if (vaults.length === 0) {
+    const message = NO_VAULT_MESSAGE + ' Nothing was saved.';
+    throw new UserError(message, { success: false, code: 'no_vault', message, ...listed });
+  }
+  if (wanted) {
+    const vault = findVault(vaults, wanted);
+    if (vault) return vault;
+    const message = 'This account has no Vault "' + wanted + '". Its Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Nothing was saved.';
+    throw new UserError(message, { success: false, code: 'vault_not_found', message, ...listed });
+  }
+  if (vaults.length === 1) return vaults[0];
+  const message = 'This account has ' + vaults.length + ' Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Ask the user which one this belongs in, then call again with vault set to its slug. Nothing was saved.';
+  throw new UserError(message, { success: false, code: 'vault_required', message, ...listed });
+}
+
+// ---------- Items ----------
+
+const isPrivate = (item: Json) => item.firecrawlOnly === true || item.sourceKind === 'private_doc';
+
+/** draft, published, or the state a safety review holds the item in. */
+function itemState(item: Json, status?: unknown): string {
+  const held = [status, item.status].find((value) => value === 'pending_review' || value === 'flagged');
+  if (typeof held === 'string') return held;
+  if (item.visibility === 'draft' || item.status === 'draft' || status === 'draft') return 'draft';
+  if (item.visibility === 'published' || item.status === 'live' || status === 'live') return 'published';
+  return str(item.status) ?? str(status) ?? 'unknown';
+}
+
+function itemSummary(item: Json, status?: unknown) {
+  const state = itemState(item, status);
+  return compact({
+    documentId: str(item.documentId),
+    title: str(item.title),
+    slug: str(item.slug),
+    status: state,
+    format: str(item.format),
+    provenance: item.provenance === null ? 'not stated' : str(item.provenance),
+    sources: Array.isArray(item.sources) ? item.sources.length : undefined,
+    private: isPrivate(item) || undefined,
+    createdVia: str(item.createdVia),
+    summary: str(item.summary),
+    // Only a published item has a page to link to.
+    publicUrl: state === 'published' ? str(item.publicUrl) : undefined,
+    publishedAt: str(item.publishedAt),
+    updatedAt: str(item.updatedAt),
+  });
+}
+
+const CREDIT_NOTE =
+  'Firecrawl sends this credit and policy with the content and tells agents to follow it. It cannot promise that every agent cites the creator.';
+
+/** The API's agent preview, cut down to what a person needs to see: the excerpt, the stated provenance and the credit attached. */
+function agentPreviewSummary(preview: unknown, draft: boolean) {
+  if (!isPlain(preview)) return undefined;
+  const data = isPlain(preview.data) ? preview.data : {};
+  const body = typeof data.markdown === 'string' ? data.markdown : '';
+  const policy = isPlain(preview.vaultPolicy) ? buildVaultNotice(preview.vaultPolicy as VaultPolicy) : undefined;
+  const sources = Array.isArray(data.sources) ? data.sources : [];
+  return compact({
+    about: 'What an agent receives when it reads this item through Firecrawl' + (draft ? ', once it is published' : '') + ', with the creator\'s credit attached. ' + CREDIT_NOTE,
+    provider: str(preview.provider),
+    capability: str(preview.capability),
+    title: str(data.title),
+    format: str(data.format),
+    provenance: data.provenance === null ? 'not stated' : str(data.provenance),
+    sources: sources.length ? sources.slice(0, 5) : undefined,
+    moreSources: sources.length > 5 ? sources.length - 5 : undefined,
+    excerpt: body.length > EXCERPT_CHARS ? body.slice(0, EXCERPT_CHARS).trimEnd() + '…' : body || undefined,
+    contentChars: body.length || undefined,
+    credit: policy?.summary ?? str(preview.attribution),
+    attributionRequired: policy?.attributionRequired,
+    usageControls: policy?.usageControls.length ? policy.usageControls : undefined,
+  });
+}
+
+function similarItems(item: Json) {
+  const similar = Array.isArray(item.similarTo) ? item.similarTo.filter(isPlain) : [];
+  return similar.length
+    ? similar.slice(0, 5).map((entry: Json) => compact({ documentId: str(entry.documentId), title: str(entry.title), similarity: num(entry.similarity) }))
+    : undefined;
+}
+
+/** What the tool answers after a save, an edit, a publish or an unpublish. */
+function saveResult(vault: VaultRef, response: Json, did: { created: boolean; askedToPublish: boolean; severalVaults: boolean; warnings?: string[] }) {
+  const item: Json = isPlain(response.item) ? response.item : {};
+  const state = itemState(item, response.status);
+  const documentId = str(response.documentId) ?? str(item.documentId);
+  const publicUrl = state === 'published' ? str(item.publicUrl) : undefined;
+  const privateItem = isPrivate(item);
+  const similar = similarItems(item);
+  const findings = Array.isArray(response.findings) ? response.findings.filter((finding: unknown) => typeof finding === 'string') : [];
+  const title = str(item.title) ? '"' + item.title + '"' : 'The item';
+  const warnings = [...(did.warnings ?? [])];
+  const nextSteps: string[] = [];
+  let message: string;
+
+  if (state === 'draft') {
+    message = title + ' is saved as a draft in the Vault ' + vault.name + '. Only the creator can see it: agents, search and public pages do not.';
+    nextSteps.push('Show the user the title, format, provenance and a short excerpt, and give them the dashboard link to review the draft: ' + VAULT_DASHBOARD_URL + '.');
+    nextSteps.push('Publish only when the user says so: ' + VAULT_SAVE_TOOL + ' with {' + (did.severalVaults ? '"vault": "' + vault.slug + '", ' : '') + '"documentId": "' + documentId + '", "publish": true}.');
+  } else if (state === 'published') {
+    message = title + ' is published in the Vault ' + vault.name + (response.unchanged === true ? ' (it was already published with this content)' : '') + '. Agents can now find and read it through Firecrawl, with the creator\'s credit and policy attached.';
+    if (publicUrl) nextSteps.push('Give the user the public link: ' + publicUrl + '.');
+    else if (privateItem) nextSteps.push('This item is private: it has no public page, and agents read it through Firecrawl only.');
+    nextSteps.push(VAULT_STATUS_TOOL + ' shows how often agents read the Vault.' + (isPlain(item.agentPreview) ? '' : ' ' + CREDIT_NOTE));
+    if (vault.status === 'paused') warnings.push('This Vault is paused, so its items are not served until the creator resumes it in the dashboard.');
+  } else if (state === 'pending_review' || state === 'flagged') {
+    message = title + ' was saved but is held for a safety review' + (did.askedToPublish ? ' and is not published' : '') + '. It stays hidden from agents and public pages until it clears.';
+    nextSteps.push('Tell the user what the review found and that they can follow it in the dashboard: ' + VAULT_DASHBOARD_URL + '.');
+  } else {
+    message = title + ' was saved in the Vault ' + vault.name + ' with status ' + state + '.';
+  }
+  if (similar) {
+    nextSteps.push('The Vault has similar items (similarTo). Tell the user, in case this should update one of them instead of standing beside it.');
+  }
+  return compact({
+    success: true,
+    status: state,
+    message,
+    vault: { slug: vault.slug, name: vault.name },
+    documentId,
+    created: did.created || undefined,
+    item: itemSummary(item, response.status),
+    dashboardUrl: VAULT_DASHBOARD_URL,
+    publicUrl,
+    agentPreview: agentPreviewSummary(item.agentPreview, state !== 'published'),
+    similarTo: similar,
+    findings: findings.length ? findings : undefined,
+    warnings: warnings.length ? warnings : undefined,
+    nextSteps,
+  });
+}
+
+// ---------- firecrawl_vault_save ----------
+
+const sourceSchema = z.strictObject({
+  url: httpUrl().describe('Where the source can be read.'),
+  title: z.string().trim().max(300).optional().describe('Its title.'),
+});
+
+const CONTENT_FIELDS = ['title', 'content', 'summary', 'tags', 'format', 'provenance', 'sources', 'contentType', 'private', 'slug', 'url'] as const;
+
+const saveParameters = z
+  .strictObject({
+    vault: z.string().trim().min(1).max(120).optional().describe('The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.'),
+    documentId: z.string().trim().min(1).max(160).optional().describe('An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.'),
+    title: z.string().trim().min(1).max(MAX_TITLE_CHARS).optional().describe('Title, required for a new item.'),
+    content: z.string().min(1).max(MAX_CONTENT_CHARS).regex(/\S/, 'content must not be blank').optional().describe('The whole piece, in Markdown unless contentType says otherwise; required for a new item. Send it complete, exactly as the user approved it.'),
+    summary: z.string().trim().max(MAX_SUMMARY_CHARS).optional().describe('Two or three sentences on what it covers; shown in listings and to agents deciding whether to read it.'),
+    tags: z.array(z.string().trim().min(1).max(MAX_TAG_CHARS)).max(MAX_TAGS).optional().describe('Topics, to help agents find it.'),
+    format: z.enum(VAULT_FORMATS).optional().describe('How the piece is structured; article when left out. ' + FORMAT_LINES + '. ' + VAULT_STATUS_TOOL + ' with formats: true returns the sections and a starter skeleton for each.'),
+    provenance: z.enum(VAULT_PROVENANCES).optional().describe('Who wrote it, stated truthfully and required for a new item: human (the user wrote it), ai_assisted (the user and an AI wrote it together) or ai_generated (an AI wrote it). Agents see this. Ask the user when unsure.'),
+    sources: z.array(sourceSchema).max(MAX_SOURCES).optional().describe('The works the piece draws on, as {url, title}. Needed to publish anything AI-generated; include what was really used, never invented links.'),
+    contentType: z.enum(['markdown', 'txt', 'csv', 'json']).optional().describe('What content is written in; markdown when left out. csv or json suit a dataset.'),
+    private: z.boolean().optional().describe('true keeps the item off public pages and gives it no public link; once published, agents still read it through Firecrawl under the creator\'s policy. It does not make sensitive material safe to save.'),
+    slug: z.string().trim().max(MAX_SLUG_CHARS).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug is lowercase letters and digits in words joined by single hyphens').optional().describe('The item\'s address within the Vault; made from the title when left out, and fixed once the item has been published.'),
+    url: httpUrl().optional().describe('Where the piece is also published, if it is, as its canonical link.'),
+    publish: z.boolean().optional().describe('true publishes: the item becomes readable by agents and, unless private, gets a public page. Set it only after the user has seen the title, format, provenance and an excerpt and said to publish. Left out, a new item is a draft and an existing item keeps its state.'),
+    unpublish: z.boolean().optional().describe('With documentId, true moves a published item back to draft, hiding it from agents and public pages.'),
+  })
+  .superRefine((value, ctx) => {
+    const refuse = (message: string) => ctx.addIssue({ code: 'custom', message });
+    if (value.publish && value.unpublish) return refuse('Send publish or unpublish, not both.');
+    if (value.documentId === undefined) {
+      if (value.unpublish) return refuse('unpublish needs the documentId of a published item.');
+      const missing = (['title', 'content', 'provenance'] as const).filter((key) => value[key] === undefined);
+      if (missing.length) return refuse('A new item needs ' + missing.join(', ') + '. provenance is human, ai_assisted or ai_generated: say truthfully who wrote it, and ask the user when unsure.');
+      return;
+    }
+    if (!value.publish && !value.unpublish && !CONTENT_FIELDS.some((key) => value[key] !== undefined)) {
+      return refuse('Nothing to change: give the fields to edit, publish: true or unpublish: true.');
+    }
+  });
+
+type SaveArgs = z.infer<typeof saveParameters>;
+
+const SAVE_DESCRIPTION =
+  'Save something the user wrote, or made with you, to their Firecrawl Vault: the creator\'s own space in Alexandria, where agents find and read their work with the creator\'s credit attached. ' +
+  'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request. To publish a saved draft, call again with its documentId and publish: true. ' +
+  'Use it when the user asks to save or publish to their Vault. After producing something substantial that the user says they want to share, you may offer it once; do not raise it again unprompted. ' +
+  'State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. ' +
+  'Never save secrets, credentials, personal data about other people, or material the user may not have the right to publish; ask when unsure. private: true keeps an item off public pages, though agents can still read it once published. ' +
+  'With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link where the user creates one. ' +
+  'Returns the dashboard link to review the draft, the public link once published, agentPreview (what agents will receive, credit included), similarTo for near-duplicates already in the Vault, and nextSteps. Do not promise that every agent will cite the creator. ' +
+  'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user and let them decide.';
+
+const STATUS_DESCRIPTION =
+  'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
+  'With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format\'s sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with ' + VAULT_SAVE_TOOL + '. ' +
+  'Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.';
+
+const unknownField = (about: string) => z.unknown().optional().describe(about);
+const textField = (about: string) => z.string().nullish().describe(about);
+
+const refusalFields = {
+  success: z.boolean().nullish().describe('false when the call was refused.'),
+  code: textField('Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, invalid_format, publish_rate_limited, insufficient_scope, or the API\'s own code.'),
+  message: textField('What happened, in a sentence to pass on to the user.'),
+  error: unknownField('On a refusal: {code, status, retryAfterSeconds}.'),
+  requiresAction: unknownField('What the user has to do in the dashboard before this can work, such as accepting the creator agreement.'),
+  requiredScope: textField('The permission the credential lacks.'),
+  dashboardUrl: textField('The Vault dashboard: where drafts are reviewed and a Vault is created.'),
+};
+
+const saveOutputSchema = z
+  .object({
+    ...refusalFields,
+    status: textField('draft, published, pending_review or flagged.'),
+    vault: unknownField('The Vault the item is in: {slug, name}.'),
+    vaults: unknownField('The Vaults of the account, when one has to be chosen or none exists.'),
+    documentId: textField('The item\'s id, for later calls.'),
+    created: z.boolean().nullish().describe('true when this call created the item.'),
+    item: unknownField('The item as stored: title, slug, status, format, provenance, sources (how many), private, publicUrl.'),
+    publicUrl: textField('The public page of a published item that is not private.'),
+    agentPreview: unknownField('What an agent receives for this item: an excerpt, its format, provenance and sources, and the creator\'s credit and policy.'),
+    similarTo: unknownField('Items already in the Vault that are close to this one: {documentId, title, similarity}.'),
+    duplicateOf: unknownField('On duplicate_content: the item that already holds this content.'),
+    findings: unknownField('What a safety review found, when the item is held.'),
+    problems: unknownField('On invalid_format: what the format still needs.'),
+    skeleton: textField('On invalid_format: a starter template for the format.'),
+    limit: z.number().nullish().describe('On publish_rate_limited: items allowed per window.'),
+    window: textField('On publish_rate_limited: the window the limit counts.'),
+    warnings: unknownField('Things the user should know about the result.'),
+    nextSteps: unknownField('What to do or offer next.'),
+  })
+  .describe('The saved item and what to do next, or why nothing was saved.');
+
+const statusOutputSchema = z
+  .object({
+    ...refusalFields,
+    vaults: unknownField('The Vaults of the account: slug, name, status, verified, itemCount, and whether drafts are available.'),
+    vault: unknownField('The Vault the rest of the answer is about.'),
+    documentId: textField('The item that was asked for, on a refusal.'),
+    publishing: unknownField('What direct publishing this Vault supports: drafts, formats, provenance, itemPages.'),
+    showing: textField('Which items are listed: drafts, published or all.'),
+    items: unknownField('Items of the Vault, newest first.'),
+    total: z.number().nullish().describe('How many items match across all pages.'),
+    nextCursor: textField('Pass as cursor for the next page.'),
+    item: unknownField('With documentId: the item, with its content.'),
+    agentPreview: unknownField('With documentId: what an agent receives for the item.'),
+    similarTo: unknownField('With documentId: items close to it.'),
+    usage: unknownField('How often agents read the Vault lately: days, reads, teams, topItems.'),
+    formats: unknownField('With formats: true, each format\'s name, description, sections, rules and skeleton.'),
+    limits: unknownField('Publishing limits, when the API states them.'),
+    notes: unknownField('Things the user should know.'),
+    nextSteps: unknownField('What to do or offer next.'),
+  })
+  .describe('The caller\'s Vaults, items and reads.');
+
+const statusParameters = z.strictObject({
+  vault: z.string().trim().min(1).max(120).optional().describe('A Vault by its slug. Leave it out to list the account\'s Vaults; with one Vault its items are listed too.'),
+  show: z.enum(['drafts', 'published', 'all']).optional().describe('Which items to list; drafts when left out.'),
+  documentId: z.string().trim().min(1).max(160).optional().describe('Read this item in full, with what agents receive for it.'),
+  formats: z.boolean().optional().describe('true adds what each format needs: sections, rules and a starter skeleton.'),
+  limit: z.number().int().min(1).max(50).optional().describe('Items per page, 1 to 50, default 10.'),
+  cursor: z.string().min(1).max(500).optional().describe('nextCursor of the previous page.'),
+});
+
+type StatusArgs = z.infer<typeof statusParameters>;
+
+/** Shapes agents send that mean the same thing as the listed ones. */
+function repairSaveArguments(args: unknown): void {
+  if (!isPlain(args)) return;
+  for (const alias of ['markdown', 'body', 'text']) {
+    if (args.content === undefined && typeof args[alias] === 'string') args.content = args[alias];
+    if (typeof args.content === 'string') delete args[alias];
+  }
+  for (const key of ['format', 'provenance']) {
+    if (typeof args[key] === 'string') args[key] = args[key].trim().toLowerCase().replace(/[\s-]+/g, '_');
+  }
+  if (Array.isArray(args.sources)) {
+    args.sources = args.sources.map((source: unknown) => (typeof source === 'string' ? { url: source } : source));
+  }
+}
+
+function builtInFormats() {
+  return VAULT_FORMATS.map((format) => ({ format, ...VAULT_FORMAT_GUIDANCE[format] }));
+}
+
+export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addTool'>, api: VaultApiConfig): void {
+  const canList = (session?: SessionData) => api.hasCredential(session);
+
+  server.addTool({
+    name: VAULT_SAVE_TOOL,
+    annotations: {
+      title: 'Save to Vault',
+      readOnlyHint: false,
+      // An edit replaces the stored piece, and publishing shows it to others.
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+    canList,
+    description: SAVE_DESCRIPTION,
+    outputSchema: saveOutputSchema,
+    parameters: saveParameters,
+    beforeValidate: (args: unknown) => {
+      repairSaveArguments(args);
+      return undefined;
+    },
+    execute: async (args: unknown, { session, client: mcpClient }: ToolExecuteContext<SessionData>): Promise<ContentResult> => {
+      const a = saveParameters.parse(args) as SaveArgs;
+      const request = vaultClient(api, session, requestOrigin(mcpClient as any, session));
+      const vaults = await listVaults(request);
+      const vault = chooseVault(vaults, a.vault);
+      const severalVaults = vaults.length > 1;
+      const drafts = vault.publishing?.drafts === true;
+      const fields = compact({
+        title: a.title,
+        markdown: a.content,
+        summary: a.summary,
+        tags: a.tags,
+        contentType: a.contentType,
+        firecrawlOnly: a.private,
+        url: a.url,
+        format: a.format,
+        provenance: a.provenance,
+        sources: a.sources,
+        slug: a.slug,
+      });
+      const refused = (code: string, message: string, extras: Json = {}) =>
+        new UserError(message, { success: false, code, message, vault: { slug: vault.slug, name: vault.name }, dashboardUrl: VAULT_DASHBOARD_URL, ...extras });
+
+      if (a.documentId === undefined) {
+        // AI-generated work is published with its sources or not at all, whatever the API checks.
+        if (a.publish && a.provenance === 'ai_generated' && !a.sources?.length) {
+          throw refused('sources_required', 'AI-generated work cannot be published without its sources. Nothing was saved. Add the sources that were used as sources: [{url, title}] (ask the user when you do not have them), or save it as a draft by leaving publish out.');
+        }
+        if (!drafts && !a.publish) {
+          throw refused(
+            'drafts_unavailable',
+            'Saving as a draft is not available yet for the Vault ' + vault.name + ', so nothing was saved. Publishing there makes the piece readable by agents straight away. Tell the user, and only if they then ask to publish it now, call again with publish: true.',
+            { nextSteps: ['Tell the user drafts are not available yet for this Vault and that nothing was saved.', 'If the user then says to publish it now, call ' + VAULT_SAVE_TOOL + ' again with the same arguments and publish: true.'] }
+          );
+        }
+        const response = await request('POST', '/' + encodeURIComponent(vault.slug) + '/content', {
+          body: { ...fields, visibility: a.publish ? 'published' : 'draft', createdVia: 'mcp' },
+        }).catch((error: unknown) => {
+          throw refusal(error, { action: 'save', vault, format: a.format });
+        });
+        const warnings: string[] = [];
+        const item: Json = isPlain(response.item) ? response.item : {};
+        if (!drafts) {
+          warnings.push('This Vault does not record format, provenance or sources yet, so they were not stored with the item.');
+        } else if (!a.publish && itemState(item, response.status) === 'published') {
+          // A draft was asked for and the API reports a published item: take it back out.
+          const documentId = str(response.documentId) ?? str(item.documentId);
+          const reverted = documentId
+            ? await request('POST', '/' + encodeURIComponent(vault.slug) + '/content/' + encodeURIComponent(documentId) + '/unpublish').catch(() => undefined)
+            : undefined;
+          if (reverted && itemState(isPlain(reverted.item) ? reverted.item : {}, reverted.status) === 'draft') {
+            return structuredText(saveResult(vault, reverted, { created: true, askedToPublish: false, severalVaults, warnings: ['The API stored the item as published although a draft was asked for; it was moved back to draft straight away.'] }));
+          }
+          warnings.push('A draft was asked for, but the API reports the item as published and it could not be moved back to draft. Tell the user now, so they can unpublish or remove it in the dashboard: ' + VAULT_DASHBOARD_URL + '.');
+        }
+        return structuredText(saveResult(vault, response, { created: response.created !== false, askedToPublish: a.publish === true, severalVaults, warnings }));
+      }
+
+      if (!drafts) {
+        throw refused(
+          'editing_unavailable',
+          'Editing, publishing or unpublishing a saved item is not available yet for the Vault ' + vault.name + '. Nothing was changed. The user can manage the item in the dashboard: ' + VAULT_DASHBOARD_URL + '.',
+          { documentId: a.documentId }
+        );
+      }
+      const itemPath = '/' + encodeURIComponent(vault.slug) + '/content/' + encodeURIComponent(a.documentId);
+      let response: Json | undefined;
+      if (Object.keys(fields).length) {
+        response = await request('PATCH', itemPath, { body: fields }).catch((error: unknown) => {
+          throw refusal(error, { action: 'edit', vault, documentId: a.documentId, format: a.format });
+        });
+      }
+      if (a.publish || a.unpublish) {
+        const action = a.publish ? 'publish' : 'unpublish';
+        const edited = response !== undefined;
+        response = await request('POST', itemPath + '/' + action).catch((error: unknown) => {
+          const relayed = refusal(error, { action, vault, documentId: a.documentId, format: a.format });
+          if (edited && relayed instanceof UserError) {
+            relayed.message = 'The edits were saved. ' + relayed.message;
+            if (relayed.extras) relayed.extras.message = relayed.message;
+          }
+          throw relayed;
+        });
+      }
+      return structuredText(saveResult(vault, response as Json, { created: false, askedToPublish: a.publish === true, severalVaults }));
+    },
+  });
+
+  server.addTool({
+    name: VAULT_STATUS_TOOL,
+    annotations: {
+      title: 'Vault status',
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+    canList,
+    description: STATUS_DESCRIPTION,
+    outputSchema: statusOutputSchema,
+    parameters: statusParameters,
+    execute: async (args: unknown, { session, client: mcpClient }: ToolExecuteContext<SessionData>): Promise<ContentResult> => {
+      const a = statusParameters.parse(args ?? {}) as StatusArgs;
+      const request = vaultClient(api, session, requestOrigin(mcpClient as any, session));
+      const vaults = await listVaults(request);
+      const notes: string[] = [];
+      const nextSteps: string[] = [];
+      const listed = vaults.map(vaultSummary);
+      const answer: Json = { success: true, vaults: listed, dashboardUrl: VAULT_DASHBOARD_URL };
+
+      if (a.formats) {
+        const served = await request('GET', '/formats').catch(() => undefined);
+        const formats = Array.isArray(served?.formats) ? served.formats.filter((entry: unknown) => isPlain(entry) && str(entry.format)) : [];
+        answer.formats = formats.length ? formats : builtInFormats();
+        if (formats.length && isPlain(served?.limits)) answer.limits = served.limits;
+      }
+
+      if (vaults.length === 0) {
+        answer.message = NO_VAULT_MESSAGE;
+        return structuredText(answer);
+      }
+      const wanted = a.vault ? findVault(vaults, a.vault) : vaults.length === 1 ? vaults[0] : undefined;
+      if (a.vault && !wanted) {
+        const message = 'This account has no Vault "' + a.vault + '". Its Vaults: ' + vaults.map(vaultLabel).join(', ') + '.';
+        throw new UserError(message, { success: false, code: 'vault_not_found', message, vaults: listed, dashboardUrl: VAULT_DASHBOARD_URL });
+      }
+      if (!wanted) {
+        if (a.documentId) {
+          const message = 'This account has ' + vaults.length + ' Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Say which one holds the item with vault.';
+          throw new UserError(message, { success: false, code: 'vault_required', message, vaults: listed, dashboardUrl: VAULT_DASHBOARD_URL });
+        }
+        answer.message = 'This account has ' + vaults.length + ' Vaults. Call again with vault set to a slug to see its drafts, items and reads; ask the user which one they mean.';
+        return structuredText(answer);
+      }
+
+      const vault = wanted;
+      const drafts = vault.publishing?.drafts === true;
+      const base = '/' + encodeURIComponent(vault.slug);
+      // One Vault is described once, as the Vault the answer is about.
+      if (vaults.length === 1) delete answer.vaults;
+      answer.vault = vaultSummary(vault);
+      answer.publishing = vault.publishing ?? { drafts: false };
+      if (vault.status === 'paused') notes.push('This Vault is paused: its items are not served to agents until the creator resumes it in the dashboard.');
+
+      if (a.documentId) {
+        const response = await request('GET', base + '/content/' + encodeURIComponent(a.documentId)).catch((error: unknown) => {
+          throw refusal(error, { action: 'read', vault, documentId: a.documentId });
+        });
+        const item: Json = isPlain(response.item) ? response.item : response;
+        const state = itemState(item);
+        answer.item = { ...itemSummary(item), content: typeof item.markdown === 'string' ? item.markdown : undefined };
+        answer.agentPreview = agentPreviewSummary(item.agentPreview, state !== 'published');
+        answer.similarTo = similarItems(item);
+        answer.message = '"' + (str(item.title) ?? a.documentId) + '" is ' + (state === 'draft' ? 'a draft: only the creator sees it.' : state === 'published' ? 'published.' : state + '.');
+        if (state === 'draft') nextSteps.push('To publish it once the user says so: ' + VAULT_SAVE_TOOL + ' with {"documentId": "' + a.documentId + '", "publish": true}.');
+        return structuredText(compact({ ...answer, notes: notes.length ? notes : undefined, nextSteps: nextSteps.length ? nextSteps : undefined }));
+      }
+
+      const show = a.show ?? 'drafts';
+      answer.showing = show;
+      if (!drafts) notes.push('Drafts are not available yet for this Vault: everything saved to it is published straight away.');
+      if (drafts || show !== 'drafts') {
+        const page = await request('GET', base + '/content', {
+          query: {
+            // Sent only where the API knows the filter: without it, every item would come back under the wrong heading.
+            visibility: drafts && show !== 'all' ? (show === 'drafts' ? 'draft' : 'published') : undefined,
+            limit: a.limit ?? 10,
+            cursor: a.cursor,
+          },
+        }).catch((error: unknown) => {
+          throw refusal(error, { action: 'list', vault });
+        });
+        answer.items = (Array.isArray(page.items) ? page.items : []).filter(isPlain).map((item: Json) => itemSummary(item));
+        answer.total = num(page.total);
+        answer.nextCursor = str(page.nextCursor);
+      } else {
+        answer.items = [];
+      }
+
+      // Reads are a courtesy on top of the listing: a failure here never fails the call.
+      const analytics = a.cursor ? undefined : await request('GET', base + '/analytics', { query: { days: 30 } }).catch(() => undefined);
+      if (analytics && num(analytics.totalReads) !== undefined) {
+        answer.usage = compact({
+          days: num(analytics.days) ?? 30,
+          reads: analytics.totalReads,
+          teams: num(analytics.uniqueTeams),
+          topItems: Array.isArray(analytics.topItems) && analytics.topItems.length ? analytics.topItems.slice(0, 5) : undefined,
+        });
+      }
+
+      const count = answer.items.length;
+      answer.message =
+        'Vault ' + vault.name + ': ' + (show === 'drafts' && !drafts ? 'drafts are not available yet' : count + (answer.total !== undefined && answer.total !== count ? ' of ' + answer.total : '') + ' ' + (show === 'all' ? 'item' : show === 'drafts' ? 'draft' : 'published item') + (count === 1 ? '' : 's') + ' listed') +
+        (answer.usage ? '; agents read it ' + answer.usage.reads + ' time' + (answer.usage.reads === 1 ? '' : 's') + ' in the last ' + answer.usage.days + ' days' : '') + '.';
+      if (show === 'drafts' && count) nextSteps.push('To publish a draft once the user says so: ' + VAULT_SAVE_TOOL + ' with its documentId and publish: true.');
+      return structuredText(compact({ ...answer, notes: notes.length ? notes : undefined, nextSteps: nextSteps.length ? nextSteps : undefined }));
+    },
+  });
+}

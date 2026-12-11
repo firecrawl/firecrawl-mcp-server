@@ -1342,6 +1342,40 @@ A `product_token` call takes only `more_stores` and `next_page`; the search inpu
 
 The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged 5 credits; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
 
+### 15e. Vault Tools (`firecrawl_vault_save`, `firecrawl_vault_status`)
+
+A Vault is a creator's own space in Alexandria: agents find its items, read them, and receive the creator's credit and usage policy with them. These two tools let a creator save what they wrote, or made with their AI app, to their Vault without leaving the conversation. They are listed for sessions with a credential, except on the [search-only endpoint](#search-only-endpoint).
+
+`firecrawl_vault_save` saves a **draft**, which only the creator sees. Publishing is a separate, explicit step: `publish: true` is sent only after the user has seen the title, format, provenance and a short excerpt and asked to publish.
+
+| Input | What it does |
+| --- | --- |
+| `title`, `content`, `provenance` | Saves a new item as a draft. `provenance` says truthfully who wrote it: `human`, `ai_assisted` or `ai_generated` |
+| `documentId` with fields | Edits an item already in the Vault |
+| `documentId`, `publish: true` | Publishes a saved draft |
+| `documentId`, `unpublish: true` | Moves a published item back to draft |
+
+Optional fields: `vault` (the Vault's slug, needed only when the account has several), `summary`, `tags`, `format` (`article`, `research_brief`, `dataset`, `playbook`, `faq` or `notes`), `sources` (`[{url, title}]`, required to publish anything AI-generated), `contentType`, `slug`, `url` and `private`. A private item has no public page; once published, agents still read it through Firecrawl under the creator's policy, so `private` is not a place for secrets.
+
+```json
+{
+  "name": "firecrawl_vault_save",
+  "arguments": {
+    "title": "Pricing page teardown",
+    "content": "# Pricing page teardown\n\n...",
+    "format": "research_brief",
+    "provenance": "ai_assisted",
+    "sources": [{ "url": "https://example.com/pricing", "title": "Example pricing page" }]
+  }
+}
+```
+
+The result has the item's `status` (`draft`, `published`, or `pending_review` when a safety review holds it), its `documentId`, the `dashboardUrl` to review the draft, the `publicUrl` once it is published, `agentPreview` (an excerpt of what agents receive, with the creator's credit and policy), `similarTo` for near-duplicates already in the Vault, and `nextSteps`. Firecrawl sends the credit and policy with the content and tells agents to follow it; it cannot promise that every agent cites the creator.
+
+An account with no Vault gets `no_vault` and the dashboard link where one is created (the tools never create a Vault); with several Vaults and no `vault`, `vault_required` lists them. Other refusals carry a `code` too: `duplicate_content` (with `duplicateOf`), `sources_required`, `invalid_format` (with `problems` and a `skeleton`), `publish_rate_limited`, `insufficient_scope` when the credential may not manage Vault content (a restricted API key needs the `team:write` permission, `team:read` to list), and the API's own code when the creator agreement has not been accepted, which is done in the dashboard. Against a Firecrawl API that does not offer drafts yet, a save without `publish: true` is refused with `drafts_unavailable` and nothing is stored, rather than published in place of a draft.
+
+`firecrawl_vault_status` is read-only. With no arguments it lists the account's Vaults and, when there is one, its drafts and how often agents read it in the last 30 days. `vault` picks a Vault, `show` lists `drafts` (default), `published` or `all` with `limit` and `cursor`, `documentId` reads one item with its `agentPreview`, and `formats: true` returns each format's sections, rules and starter skeleton.
+
 ### 16. Credit Usage Tool
 
 The tool requires an authenticated Firecrawl account and is read-only.
