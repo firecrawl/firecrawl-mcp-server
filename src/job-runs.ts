@@ -296,7 +296,7 @@ export function registerJobRunTools(
         .min(1)
         .max(500)
         .optional()
-        .describe('Maximum parallel workers for initial ops (default 100, scales up to team concurrency limit, max 500).'),
+        .describe('Maximum parallel workers for initial ops (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).'),
       export: jobExportOptionsSchema
         .optional()
         .describe('Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.'),
@@ -390,7 +390,7 @@ export function registerJobRunTools(
         .min(1)
         .max(500)
         .optional()
-        .describe('Maximum parallel workers for this batch (default 100, scales up to team concurrency limit, max 500).'),
+        .describe('Maximum parallel workers for this batch (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).'),
       export: jobExportOptionsSchema
         .optional()
         .describe('Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.'),
@@ -423,11 +423,14 @@ export function registerJobRunTools(
         }
       );
       if (exportOptions && isPlainRecord(data)) {
+        const jobObj = isPlainRecord(data.job) ? data.job : undefined;
+        const resolvedJobId =
+          typeof jobObj?.id === 'string' ? jobObj.id : jobId;
         const exportArtifact = await runInlineExport(
           api,
           session,
           origin,
-          jobId,
+          resolvedJobId,
           exportOptions
         );
         if (exportArtifact !== undefined) {
@@ -448,7 +451,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Inspect a Firecrawl job by jobId (counts, per-tag progress, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
+      'Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
     outputSchema: jobStatusOutputSchema,
     parameters: z.object({
       jobId: z
