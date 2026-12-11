@@ -16,7 +16,8 @@ import { SAMPLE_VAULT, startFakeVaultApi } from './helpers/vault-api.mjs';
 
 const SAVE = 'firecrawl_vault_save';
 const STATUS = 'firecrawl_vault_status';
-const DASHBOARD = 'https://www.firecrawl.dev/app/vault';
+const DASHBOARD = 'https://www.firecrawl.dev/app/alexandria/creators';
+const VAULT_PAGE = DASHBOARD + '/ada-example';
 const BASE = '/exchange/creator-providers';
 
 const PIECE = {
@@ -128,7 +129,9 @@ test('a save is a draft: nothing is published until a separate call says so', as
   assert.equal(draft.created, true);
   assert.equal(draft.documentId, 'doc-1');
   assert.deepEqual(draft.vault, { slug: 'ada-example', name: 'Ada Example' });
-  assert.equal(draft.dashboardUrl, DASHBOARD);
+  // The link to review the draft is the page of the Vault it is in.
+  assert.equal(draft.dashboardUrl, VAULT_PAGE);
+  assert.ok(draft.nextSteps[0].endsWith('give them the dashboard link to review the draft: ' + VAULT_PAGE + '.'));
   assert.equal(draft.publicUrl, undefined, 'a draft has no public link');
   assert.match(draft.message, /saved as a draft in the Vault Ada Example\. Only the creator can see it/);
   assert.equal(draft.item.status, 'draft');
@@ -341,12 +344,30 @@ test('refusals of the API are explained so the user can act on them', async (t) 
   assert.equal(rate.error.retryAfterSeconds, 1500);
   assert.equal(rate.limit, 60);
 
-  const terms = await start(t, respondWith(403, { success: false, error: { code: 'creator_terms_required', message: 'Accept the creator agreement first.', retryable: false } }));
-  const agreement = refused(await terms.call(SAVE, PIECE), 'creator_terms_required');
-  assert.match(agreement.text, /The creator agreement has not been accepted for this Vault yet\. Nothing was saved\. Ask the user to read and accept it in the Vault dashboard/);
-  assert.ok(agreement.text.includes(DASHBOARD));
-  assert.match(agreement.text, /It cannot be accepted through this connection/);
-  assert.deepEqual(agreement.requiresAction, { type: 'accept_creator_agreement', url: DASHBOARD });
+  // The creator agreement: the user accepts it in the dashboard, and the link to the agreement itself is not passed on.
+  const termsDetails = { action: 'accept_creator_terms', terms: { url: 'https://firecrawl.example/legal/creator-agreement', requiredVersion: '2026-12-01' } };
+  const terms = await start(t, respondWith(403, { success: false, error: { code: 'creator_terms_acceptance_required', message: 'Accept the creator agreement first.', retryable: false, details: termsDetails } }));
+  const agreement = refused(await terms.call(SAVE, PIECE), 'creator_terms_acceptance_required');
+  assert.match(agreement.text, /^The creator agreement has not been accepted for this Vault yet\. Nothing was saved\. Only the user can accept it, in the Vault dashboard: /);
+  assert.ok(agreement.text.includes(VAULT_PAGE));
+  assert.match(agreement.text, /Do not accept it for them; it cannot be accepted through this connection\./);
+  assert.deepEqual(agreement.requiresAction, { type: 'accept_creator_agreement', who: 'user', url: VAULT_PAGE, requiredVersion: '2026-12-01' });
+  assert.equal(agreement.error.status, 403);
+  assert.equal(JSON.stringify(agreement).includes('creator-agreement'), false, 'the agreement link is not handed to the model');
+  assert.equal(terms.api.writes().length, 1, 'the refused save is not sent again');
+
+  const stale = await start(t, respondWith(409, { success: false, error: { code: 'creator_terms_version_mismatch', message: 'The creator agreement changed.', retryable: false, ...termsDetails } }));
+  const outdated = refused(await stale.call(SAVE, PIECE), 'creator_terms_version_mismatch');
+  assert.match(outdated.text, /^The creator agreement has been updated and has to be accepted again for this Vault\. Nothing was saved\. Only the user can accept it, in the Vault dashboard: /);
+  assert.equal(outdated.requiresAction.requiredVersion, '2026-12-01');
+  assert.equal(outdated.error.status, 409);
+  assert.equal(JSON.stringify(outdated).includes('creator-agreement'), false);
+
+  // A code this server does not know yet that still reads as the agreement gets the same answer.
+  const other = await start(t, respondWith(403, { success: false, error: { code: 'creator_agreement_missing', message: 'Agreement missing.', retryable: false } }));
+  const loose = refused(await other.call(SAVE, PIECE), 'creator_agreement_missing');
+  assert.match(loose.text, /The creator agreement has not been accepted for this Vault yet/);
+  assert.deepEqual(loose.requiresAction, { type: 'accept_creator_agreement', who: 'user', url: VAULT_PAGE });
 
   const scoped = await start(t, respondWith(403, { success: false, error: "This API key lacks the required scope: team:write. Update this key's permissions at https://www.firecrawl.dev/app/api-keys." }));
   const scope = refused(await scoped.call(SAVE, PIECE), 'insufficient_scope');

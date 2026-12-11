@@ -40,7 +40,9 @@ export const VAULT_SAVE_TOOL = 'firecrawl_vault_save';
 export const VAULT_STATUS_TOOL = 'firecrawl_vault_status';
 
 /** Where a creator creates a Vault, accepts the creator agreement and reviews drafts. */
-export const VAULT_DASHBOARD_URL = 'https://www.firecrawl.dev/app/vault';
+export const VAULT_DASHBOARD_URL = 'https://www.firecrawl.dev/app/alexandria/creators';
+/** The dashboard page of one Vault, or the Vault home when none is known. */
+const dashboardUrl = (vault?: { slug: string }) => (vault ? VAULT_DASHBOARD_URL + '/' + encodeURIComponent(vault.slug) : VAULT_DASHBOARD_URL);
 const API_KEYS_URL = 'https://www.firecrawl.dev/app/api-keys';
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
@@ -196,6 +198,7 @@ function refusal(error: unknown, context: RefusalContext): unknown {
   const code = error.code ?? '';
   const nothing = NOTHING[context.action];
   const write = !['list', 'read'].includes(context.action);
+  const dashboard = dashboardUrl(context.vault);
   const extras = (fields: Json): Json => ({
     success: false,
     code: fields.code ?? (code || 'vault_error'),
@@ -203,21 +206,26 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     error: compact({ code: fields.code ?? (code || 'vault_error'), status, retryAfterSeconds: error.retryAfterSeconds }),
     ...(context.vault ? { vault: { slug: context.vault.slug, name: context.vault.name } } : {}),
     ...(context.documentId ? { documentId: context.documentId } : {}),
-    dashboardUrl: VAULT_DASHBOARD_URL,
+    dashboardUrl: dashboard,
   });
   const fail = (message: string, fields: Json = {}) => new UserError(message, extras({ message, ...fields }));
 
-  if (/terms|agreement/i.test(code) || /creator (agreement|terms)/i.test(error.message)) {
-    const url = str(details.url) ?? str(details.requiresAction?.url) ?? VAULT_DASHBOARD_URL;
+  // The creator agreement: the API's two codes first, then anything that reads like them.
+  const termsOutdated = code === 'creator_terms_version_mismatch';
+  if (code === 'creator_terms_acceptance_required' || termsOutdated || /terms|agreement/i.test(code) || /creator (agreement|terms)/i.test(error.message)) {
+    const requiredVersion = isPlain(details.terms) ? str(details.terms.requiredVersion) : undefined;
+    // The agreement is the user's to read and accept, so the answer points to the dashboard and
+    // never passes on a link to the agreement as something to act on.
     return fail(
-      'The creator agreement has not been accepted for this Vault yet. ' + nothing + ' Ask the user to read and accept it in the Vault dashboard (' + url + '), then try again. It cannot be accepted through this connection.',
-      { requiresAction: { type: 'accept_creator_agreement', url } }
+      (termsOutdated ? 'The creator agreement has been updated and has to be accepted again for this Vault. ' : 'The creator agreement has not been accepted for this Vault yet. ') +
+        nothing + ' Only the user can accept it, in the Vault dashboard: ' + dashboard + '. Tell them, and try again once they say it is done. Do not accept it for them; it cannot be accepted through this connection.',
+      { requiresAction: compact({ type: 'accept_creator_agreement', who: 'user', url: dashboard, requiredVersion }) }
     );
   }
   if (status === 403 && /scope|permission/i.test(error.message)) {
     const scope = /scope:\s*([a-z_]+:[a-z]+)/i.exec(error.message)?.[1] ?? (write ? 'team:write' : 'team:read');
     return fail(
-      "This connection's Firecrawl credential is not permitted to manage Vault content: it needs the " + scope + ' permission. ' + nothing + ' The user can connect with an API key that has it (keys are managed at ' + API_KEYS_URL + ') or do this in the Vault dashboard: ' + VAULT_DASHBOARD_URL + '.',
+      "This connection's Firecrawl credential is not permitted to manage Vault content: it needs the " + scope + ' permission. ' + nothing + ' The user can connect with an API key that has it (keys are managed at ' + API_KEYS_URL + ') or do this in the Vault dashboard: ' + dashboard + '.',
       { code: 'insufficient_scope', requiredScope: scope }
     );
   }
@@ -440,7 +448,7 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
 
   if (state === 'draft') {
     message = title + ' is saved as a draft in the Vault ' + vault.name + '. Only the creator can see it: agents, search and public pages do not.';
-    nextSteps.push('Show the user the title, format, provenance and a short excerpt, and give them the dashboard link to review the draft: ' + VAULT_DASHBOARD_URL + '.');
+    nextSteps.push('Show the user the title, format, provenance and a short excerpt, and give them the dashboard link to review the draft: ' + dashboardUrl(vault) + '.');
     nextSteps.push('Publish only when the user says so: ' + VAULT_SAVE_TOOL + ' with {' + (did.severalVaults ? '"vault": "' + vault.slug + '", ' : '') + '"documentId": "' + documentId + '", "publish": true}.');
   } else if (state === 'published') {
     message = title + ' is published in the Vault ' + vault.name + (response.unchanged === true ? ' (it was already published with this content)' : '') + '. Agents can now find and read it through Firecrawl, with the creator\'s credit and policy attached.';
@@ -450,7 +458,7 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
     if (vault.status === 'paused') warnings.push('This Vault is paused, so its items are not served until the creator resumes it in the dashboard.');
   } else if (state === 'pending_review' || state === 'flagged') {
     message = title + ' was saved but is held for a safety review' + (did.askedToPublish ? ' and is not published' : '') + '. It stays hidden from agents and public pages until it clears.';
-    nextSteps.push('Tell the user what the review found and that they can follow it in the dashboard: ' + VAULT_DASHBOARD_URL + '.');
+    nextSteps.push('Tell the user what the review found and that they can follow it in the dashboard: ' + dashboardUrl(vault) + '.');
   } else {
     message = title + ' was saved in the Vault ' + vault.name + ' with status ' + state + '.';
   }
@@ -465,7 +473,7 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
     documentId,
     created: did.created || undefined,
     item: itemSummary(item, response.status),
-    dashboardUrl: VAULT_DASHBOARD_URL,
+    dashboardUrl: dashboardUrl(vault),
     publicUrl,
     agentPreview: agentPreviewSummary(item.agentPreview, state !== 'published'),
     similarTo: similar,
@@ -543,7 +551,7 @@ const refusalFields = {
   error: unknownField('On a refusal: {code, status, retryAfterSeconds}.'),
   requiresAction: unknownField('What the user has to do in the dashboard before this can work, such as accepting the creator agreement.'),
   requiredScope: textField('The permission the credential lacks.'),
-  dashboardUrl: textField('The Vault dashboard: where drafts are reviewed and a Vault is created.'),
+  dashboardUrl: textField('The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.'),
 };
 
 const saveOutputSchema = z
@@ -663,7 +671,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         slug: a.slug,
       });
       const refused = (code: string, message: string, extras: Json = {}) =>
-        new UserError(message, { success: false, code, message, vault: { slug: vault.slug, name: vault.name }, dashboardUrl: VAULT_DASHBOARD_URL, ...extras });
+        new UserError(message, { success: false, code, message, vault: { slug: vault.slug, name: vault.name }, dashboardUrl: dashboardUrl(vault), ...extras });
 
       if (a.documentId === undefined) {
         // AI-generated work is published with its sources or not at all, whatever the API checks.
@@ -695,7 +703,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
           if (reverted && itemState(isPlain(reverted.item) ? reverted.item : {}, reverted.status) === 'draft') {
             return structuredText(saveResult(vault, reverted, { created: true, askedToPublish: false, severalVaults, warnings: ['The API stored the item as published although a draft was asked for; it was moved back to draft straight away.'] }));
           }
-          warnings.push('A draft was asked for, but the API reports the item as published and it could not be moved back to draft. Tell the user now, so they can unpublish or remove it in the dashboard: ' + VAULT_DASHBOARD_URL + '.');
+          warnings.push('A draft was asked for, but the API reports the item as published and it could not be moved back to draft. Tell the user now, so they can unpublish or remove it in the dashboard: ' + dashboardUrl(vault) + '.');
         }
         return structuredText(saveResult(vault, response, { created: response.created !== false, askedToPublish: a.publish === true, severalVaults, warnings }));
       }
@@ -703,7 +711,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       if (!drafts) {
         throw refused(
           'editing_unavailable',
-          'Editing, publishing or unpublishing a saved item is not available yet for the Vault ' + vault.name + '. Nothing was changed. The user can manage the item in the dashboard: ' + VAULT_DASHBOARD_URL + '.',
+          'Editing, publishing or unpublishing a saved item is not available yet for the Vault ' + vault.name + '. Nothing was changed. The user can manage the item in the dashboard: ' + dashboardUrl(vault) + '.',
           { documentId: a.documentId }
         );
       }
@@ -782,6 +790,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const base = '/' + encodeURIComponent(vault.slug);
       // One Vault is described once, as the Vault the answer is about.
       if (vaults.length === 1) delete answer.vaults;
+      answer.dashboardUrl = dashboardUrl(vault);
       answer.vault = vaultSummary(vault);
       answer.publishing = vault.publishing ?? { drafts: false };
       if (vault.status === 'paused') notes.push('This Vault is paused: its items are not served to agents until the creator resumes it in the dashboard.');

@@ -9842,7 +9842,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_vault_save@3eb539e35fd2": {
+  "firecrawl_vault_save@a1e566121753": {
     "annotations": {
       "title": "Save to Vault",
       "readOnlyHint": false,
@@ -10032,7 +10032,7 @@
           ]
         },
         "dashboardUrl": {
-          "description": "The Vault dashboard: where drafts are reviewed and a Vault is created.",
+          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
           "anyOf": [
             {
               "type": "string"
@@ -10153,7 +10153,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_vault_status@5e7e53c96b07": {
+  "firecrawl_vault_status@a19624b3e60e": {
     "annotations": {
       "title": "Vault status",
       "readOnlyHint": true,
@@ -10264,7 +10264,7 @@
           ]
         },
         "dashboardUrl": {
-          "description": "The Vault dashboard: where drafts are reviewed and a Vault is created.",
+          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
           "anyOf": [
             {
               "type": "string"
