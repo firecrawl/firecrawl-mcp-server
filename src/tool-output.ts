@@ -596,7 +596,7 @@ export const jobCreateOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`.'),
+    job: unknown('Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, `pricing`, and `estimate` (ETA while running).'),
     ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
     data: unknown('Drop-in operation results when initial `ops` ran synchronously.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous initial `ops`.'),
@@ -607,7 +607,7 @@ export const jobRunOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`.'),
+    job: unknown('Opaque job handle summary with `id`, `status`, `counts`, `byTag`, `pricing`, and `estimate` (ETA while running).'),
     ops: unknown('Per-operation receipts and statuses for the submitted batch.'),
     data: unknown('Drop-in operation results when `async` is false.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous ops.'),
