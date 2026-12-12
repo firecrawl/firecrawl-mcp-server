@@ -54,6 +54,7 @@ const EXCLUDED_TOOLS = [
   'firecrawl_feedback',
   'firecrawl_research_search_github',
   'firecrawl_research_lookup_protein',
+  'shopping_search',
 ];
 
 const SEARCH_ENDPOINT = '/v2/mcp-search';

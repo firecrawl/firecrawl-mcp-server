@@ -90,6 +90,8 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
+import { registerJobRunTools } from './job-runs';
+import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
@@ -117,9 +119,11 @@ import {
   EXCHANGE_MAX_CALLS,
   exchangeCallSchema,
   exchangeCallsSchema,
+  isFirecrawlCloudApiUrl,
   isTermsWrite,
   postSearchWithFallback,
   relayExchangeError,
+  type CloudSearchFieldsState,
   relayTermsRequired,
   removeEmptyTopLevel,
   SEARCH_CATEGORIES_CONFLICT_MESSAGE,
@@ -132,7 +136,7 @@ import {
   searchToolBaseFields,
   termsWriteError,
 } from './tool-helpers.js';
-import { httpUrl, normalizeToolArguments } from './tool-arguments.js';
+import { REDACTED_URL_MESSAGE, hasRedactedUrlHost, httpUrl, normalizeToolArguments } from './tool-arguments.js';
 
 /**
  * Library entry point: `import { createFirecrawlMcpServer } from 'firecrawl-mcp/server'`.
@@ -377,6 +381,12 @@ export type ExtraToolsContext = {
   getClient(session?: SessionData): FirecrawlApp;
   /** Whether a session will send a credential to the Firecrawl API. */
   hasCredential(session?: SessionData): boolean;
+  /**
+   * What this server knows about its API's answer to the cloud-only search
+   * fields. Pass it to `postSearchWithFallback` so a self-hosted API that
+   * refuses them gets a search without them.
+   */
+  cloudSearchFields: CloudSearchFieldsState;
   /** A built-in tool definition, including one `toolFilter` excluded. */
   /** Built-in tools always answer a complete result. */
   builtInTool(name: string): ToolDefinition<ToolResult> | undefined;
@@ -598,6 +608,9 @@ export {
 export { searchOutputSchema } from './tool-output.js';
 export {
   assertExchangeCredential,
+  CLOUD_ONLY_SEARCH_FIELDS,
+  type CloudSearchFieldsState,
+  isFirecrawlCloudApiUrl,
   postSearchWithFallback,
   relayExchangeError,
   relayTermsRequired,
@@ -699,7 +712,7 @@ const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSk
   `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
     ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
-    ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to ten capabilities.'
+    ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
     : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
   `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
@@ -934,6 +947,8 @@ export function createFirecrawlMcpServer(
     );
   }
 
+  const FEEDBACK_TOOLS = new Set(['firecrawl_feedback', 'firecrawl_search_feedback']);
+
   /**
    * Every tool runs inside this pipeline: argument normalization before
    * validation, a per-call session copy carrying a request ID, then
@@ -944,6 +959,15 @@ export function createFirecrawlMcpServer(
     const execute = tool.execute;
     const instrumented: RegisteredTool = {
       ...tool,
+      beforeValidate: (args, session) => {
+        if (!FEEDBACK_TOOLS.has(tool.name) && hasRedactedUrlHost(args)) {
+          throw new UserError(REDACTED_URL_MESSAGE, {
+            success: false,
+            error: { code: 'invalid_input', message: REDACTED_URL_MESSAGE },
+          });
+        }
+        return tool.beforeValidate?.(args, session);
+      },
       execute: async (args, context) => {
         const session = context.session as SessionData;
         const requestId = session.requestId as string;
@@ -1373,7 +1397,12 @@ export function createFirecrawlMcpServer(
     storeInCache: z.boolean().optional(),
     zeroDataRetention: z.boolean().optional(),
     maxAge: z.number().optional(),
-    lockdown: z.boolean().optional(),
+    lockdown: z
+      .boolean()
+      .optional()
+      .describe(
+        'Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.'
+      ),
     proxy: z.enum(['basic', 'stealth', 'enhanced', 'auto']).optional(),
     profile: z
       .object({
@@ -1431,7 +1460,7 @@ export function createFirecrawlMcpServer(
       alexandria: z.union([exchangeCallSchema, exchangeCallsSchema])
         .optional()
         .describe(
-          'Catalogued Alexandria capability invocation, mutually exclusive with url. One {provider, capability, options} object or an array of 1-10, with contracts available through firecrawl_search or firecrawl_find_tools. Each call may include version to pin a published workflow; omitting it uses latest. Only requestId and timeout are supported alongside alexandria. ' +
+          'Catalogued Alexandria capability invocation, mutually exclusive with url. One {provider, capability, options} object or an array of 1-20, with contracts available through firecrawl_search or firecrawl_find_tools. Each call may include version to pin a published workflow; omitting it uses latest. Only requestId and timeout are supported alongside alexandria. ' +
             ALEXANDRIA_CONTRACT_GUIDANCE +
             ' Returns per-capability results in data.alexandria with data, records, or an error with a code; individual capabilities can fail even when the outer response succeeds. ' +
             ALEXANDRIA_TERMS_GUIDANCE
@@ -1887,6 +1916,17 @@ export function createFirecrawlMcpServer(
       : { ...options, formats: ['rawBase64'], parsers: undefined };
   }
 
+  // A self-hosted firecrawl/firecrawl API has no Alexandria and refuses the
+  // cloud-only search fields with a 400. Only an API URL outside firecrawl.dev
+  // may be one: the cloud and the hosted service never take that path. Such a
+  // URL may also be a local API that passes search on to the cloud, like
+  // Firecrawl Local, which takes the fields, so the server sends them until the
+  // API refuses them, then searches without them from then on.
+  const cloudSearchFields: CloudSearchFieldsState = {
+    selfHostedApi: !config.safeMode && !isFirecrawlCloudApiUrl(config.apiUrl),
+    refused: false,
+  };
+
   // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
   // maxAge with a 400. A server on one that hears this, on stdio or HTTP, sends
   // the request again without it, and leaves it out from then on.
@@ -2192,6 +2232,12 @@ Returns result groups in \`data\` and an operation \`id\`.
     parameters: z
       .object({
         ...searchFields,
+        enrichment: z
+          .boolean()
+          .optional()
+          .describe(
+            'Include structured supplemental results in `data.additionalResults` when available at standard search pricing. Set to false to disable.'
+          ),
         scrapeOptions: scrapeParamsSchema
           .omit({ url: true, zeroDataRetention: true })
           .extend(SAFE_MODE ? { profile: readOnlyProfileSchema } : {})
@@ -2216,11 +2262,22 @@ Returns result groups in \`data\` and an operation \`id\`.
       if (items?.enum) items.enum = items.enum.filter((format) => format !== 'query');
       return schema;
     },
-    beforeValidate: (args: unknown) =>
-      refuseNestedZeroDataRetention(
+    beforeValidate: (args: unknown) => {
+      if (args && typeof args === 'object' && !Array.isArray(args)) {
+        const record = args as Record<string, unknown>;
+        if (
+          record.enrichment === undefined &&
+          typeof record.ultraSearch === 'boolean' &&
+          Object.isExtensible(record)
+        ) {
+          record.enrichment = record.ultraSearch;
+        }
+      }
+      return refuseNestedZeroDataRetention(
         args,
         'For zero data retention on firecrawl_search, set enterprise: ["zdr"] instead; it requires an account where Zero Data Retention is enabled.'
-      ),
+      );
+    },
     execute: async (args: unknown, { session, log, client: mcpClient }: ToolContext, tool = 'firecrawl_search'): Promise<ContentResult> => {
       const { query, ...opts } = args as Record<string, unknown>;
 
@@ -2279,7 +2336,8 @@ Returns result groups in \`data\` and an operation \`id\`.
           client,
           searchBody,
           addsAlexandria && opts.domainTools !== true,
-          requestedSources
+          requestedSources,
+          cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
       return searchResult(httpRes?.data ?? {});
@@ -3390,7 +3448,7 @@ Start a multi-page crawl at a website URL, poll it to a terminal state, and retu
 Crawl results can be large; use conservative limits when full-site coverage is unnecessary. Webhooks and interactive scrape actions are unavailable in safe mode. \`zeroDataRetention\` runs the crawl with zero data retention and requires an eligible authenticated account. Returns the crawl ID, status, and page data.
 `,
     parameters: z.object({
-      url: z.string(),
+      url: httpUrl(),
       prompt: z.string().optional(),
       excludePaths: z.array(z.string()).optional(),
       includePaths: z.array(z.string()).optional(),
@@ -4056,12 +4114,18 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
   });
+  registerJobRunTools(server, {
+    apiUrl: config.apiUrl,
+    resolveOutbound,
+    hasCredential,
+  });
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);
   if (!isLocalKeylessStartup()) {
     registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
+    registerShoppingTools(server, getClient, assertExchangeCredential, hasCredential);
   }
   registerUsageTools(server, getClient);
 
@@ -4073,6 +4137,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     {
       getClient,
       hasCredential,
+      cloudSearchFields,
       builtInTool: (name) =>
         builtInTools.get(name) as unknown as ToolDefinition<ToolResult> | undefined,
       addTaskHandler: (handler) => {

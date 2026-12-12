@@ -6,6 +6,44 @@
 
 - A keyed `firecrawl_scrape` of a URL names an Alexandria provider for the page's site in `agent_hints`, when one covers it, with the `alexandria_library_search` call that lists its capabilities and the `alexandria_library_read` call that runs one, or the `firecrawl_find_tools` and `firecrawl_scrape` calls on a surface whose `toolFilter` leaves either library tool out. The lookup runs beside the scrape, sends only the host to `/exchange/skills/resolve`, is cached per credential and host for 10 minutes, and is dropped when it is not back within 500 ms of the scrape starting. `domainTools`, `lockdown` and `zeroDataRetention` skip it. The stdio and local HTTP server turn it on against the Firecrawl cloud; embedders opt in with the `scrapeProviderHints` option. The scrape output schema now declares `agent_hints`.
 
+### Changed
+
+- `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
+
+## [3.43.1] - 2026-12-10
+
+### Fixed
+
+- `firecrawl_search` falls back without cloud-only fields (`toolDetail`, `domainTools`, `enrichment`, and server-added `alexandria` source) when a self-hosted API rejects them (#816).
+
+## [3.43.0] - 2026-12-08
+
+### Added
+
+- `firecrawl_scrape` `formats: ["file"]` returns the original file for PDFs and documents (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, CSV) as an MCP embedded resource, with the metadata in the text block and `structuredContent`. `formats: ["pdf"]` returns the same file and is accepted but no longer listed (#757, #763).
+- An embedder can add its own protocol extensions through `unstable_hooks.extensions` (`McpExtension`, now exported from `firecrawl-mcp/server`, with `ProtocolError`). They are advertised in `server/discover` when `modernProtocol` is on, and Streamable HTTP checks the `Mcp-Name` headers they declare, answering a missing or mismatched one with a 400 `HeaderMismatch` (#739).
+- `firecrawl_research_read_paper` returns the paper's `fullText` status (`indexed`, `not_licensed`, `not_indexed`) with a notice for papers it cannot read, and search and related-paper results show `fullTextLicensed` (#773).
+
+### Changed
+
+- zod is pinned to `~4.2.1`. 3.42.0 declared `^4.2.1`, which now resolves to zod 4.6.x on a fresh install; that version lists nullable output fields as `"type": [T, "null"]` instead of `anyOf`, and rejects a `people_company_enrich` result entry without `data`. With the pin, installs list the same output schemas as the committed contract and accept that entry again (#799, #800).
+- `firecrawl_scrape` gives a URL scrape at least 45 seconds: a `timeout` below 45000 ms is sent as 45000. `timeout` is no longer listed where the tool takes a URL only, and calls that send it still validate (#754).
+- `firecrawl_scrape` and `firecrawl_search` no longer list the `query` format or `queryOptions`; a call that still sends them gets the query answer as before (#774).
+- `alexandria_library_search`'s description opens with the call shape, `Send {"command": "<shell command>"}`, and the server instructions name it too (#790).
+- `firecrawl_search_feedback` and `firecrawl_feedback` list `searchId` and `jobId` as plain strings and check the ID on the server, list the `insufficient_coverage` and `provider_unavailable` provider issues, answer an empty `searchId` instead of refusing it, and say how to fix each refusal (#786).
+- Server instructions no longer name `firecrawl_find_tools` or `firecrawl_scrape` with an `alexandria` body on surfaces whose tool filter leaves out the library tools (#748).
+- The npm description, keywords, README opener and Gemini extension description are updated; no tool, schema or instruction changes (#755).
+- `people_company_enrich` keeps its enrichment feedback token for the session's `firecrawl_feedback` rating (#762).
+- Dependency updates: hono 4.13.16 and transitive updates to @hono/node-server, brace-expansion, cross-spawn, follow-redirects and js-yaml (#799).
+
+### Fixed
+
+- A dropped API connection returns a structured `network_error` (or `timeout`) with a message in `structuredContent`, instead of the raw transport text, in every tool including `alexandria_library_read` and `alexandria_library_search` (#784, #794).
+- Alexandria refusals keep the API's code, HTTP status and `retryAfterSeconds` under `error`, and the text says whether sending the call again can work (#775). A provider call refused by the site carries a `note` that a changed call will be refused too (#780).
+- `firecrawl_gov_search` relays the API's refusal message, code and status, and `Retry-After`, for refusals other than 400 and 401 (#783).
+- `alexandria_library_search` refuses a `query` argument with the `command` to send instead (#787).
+- `firecrawl_scrape` sends `parsers: []` when a call gives it, instead of dropping the empty list (#756), and leaves `maxAge` out of `formats: ["pdf"]` requests to a server's own API, which can refuse it (#765).
+
 ## [3.42.0] - 2026-11-27
 
 ### Added

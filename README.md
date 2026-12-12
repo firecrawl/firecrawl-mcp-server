@@ -307,6 +307,7 @@ Optionally, you can add it to a file called `.vscode/mcp.json` in your workspace
 - `FIRECRAWL_API_URL` (Optional): Custom API endpoint for self-hosted instances
   - Example: `https://firecrawl.your-domain.com`
   - If not provided, the cloud API will be used (requires API key)
+  - A self-hosted API has no Alexandria. If it refuses the cloud-only search fields (an `alexandria` source the server adds, `toolDetail`, `domainTools`, `enrichment`), `firecrawl_search` sends the search again without them and leaves them out of later searches. A `firecrawl.dev` URL is treated as the cloud and never takes this path
   - Over stdio, Alexandria tools are sent to this endpoint even when no API key is set here, and it answers for the account. [Firecrawl Local](https://github.com/firecrawl/firecrawl/tree/main/apps/local) signs them with the login it holds
 - `FIRECRAWL_INTEGRATION` (Optional): Integration tag for apps that launch this server, such as an editor extension
   - Sent as the `integration` field of scrape, batch scrape, crawl, map, search, extract, agent, parse, interact and feedback requests
@@ -400,7 +401,7 @@ Use this guide to select the right tool for your task:
 | parse     | Files and hosted upload refs                   | markdown, JSON, or document output               |
 | search    | Web search for info                            | results[]                                        |
 | alexandria_library_search | Exploring the Alexandria library with shell commands | command output: file paths, READMEs, contracts |
-| alexandria_library_read | Running Alexandria capabilities, up to ten per call | typed, sourced records |
+| alexandria_library_read | Running Alexandria capabilities, up to twenty per call | typed, sourced records |
 | developer | Programming questions over developer sources   | results[] with passages                          |
 | gov       | US primary law and regulatory material         | results[] with snippets                          |
 | agent     | Multi-source research, unknown or many sites   | JSON (structured data)                           |
@@ -1200,7 +1201,7 @@ Commands are `ls`, `tree`, `cat`, `head`, `tail`, `grep`, `find`, `wc`, `sort`, 
 
 This tool requires the Alexandria API deployment that serves `firecrawl/library`.
 
-**Execute (`alexandria_library_read`):** `calls` is an array of one to ten `{provider, capability, options}` entries, which may name different providers. `provider` and `capability` come from search results or a library path, and `options` follow the contract. `requestId` and `timeout` may also be supplied. Results come back in `data.alexandria` in the same order, and one call can fail while the others succeed.
+**Execute (`alexandria_library_read`):** `calls` is an array of one to twenty `{provider, capability, options}` entries, which may name different providers. `provider` and `capability` come from search results or a library path, and `options` follow the contract. `requestId` and `timeout` may also be supplied. Results come back in `data.alexandria` in the same order, and one call can fail while the others succeed.
 
 ```json
 {
@@ -1216,7 +1217,7 @@ This tool requires the Alexandria API deployment that serves `firecrawl/library`
 
 One call sent as the arguments themselves (`{provider, capability, options}`) is read as a `calls` array of one.
 
-**Earlier tools (`firecrawl_find_tools`, and `firecrawl_scrape` with `alexandria`):** on the full surface (the default, where both new tools are listed), this server no longer lists `firecrawl_find_tools`, and `firecrawl_scrape` lists `url` only. Both still answer the calls they used to, so clients and prompts that learned them keep working; new ones should use `alexandria_library_search` and `alexandria_library_read`. `firecrawl_find_tools` browses the catalogue (`{}` for categories, then `categories`, `providers` and `capabilities` to narrow to one contract, or `query` and `urls` for lookup), and `firecrawl_scrape` takes `alexandria` in place of `url`, as one `{provider, capability, options}` call or an array of up to ten, with `requestId` and `timeout`.
+**Earlier tools (`firecrawl_find_tools`, and `firecrawl_scrape` with `alexandria`):** on the full surface (the default, where both new tools are listed), this server no longer lists `firecrawl_find_tools`, and `firecrawl_scrape` lists `url` only. Both still answer the calls they used to, so clients and prompts that learned them keep working; new ones should use `alexandria_library_search` and `alexandria_library_read`. `firecrawl_find_tools` browses the catalogue (`{}` for categories, then `categories`, `providers` and `capabilities` to narrow to one contract, or `query` and `urls` for lookup), and `firecrawl_scrape` takes `alexandria` in place of `url`, as one `{provider, capability, options}` call or an array of up to twenty, with `requestId` and `timeout`.
 
 The search-only endpoint lists and documents the earlier tools, because its tool list is fixed by its connector listing. An embedder whose `toolFilter` leaves either new tool out gets the earlier tools too.
 
@@ -1322,6 +1323,26 @@ At least one of `query`, `company`, `url` or `urls` is required. `max_credits` (
 Every row has the same fields: `title`, `company`, `company_domain`, `location`, `remote`, `employment_type`, `posted_at` (as the board states it), `url`, `apply_url`, `source`, `source_type` (`employer_board`, `employer_site`, `aggregator` or `index`), `board`, `status` and `checked_at`, plus `description`, `salary` and `requirements` where they apply, and `reason` on a posting that is `closed`, `not_found`, `error` or `unverified` after a read by URL. `status` is `open` when the posting was read from the employer's board or live posting page in this call, and `unverified` when it comes from a job site and was not confirmed on the employer's board; a posting checked by URL can also be `closed`, `not_found` or `error`.
 
 The response also carries `mode`, `count`, `next_cursor`, `providers` (each provider call with its `status`, the rows it `returned` and `dropped`, and its `credits`), `credits`, `credits_pending`, `stopped` and `notes`; `employers` with `group_by`; and, for a company, `boards` (the boards read and what each covers) and `resolution` (how the board was found). When no board is found for a company, the rows come from job sites and `notes` says so. Against a Firecrawl API that does not serve the route yet, the tool fails with `jobs_search_unavailable`.
+
+### 15d. Shopping Tool (`shopping_search`)
+
+`shopping_search` searches products across online stores and reads every store's offer on one product, through Alexandria's Firecrawl Shopping provider (`firecrawl-shopping`). It is listed wherever the enrich tools are, except the [search-only endpoint](#search-only-endpoint), and needs the same credential. Each call sends one request, and the input picks the capability:
+
+| Input | What it does |
+| --- | --- |
+| `query` (what to shop for), or `filters` (a filter token from an earlier search) | `products/search`: one page of about 40 products with title, store, price, previous price, rating, review count, delivery, a thumbnail and a `product_token`, narrowed by `min_price`, `max_price`, `sort` (`relevance`, `price_low_to_high`, `price_high_to_low`), `free_shipping` and `on_sale`, for a `country` (default `us`), `language` and `location` |
+| `product_token` (from a search result) | `products/offers`: the product's price range, rating and every store's offer (store name and link, price, shipping, tax, total and stock notes); `more_stores` reads up to 13 stores, and `next_page` takes `stores_next_page_token` for more |
+
+A `product_token` call takes only `more_stores` and `next_page`; the search inputs go in a separate call.
+
+```json
+{
+  "name": "shopping_search",
+  "arguments": { "query": "standing desk", "max_price": 400, "sort": "price_low_to_high" }
+}
+```
+
+The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged 5 credits; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
 
 ### 16. Credit Usage Tool
 

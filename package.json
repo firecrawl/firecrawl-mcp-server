@@ -1,6 +1,6 @@
 {
   "name": "firecrawl-mcp",
-  "version": "3.42.0",
+  "version": "3.43.1",
   "description": "Firecrawl MCP server. Search, scrape and interact with the web, plus Firecrawl Alexandria, our library of everything else. Works with Firecrawl Cloud or a self-hosted instance.",
   "type": "module",
   "mcpName": "io.github.firecrawl/firecrawl-mcp-server",
@@ -37,9 +37,9 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.4.0",
     "firecrawl": "4.51.0",
-    "hono": "^4.12.27",
+    "hono": "^4.13.16",
     "xsschema": "^0.4.4",
-    "zod": "^4.2.1"
+    "zod": "~4.2.1"
   },
   "engines": {
     "node": ">=22.0.0"

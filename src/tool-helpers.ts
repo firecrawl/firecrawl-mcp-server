@@ -1,6 +1,6 @@
 import { UserError } from './mcp/runtime.js';
 import { z } from 'zod';
-import { searchSourceSchema, ALEXANDRIA_READ_TOOL, ALEXANDRIA_LIBRARY_TOOL, ALEXANDRIA_SOURCES_ALWAYS_ON, executeToolCall, type AlexandriaTools } from './alexandria';
+import { searchSourceSchema, hasAlexandria, ALEXANDRIA_READ_TOOL, ALEXANDRIA_LIBRARY_TOOL, ALEXANDRIA_SOURCES_ALWAYS_ON, executeToolCall, type AlexandriaTools } from './alexandria';
 import { MCP_CONNECTION_GUIDE_URL } from './recovery.js';
 
 export function removeEmptyTopLevel<T extends Record<string, any>>(
@@ -124,7 +124,7 @@ export const SEARCH_CATEGORIES_CONFLICT_MESSAGE =
 // Alexandria execution requires authenticated team access.
 const EXCHANGE_KEY_REQUIRED_MESSAGE =
   'Alexandria requires an API key on a team with Alexandria access';
-export const EXCHANGE_MAX_CALLS = 10;
+export const EXCHANGE_MAX_CALLS = 20;
 
 export const exchangeCallSchema = z.object({
   provider: z.string().min(1).describe('Provider slug, e.g. "fred".'),
@@ -394,12 +394,114 @@ function relayed(error: unknown, context: ExchangeErrorContext): unknown {
   });
 }
 
-/** Retries without Alexandria, on fallbackSources, when tools the caller did not ask for are refused. */
+/**
+ * Whether an API base URL is the Firecrawl cloud: unset, or a host under
+ * firecrawl.dev. Any other URL may be a self-hosted firecrawl/firecrawl API,
+ * or a local API such as Firecrawl Local that passes search on to the cloud.
+ */
+export function isFirecrawlCloudApiUrl(apiUrl: string | undefined): boolean {
+  const value = apiUrl?.trim();
+  if (!value) return true;
+  let host: string;
+  try {
+    host = new URL(value).hostname.toLowerCase().replace(/\.$/, '');
+  } catch {
+    return false;
+  }
+  return host === 'firecrawl.dev' || host.endsWith('.firecrawl.dev');
+}
+
+/**
+ * /v2/search fields only the Firecrawl cloud accepts. A self-hosted
+ * firecrawl/firecrawl API validates the body with a strict schema that has none
+ * of them, and its `sources` take only web, images and news, so it answers 400
+ * to these and to an alexandria source.
+ */
+export const CLOUD_ONLY_SEARCH_FIELDS = ['toolDetail', 'domainTools', 'enrichment'] as const;
+
+/**
+ * One server's view of its API's answer to the cloud-only search fields.
+ * `selfHostedApi` says the API may refuse them; once it has, `refused` stays
+ * set and later searches leave them out from the start.
+ */
+export type CloudSearchFieldsState = { selfHostedApi: boolean; refused: boolean };
+
+/**
+ * Whether a /v2/search error is a self-hosted API refusing the cloud-only
+ * fields, or the alexandria source this server added (present in `body` but
+ * not in the caller's `requestedSources`). Reads the API's validation
+ * `details`: the API's top-level `error` is only "Invalid request body".
+ */
+export function refusesCloudOnlySearchFields(
+  error: unknown,
+  body: Record<string, unknown>,
+  requestedSources: unknown[]
+): boolean {
+  const response = (error as { response?: { status?: unknown; data?: any } } | null)?.response;
+  const details = response?.data?.details;
+  if (response?.status !== 400 || !Array.isArray(details)) return false;
+  const sources = Array.isArray(body.sources) ? body.sources : [];
+  const addedAlexandria = hasAlexandria(sources) && !hasAlexandria(requestedSources);
+  const cloudOnly: readonly unknown[] = CLOUD_ONLY_SEARCH_FIELDS;
+  return details.some((detail: any) => {
+    if (detail?.code === 'unrecognized_keys') {
+      return Array.isArray(detail.keys) && detail.keys.some((key: unknown) => cloudOnly.includes(key));
+    }
+    if (!addedAlexandria || !Array.isArray(detail?.path) || detail.path[0] !== 'sources') return false;
+    // The refused entry's index is on the detail itself, or, for a union of
+    // source shapes, on the nested errors. Without one, the only source this
+    // server can have sent that the API does not know is the one it added.
+    const indexes = [
+      detail.path[1],
+      ...(Array.isArray(detail.errors) ? detail.errors.flat() : []).map((nested: any) => nested?.path?.[0]),
+    ].filter((index): index is number => Number.isInteger(index));
+    return indexes.length === 0 || indexes.some((index) => hasAlexandria([sources[index]]));
+  });
+}
+
+/** The search body without the cloud-only fields, on the caller's own sources. */
+export function withoutCloudOnlySearchFields(
+  body: Record<string, unknown>,
+  requestedSources: unknown[]
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...body, sources: requestedSources };
+  for (const field of CLOUD_ONLY_SEARCH_FIELDS) delete out[field];
+  return out;
+}
+
+/**
+ * Posts a search. Retries without Alexandria, on fallbackSources, when tools
+ * the caller did not ask for are refused. With `cloudFields` for an API that
+ * may be self-hosted, a 400 refusing the cloud-only fields is retried without
+ * them, and they are left out of later searches. The Firecrawl cloud never
+ * takes that path.
+ */
 export async function postSearchWithFallback(
   client: any,
   body: Record<string, unknown>,
   implicitTools: boolean,
-  fallbackSources: unknown[] = ['web']
+  fallbackSources: unknown[] = ['web'],
+  cloudFields?: CloudSearchFieldsState
+): Promise<any> {
+  const selfHosted = cloudFields?.selfHostedApi === true;
+  const withoutCloudFields = () =>
+    client.http.post('/v2/search', withoutCloudOnlySearchFields(body, fallbackSources));
+  if (selfHosted && cloudFields?.refused) return withoutCloudFields();
+  try {
+    return await postSearchWithDiscoveryFallback(client, body, implicitTools, fallbackSources);
+  } catch (error) {
+    if (!selfHosted || !refusesCloudOnlySearchFields(error, body, fallbackSources)) throw error;
+    cloudFields!.refused = true;
+    return withoutCloudFields();
+  }
+}
+
+/** Retries without Alexandria, on fallbackSources, when tools the caller did not ask for are refused. */
+async function postSearchWithDiscoveryFallback(
+  client: any,
+  body: Record<string, unknown>,
+  implicitTools: boolean,
+  fallbackSources: unknown[]
 ): Promise<any> {
   try {
     return await client.http.post('/v2/search', body);
