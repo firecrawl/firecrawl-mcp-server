@@ -92,6 +92,7 @@ import { registerJobsTools } from './jobs';
 import { registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
+import { registerVaultTools, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
@@ -702,12 +703,14 @@ class ConsoleLogger implements Logger {
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
-const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean) =>
+const VAULT_PUBLISHING_INSTRUCTION =
+  ` ${VAULT_SAVE_TOOL} saves the user's own work to their Vault as a draft: use it when they ask, offer it at most once after work they want to share, and publish only when they explicitly say to.`;
+const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, vault: boolean) =>
   `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
     ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
-    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
+    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.${vault ? VAULT_PUBLISHING_INSTRUCTION : ''}`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
   `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
     ? ', and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
@@ -773,7 +776,8 @@ export function createFirecrawlMcpServer(
     authenticated: fullProfileInstructions(
       alexandriaTools,
       config.librarySkills,
-      hooks.toolFilter?.('firecrawl_save_skill') ?? true
+      hooks.toolFilter?.('firecrawl_save_skill') ?? true,
+      [VAULT_SAVE_TOOL, VAULT_STATUS_TOOL].every((name) => hooks.toolFilter?.(name) ?? true)
     ),
     keyless: keylessProfileInstructions(alexandriaTools),
   };
@@ -4099,6 +4103,11 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
     registerShoppingTools(server, getClient, assertExchangeCredential, hasCredential);
+    registerVaultTools(server, {
+      apiUrl: config.apiUrl,
+      resolveOutbound,
+      hasCredential,
+    });
   }
   registerUsageTools(server, getClient);
 

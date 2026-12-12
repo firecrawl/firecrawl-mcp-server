@@ -9827,6 +9827,525 @@
       "anthropic/alwaysLoad": true
     }
   },
+  "firecrawl_vault_save@e98cecee415f": {
+    "annotations": {
+      "title": "Save to Vault",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "title": "Save to Vault",
+    "description": "Save something the user wrote, or made with you, to their Firecrawl Vault: the creator's own space in Alexandria, where agents find and read their work with the creator's credit attached. It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request. To publish a saved draft, call again with its documentId and publish: true. Use it when the user asks to save or publish to their Vault. After producing something substantial that the user says they want to share, you may offer it once; do not raise it again unprompted. State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. Never save secrets, credentials, personal data about other people, or material the user may not have the right to publish; ask when unsure. private: true keeps an item off public pages, though agents can still read it once published. With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link where the user creates one. Returns the dashboard link to review the draft, the public link once published, agentPreview (what agents will receive, credit included), similarTo for near-duplicates already in the Vault, and nextSteps. Do not promise that every agent will cite the creator. Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user and let them decide.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "vault": {
+          "description": "The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "documentId": {
+          "description": "An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "title": {
+          "description": "Title, required for a new item.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "content": {
+          "description": "The whole piece, in Markdown unless contentType says otherwise; required for a new item. Send it complete, exactly as the user approved it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 250000,
+          "pattern": "\\S"
+        },
+        "summary": {
+          "description": "Two or three sentences on what it covers; shown in listings and to agents deciding whether to read it.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "tags": {
+          "description": "Topics, to help agents find it.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "format": {
+          "description": "How the piece is structured; article when left out. article: an essay, post or explainer in prose under headings; research_brief: one question, the findings, the evidence and method behind them, and the sources; dataset: structured rows (a Markdown table, CSV or JSON) with what each column means, what is covered and how it was collected; playbook: how to get something done: when to use it, what is needed, numbered steps and pitfalls; faq: questions as headings, each with a direct answer; notes: working notes or a short observation, lightly structured. firecrawl_vault_status with formats: true returns the sections and a starter skeleton for each.",
+          "type": "string",
+          "enum": [
+            "article",
+            "research_brief",
+            "dataset",
+            "playbook",
+            "faq",
+            "notes"
+          ]
+        },
+        "provenance": {
+          "description": "Who wrote it, stated truthfully and required for a new item: human (the user wrote it), ai_assisted (the user and an AI wrote it together) or ai_generated (an AI wrote it). Agents see this. Ask the user when unsure.",
+          "type": "string",
+          "enum": [
+            "human",
+            "ai_assisted",
+            "ai_generated"
+          ]
+        },
+        "sources": {
+          "description": "The works the piece draws on, as {url, title}. Needed to publish anything AI-generated; include what was really used, never invented links.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "description": "Where the source can be read.",
+                "type": "string"
+              },
+              "title": {
+                "description": "Its title.",
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "contentType": {
+          "description": "What content is written in; markdown when left out. csv or json suit a dataset.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "txt",
+            "csv",
+            "json"
+          ]
+        },
+        "private": {
+          "description": "true keeps the item off public pages and gives it no public link; once published, agents still read it through Firecrawl under the creator's policy. It does not make sensitive material safe to save.",
+          "type": "boolean"
+        },
+        "slug": {
+          "description": "The item's address within the Vault; made from the title when left out, and fixed once the item has been published.",
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "url": {
+          "description": "Where the piece is also published, if it is, as its canonical link.",
+          "type": "string"
+        },
+        "publish": {
+          "description": "true publishes: the item becomes readable by agents and, unless private, gets a public page. Set it only after the user has seen the title, format, provenance and an excerpt and said to publish. Left out, a new item is a draft and an existing item keeps its state.",
+          "type": "boolean"
+        },
+        "unpublish": {
+          "description": "With documentId, true moves a published item back to draft, hiding it from agents and public pages.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_vault_save",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "The saved item and what to do next, or why nothing was saved.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "false when the call was refused.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, format_requirements_not_met, publish_rate_limited, insufficient_scope, or the API's own code.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "description": "What happened, in a sentence to pass on to the user.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "On a refusal: {code, status, retryAfterSeconds}."
+        },
+        "requiresAction": {
+          "description": "What the user has to do in the dashboard before this can work, such as accepting the creator agreement."
+        },
+        "requiredScope": {
+          "description": "The permission the credential lacks.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dashboardUrl": {
+          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "description": "draft, published, pending_review or flagged.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vault": {
+          "description": "The Vault the item is in: {slug, name}."
+        },
+        "vaults": {
+          "description": "The Vaults of the account, when one has to be chosen or none exists."
+        },
+        "documentId": {
+          "description": "The item's id, for later calls.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created": {
+          "description": "true when this call created the item.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "item": {
+          "description": "The item as stored: title, slug, status, format, provenance, sources (how many), private, publicUrl."
+        },
+        "publicUrl": {
+          "description": "The public page of a published item that is not private.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agentPreview": {
+          "description": "What an agent receives for this item: an excerpt, its format, provenance and sources, and the creator's credit and policy."
+        },
+        "similarTo": {
+          "description": "Items already in the Vault that are close to this one: {documentId, title, similarity}."
+        },
+        "duplicateOf": {
+          "description": "On duplicate_content: the item that already holds this content."
+        },
+        "findings": {
+          "description": "What a safety review found, when the item is held."
+        },
+        "problems": {
+          "description": "On format_requirements_not_met: what the format still needs."
+        },
+        "skeleton": {
+          "description": "On format_requirements_not_met: a starter template for the format.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limit": {
+          "description": "On publish_rate_limited: publishes or draft saves allowed per window.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "window": {
+          "description": "On publish_rate_limited: the window the limit counts.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "warnings": {
+          "description": "Things the user should know about the result."
+        },
+        "nextSteps": {
+          "description": "What to do or offer next."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_vault_status@25d25431e833": {
+    "annotations": {
+      "title": "Vault status",
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "title": "Vault status",
+    "description": "See the user's Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_vault_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "vault": {
+          "description": "A Vault by its slug. Leave it out to list the account's Vaults; with one Vault its items are listed too.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "show": {
+          "description": "Which items to list; drafts when left out.",
+          "type": "string",
+          "enum": [
+            "drafts",
+            "published",
+            "all"
+          ]
+        },
+        "documentId": {
+          "description": "Read this item in full, with what agents receive for it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "formats": {
+          "description": "true adds what each format needs: sections, rules and a starter skeleton.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Items per page, 1 to 50, default 10.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "cursor": {
+          "description": "nextCursor of the previous page.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_vault_status",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "The caller's Vaults, items and reads.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "false when the call was refused.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, format_requirements_not_met, publish_rate_limited, insufficient_scope, or the API's own code.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "message": {
+          "description": "What happened, in a sentence to pass on to the user.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "On a refusal: {code, status, retryAfterSeconds}."
+        },
+        "requiresAction": {
+          "description": "What the user has to do in the dashboard before this can work, such as accepting the creator agreement."
+        },
+        "requiredScope": {
+          "description": "The permission the credential lacks.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dashboardUrl": {
+          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "vaults": {
+          "description": "The Vaults of the account: slug, name, status, verified, itemCount, and whether drafts are available."
+        },
+        "vault": {
+          "description": "The Vault the rest of the answer is about."
+        },
+        "documentId": {
+          "description": "The item that was asked for, on a refusal.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "publishing": {
+          "description": "What direct publishing this Vault supports: drafts, formats, provenance, itemPages."
+        },
+        "showing": {
+          "description": "Which items are listed: drafts, published or all.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "items": {
+          "description": "Items of the Vault, newest first."
+        },
+        "total": {
+          "description": "How many items match across all pages.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nextCursor": {
+          "description": "Pass as cursor for the next page.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "item": {
+          "description": "With documentId: the item, with its content."
+        },
+        "agentPreview": {
+          "description": "With documentId: what an agent receives for the item."
+        },
+        "similarTo": {
+          "description": "With documentId: items close to it."
+        },
+        "usage": {
+          "description": "How often agents read the Vault lately: days, reads, teams, topItems."
+        },
+        "formats": {
+          "description": "With formats: true, each format's name, description, sections, rules and skeleton."
+        },
+        "provenance": {
+          "description": "With formats: true, what each provenance value means, when the API states it."
+        },
+        "limits": {
+          "description": "Publishing limits, when the API states them."
+        },
+        "notes": {
+          "description": "Things the user should know."
+        },
+        "nextSteps": {
+          "description": "What to do or offer next."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
   "jobs_search@206a7e3f525b": {
     "annotations": {
       "title": "Search job postings",
