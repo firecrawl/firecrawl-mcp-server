@@ -1,0 +1,63 @@
+package.json
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 3
+tests/contract-snapshots/http-self-hosted.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 8,16,18-21
+tsup.config.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 11
+src/tool-arguments.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 150-163
+src/alexandria-output.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 26-59,68-164,243-250,255-259,262-265,331-337,352,358-360
+tests/contract-snapshots/hosted-account.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 9,17,19-22,40-42
+tests/contract-snapshots/hosted-full.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 10,18,20-23,41-43,66,74-75
+gemini-extension.json
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 3,8
+tests/contract-snapshots/stdio-keyless.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 8,16,18-20
+tests/contract-snapshots/hosted-search-primary.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 9,17-18,28-29
+tests/mcp-argument-shapes.test.mjs
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 277,296,302-358
+tests/contract-snapshots/hosted-search-companion.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 9,17-18,28-29
+src/server.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 139,705-708,711,714,717,947-948,959-967,3452
+src/alexandria.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 134,175,267,277
+tests/mcp-vault-crediting.test.mjs
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 1-397
+tests/contract-snapshots/stdio-self-hosted.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 8,16,18-21
+CHANGELOG.md
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 3-8
+src/job-runs.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 299,393,426-428,433,454
+src/tool-output.ts
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 106,600,611,622
+tests/server-hooks.test.mjs
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 231-260
+server.json
+  s_2a56bdb4351c48::t_cfb07db79a1bb5 6,15
+tests/contract-snapshots/stdio-api-key.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 8,16,18-21,39-41
+tests/contract-snapshots/tool-definitions.json
+  s_2a56bdb4351c48::t_f70fb40b5eee30 2,238-240,249,258,3463,3608,3686,3798,3934,4016,4031,4039,4105,6802,7036-7038,7044,7510-7512,7521,8039-8041,8050,8516-8518,8827,8835,9035,9043,9414,9422,9543-9765
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "c531e53b069edd9c7a3bf10bb7c9e361798f7af7",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
