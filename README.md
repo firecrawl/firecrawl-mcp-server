@@ -401,7 +401,7 @@ Use this guide to select the right tool for your task:
 | parse     | Files and hosted upload refs                   | markdown, JSON, or document output               |
 | search    | Web search for info                            | results[]                                        |
 | alexandria_library_search | Exploring the Alexandria library with shell commands | command output: file paths, READMEs, contracts |
-| alexandria_library_read | Running Alexandria capabilities, up to ten per call | typed, sourced records |
+| alexandria_library_read | Running Alexandria capabilities, up to twenty per call | typed, sourced records |
 | developer | Programming questions over developer sources   | results[] with passages                          |
 | gov       | US primary law and regulatory material         | results[] with snippets                          |
 | agent     | Multi-source research, unknown or many sites   | JSON (structured data)                           |
@@ -1199,7 +1199,7 @@ Commands are `ls`, `tree`, `cat`, `head`, `tail`, `grep`, `find`, `wc`, `sort`, 
 
 This tool requires the Alexandria API deployment that serves `firecrawl/library`.
 
-**Execute (`alexandria_library_read`):** `calls` is an array of one to ten `{provider, capability, options}` entries, which may name different providers. `provider` and `capability` come from search results or a library path, and `options` follow the contract. `requestId` and `timeout` may also be supplied. Results come back in `data.alexandria` in the same order, and one call can fail while the others succeed.
+**Execute (`alexandria_library_read`):** `calls` is an array of one to twenty `{provider, capability, options}` entries, which may name different providers. `provider` and `capability` come from search results or a library path, and `options` follow the contract. `requestId` and `timeout` may also be supplied. Results come back in `data.alexandria` in the same order, and one call can fail while the others succeed.
 
 ```json
 {
@@ -1215,7 +1215,7 @@ This tool requires the Alexandria API deployment that serves `firecrawl/library`
 
 One call sent as the arguments themselves (`{provider, capability, options}`) is read as a `calls` array of one.
 
-**Earlier tools (`firecrawl_find_tools`, and `firecrawl_scrape` with `alexandria`):** on the full surface (the default, where both new tools are listed), this server no longer lists `firecrawl_find_tools`, and `firecrawl_scrape` lists `url` only. Both still answer the calls they used to, so clients and prompts that learned them keep working; new ones should use `alexandria_library_search` and `alexandria_library_read`. `firecrawl_find_tools` browses the catalogue (`{}` for categories, then `categories`, `providers` and `capabilities` to narrow to one contract, or `query` and `urls` for lookup), and `firecrawl_scrape` takes `alexandria` in place of `url`, as one `{provider, capability, options}` call or an array of up to ten, with `requestId` and `timeout`.
+**Earlier tools (`firecrawl_find_tools`, and `firecrawl_scrape` with `alexandria`):** on the full surface (the default, where both new tools are listed), this server no longer lists `firecrawl_find_tools`, and `firecrawl_scrape` lists `url` only. Both still answer the calls they used to, so clients and prompts that learned them keep working; new ones should use `alexandria_library_search` and `alexandria_library_read`. `firecrawl_find_tools` browses the catalogue (`{}` for categories, then `categories`, `providers` and `capabilities` to narrow to one contract, or `query` and `urls` for lookup), and `firecrawl_scrape` takes `alexandria` in place of `url`, as one `{provider, capability, options}` call or an array of up to twenty, with `requestId` and `timeout`.
 
 The search-only endpoint lists and documents the earlier tools, because its tool list is fixed by its connector listing. An embedder whose `toolFilter` leaves either new tool out gets the earlier tools too.
 
