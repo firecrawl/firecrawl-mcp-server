@@ -13,9 +13,9 @@
     }
   },
   "tools": [
-    "firecrawl_scrape@a15ea50c1fb1",
+    "firecrawl_scrape@fd0ef7f76a0b",
     "firecrawl_map@93062a6f49a8",
-    "firecrawl_search@0e6d694d0c0e",
+    "firecrawl_search@3674ab7132e6",
     "alexandria_library_search@e973e5f388d9",
     "alexandria_library_read@1455f18d2189",
     "firecrawl_save_skill@67f227c5ab59",
@@ -47,7 +47,7 @@
     "firecrawl_research_lookup_protein@b92d1bc1753a",
     "firecrawl_developer_search@10c89c8f8c30",
     "firecrawl_gov_search@75d315dc41e7",
-    "people_company_search@f92da903a36f",
+    "people_company_search@b10eacb1a51c",
     "people_company_enrich@f6764587c933",
     "jobs_search@206a7e3f525b",
     "shopping_search@2fff0c476926",
