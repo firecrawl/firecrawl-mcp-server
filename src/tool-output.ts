@@ -103,6 +103,7 @@ const alexandriaEnvelope = {
   nextTool: unknown('A follow-up tool call (`{name, arguments}`) that continues or inspects this result.'),
   feedbackTool: unknown('Pointer to the feedback tool for reporting how this result served the task.'),
   feedbackRefs: unknown('Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.'),
+  vaultNotice: unknown('Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results.'),
 };
 
 // --- src/index.ts tools -----------------------------------------------------
@@ -596,7 +597,7 @@ export const jobCreateOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`.'),
+    job: unknown('Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
     ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
     data: unknown('Drop-in operation results when initial `ops` ran synchronously.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous initial `ops`.'),
@@ -607,7 +608,7 @@ export const jobRunOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`.'),
+    job: unknown('Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
     ops: unknown('Per-operation receipts and statuses for the submitted batch.'),
     data: unknown('Drop-in operation results when `async` is false.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous ops.'),
@@ -618,7 +619,7 @@ export const jobStatusOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Opaque job summary when inspecting one job by `jobId`.'),
+    job: unknown('Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`.'),
     jobs: unknown('Recent job summaries when listing team jobs without a `jobId`.'),
     ops: unknown('Job operations (filtered by `tag` and paginated via `offset`/`limit` when provided).'),
     pagination: unknown('Pagination metadata (`offset`, `limit`, `total`, `hasMore`, `nextOffset`) when inspecting a job.'),

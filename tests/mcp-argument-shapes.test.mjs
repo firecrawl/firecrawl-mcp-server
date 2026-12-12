@@ -274,6 +274,7 @@ test('scheme-less URLs are read as https URLs', async (t) => {
   const calls = [
     ['firecrawl_scrape', { url: 'example.com/page' }],
     ['firecrawl_map', { url: 'example.com/page' }],
+    ['firecrawl_crawl', { url: 'example.com/page', limit: 1 }],
     ['firecrawl_interact', { url: 'example.com/page', prompt: 'read the title' }],
     ['firecrawl_agent', { prompt: 'find the title', urls: ['example.com/page'] }],
     ['firecrawl_find_tools', { urls: ['example.com/page'] }],
@@ -292,9 +293,66 @@ test('scheme-less URLs are read as https URLs', async (t) => {
   }
 
   const before = api.requests.length;
-  for (const url of ['https://<scrubbed-url-domain>/page', 'ftp://example.com/file', '/login', '']) {
+  for (const url of ['ftp://example.com/file', '/login', '']) {
     assert.notEqual(rejectionText(await full('firecrawl_scrape', { url })), '', `${url} is refused`);
   }
   assert.equal(api.requests.length, before, 'refused URLs never reach the API');
 });
 
+
+test('a URL whose host the client redacted asks for the URL without a scheme', async (t) => {
+  const { api, full } = await startHosted(t);
+  const before = api.requests.length;
+  for (const [name, args] of [
+    ['firecrawl_scrape', { url: 'https://<scrubbed-url-domain>/page' }],
+    ['firecrawl_crawl', { url: 'https://<scrubbed-url-domain>', limit: 1 }],
+    ['firecrawl_map', { url: 'https://<scrubbed-url-domain>/' }],
+    ['firecrawl_agent', { prompt: 'find the title', urls: ['https://<scrubbed-url-domain>/page'] }],
+  ]) {
+    const message = await full(name, args);
+    assert.equal(message.result?.isError, true, name);
+    assert.match(rejectionText(message), /without "https:\/\/"/, name);
+  }
+  assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
+});
+
+test('feedback tools keep their own URL validation for a redacted host', async (t) => {
+  const { api, full } = await startHosted(t);
+  const before = api.requests.length;
+  for (const [name, args, invalid] of [
+    [
+      'firecrawl_feedback',
+      {
+        endpoint: 'scrape',
+        jobId: '00000000-0000-4000-8000-000000000000',
+        rating: 'bad',
+        url: 'https://<scrubbed-url-domain>/page',
+      },
+      /\burl: Invalid URL/,
+    ],
+    [
+      'firecrawl_feedback',
+      {
+        endpoint: 'alexandria',
+        rating: 'bad',
+        rationale: 'the page was not found',
+        requestedWebsite: { url: 'https://<scrubbed-url-domain>/', requestedFunctionality: 'read prices' },
+      },
+      /requestedWebsite\.url: Invalid URL/,
+    ],
+    [
+      'firecrawl_search_feedback',
+      {
+        searchId: '00000000-0000-4000-8000-000000000000',
+        rating: 'good',
+        valuableSources: [{ url: 'https://<scrubbed-url-domain>/page' }],
+      },
+      /valuableSources\.0\.url: Invalid URL/,
+    ],
+  ]) {
+    const text = rejectionText(await full(name, args));
+    assert.match(text, invalid, name);
+    assert.doesNotMatch(text, /without "https:\/\/"/, name);
+  }
+  assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
+});
