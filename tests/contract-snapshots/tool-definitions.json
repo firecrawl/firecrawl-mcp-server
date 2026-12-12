@@ -7035,7 +7035,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_scrape@61b80828d324": {
+  "firecrawl_scrape@1bb632d2b003": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -7043,7 +7043,7 @@
       "destructiveHint": false
     },
     "title": "Firecrawl scrape",
-    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. A named browser profile loads saved session data without saving changes to it.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
+    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. A named browser profile loads saved session data without saving changes to it. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call. A scraped page with a matching provider lists its capabilities in `tools`: read the chosen one's inputs with `alexandria_library_search` (`cat /library/*/<provider>/<capability>.md`), then run it with `alexandria_library_read`.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7200,7 +7200,7 @@
           "additionalProperties": false
         },
         "toolDetail": {
-          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
+          "description": "Domain discovery detail, compact by default whenever discovery runs; compact returns provider/capability/description, summary adds metadata, full includes contracts.",
           "type": "string",
           "enum": [
             "compact",
@@ -7209,7 +7209,7 @@
           ]
         },
         "domainTools": {
-          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
+          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document. On by default for authenticated scrapes without zeroDataRetention or lockdown; set false to skip discovery.",
           "type": "boolean"
         }
       },
@@ -7328,7 +7328,7 @@
           "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback."
         },
         "tools": {
-          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set."
+          "description": "Domain-matched Alexandria tools for the page, when domain discovery runs (on by default for authenticated scrapes)."
         },
         "warning": {
           "description": "Non-fatal warning about the result.",
@@ -7509,7 +7509,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@a15ea50c1fb1": {
+  "firecrawl_scrape@2366e9c5d315": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": false,
@@ -7517,7 +7517,7 @@
       "destructiveHint": false
     },
     "title": "Firecrawl scrape",
-    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. Browser actions can change the live page when interactive actions are enabled. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
+    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. Browser actions can change the live page when interactive actions are enabled. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call. A scraped page with a matching provider lists its capabilities in `tools`: read the chosen one's inputs with `alexandria_library_search` (`cat /library/*/<provider>/<capability>.md`), then run it with `alexandria_library_read`.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -7726,7 +7726,7 @@
           "additionalProperties": false
         },
         "toolDetail": {
-          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
+          "description": "Domain discovery detail, compact by default whenever discovery runs; compact returns provider/capability/description, summary adds metadata, full includes contracts.",
           "type": "string",
           "enum": [
             "compact",
@@ -7735,7 +7735,7 @@
           ]
         },
         "domainTools": {
-          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
+          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document. On by default for authenticated scrapes without zeroDataRetention or lockdown; set false to skip discovery.",
           "type": "boolean"
         }
       },
@@ -7854,7 +7854,7 @@
           "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback."
         },
         "tools": {
-          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set."
+          "description": "Domain-matched Alexandria tools for the page, when domain discovery runs (on by default for authenticated scrapes)."
         },
         "warning": {
           "description": "Non-fatal warning about the result.",
@@ -8035,7 +8035,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@d54bad7450db": {
+  "firecrawl_scrape@2eb4a96f173b": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -8043,7 +8043,7 @@
       "destructiveHint": false
     },
     "title": "Firecrawl scrape",
-    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. A named browser profile loads saved session data without saving changes to it. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
+    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. A named browser profile loads saved session data without saving changes to it.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -8200,7 +8200,7 @@
           "additionalProperties": false
         },
         "toolDetail": {
-          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
+          "description": "Domain discovery detail, compact by default whenever discovery runs; compact returns provider/capability/description, summary adds metadata, full includes contracts.",
           "type": "string",
           "enum": [
             "compact",
@@ -8209,7 +8209,7 @@
           ]
         },
         "domainTools": {
-          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
+          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document. On by default for authenticated scrapes without zeroDataRetention or lockdown; set false to skip discovery.",
           "type": "boolean"
         }
       },
@@ -8328,7 +8328,7 @@
           "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback."
         },
         "tools": {
-          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set."
+          "description": "Domain-matched Alexandria tools for the page, when domain discovery runs (on by default for authenticated scrapes)."
         },
         "warning": {
           "description": "Non-fatal warning about the result.",

@@ -394,6 +394,14 @@ function relayed(error: unknown, context: ExchangeErrorContext): unknown {
   });
 }
 
+/** API refusals meaning the team cannot run provider discovery, so a request that added it implicitly is retried without. */
+const DISCOVERY_UNAVAILABLE_ERRORS = [
+  'Provider discovery does not support zero data retention.',
+  'Provider discovery requires access and does not support zero data retention.',
+  'This endpoint is not enabled for this team.',
+  'Exchange is not enabled for this team.',
+];
+
 /**
  * Whether an API base URL is the Firecrawl cloud: unset, or a host under
  * firecrawl.dev. Any other URL may be a self-hosted firecrawl/firecrawl API,
@@ -507,11 +515,7 @@ async function postSearchWithDiscoveryFallback(
     return await client.http.post('/v2/search', body);
   } catch (error) {
     const response = (error as any)?.response;
-    const unavailable = [
-      'Provider discovery requires access and does not support zero data retention.',
-      'This endpoint is not enabled for this team.',
-      'Exchange is not enabled for this team.',
-    ].includes(response?.data?.error);
+    const unavailable = DISCOVERY_UNAVAILABLE_ERRORS.includes(response?.data?.error);
     if (!implicitTools || response?.status !== 403 || !unavailable) throw error;
     return client.http.post('/v2/search', {
       ...body,
@@ -521,7 +525,48 @@ async function postSearchWithDiscoveryFallback(
   }
 }
 
-export const SEARCH_RESULT_SOURCES = ['web', 'images', 'news'] as const;
+
+/**
+ * Runs a URL scrape and, when domain discovery was turned on by default rather
+ * than by the caller, retries without it if the team cannot use discovery (for
+ * example a team with zero data retention forced on), so the page still comes back.
+ */
+export async function scrapeWithDomainToolsFallback<T>(
+  scrape: (domainTools: boolean) => Promise<T>,
+  implicitTools: boolean,
+  cloudFields?: CloudSearchFieldsState
+): Promise<T> {
+  try {
+    return await scrape(implicitTools);
+  } catch (error) {
+    if (!implicitTools) throw error;
+    const status = (error as any)?.status ?? (error as any)?.response?.status;
+    const message = (error as any)?.response?.data?.error ?? (error as Error)?.message;
+    if (status === 403 && DISCOVERY_UNAVAILABLE_ERRORS.includes(message)) return scrape(false);
+    // A self-hosted API refuses the cloud-only fields with a 400; like search,
+    // scrape without them from then on.
+    if (cloudFields?.selfHostedApi && refusesDiscoveryFields(error)) {
+      cloudFields.refused = true;
+      return scrape(false);
+    }
+    throw error;
+  }
+}
+
+/** Whether a 400's validation details name domainTools or toolDetail as unrecognized. */
+function refusesDiscoveryFields(error: unknown): boolean {
+  const status = (error as any)?.status ?? (error as any)?.response?.status;
+  const details = (error as any)?.details ?? (error as any)?.response?.data?.details;
+  if (status !== 400 || !Array.isArray(details)) return false;
+  return details.some(
+    (detail: any) =>
+      detail?.code === 'unrecognized_keys' &&
+      Array.isArray(detail.keys) &&
+      detail.keys.some((key: unknown) => key === 'domainTools' || key === 'toolDetail')
+  );
+}
+
+export const SEARCH_RESULT_SOURCES =['web', 'images', 'news'] as const;
 
 // Stamp each search result with its `source` and 1-indexed `position` so the
 // model can copy both straight into `firecrawl_search_feedback.valuableResults`
