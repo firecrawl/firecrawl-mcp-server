@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- A keyed `firecrawl_scrape` of a URL names an Alexandria provider for the page's site in `agent_hints`, when one covers it, with the `alexandria_library_search` call that lists its capabilities and the `alexandria_library_read` call that runs one, or the `firecrawl_find_tools` and `firecrawl_scrape` calls on a surface whose `toolFilter` leaves either library tool out. The lookup runs beside the scrape, sends only the host to `/exchange/skills/resolve`, is cached per credential and host for 10 minutes, and is dropped when it is not back within 500 ms of the scrape starting. `domainTools`, `lockdown` and `zeroDataRetention` skip it. The stdio and local HTTP server turn it on against the Firecrawl cloud; embedders opt in with the `scrapeProviderHints` option. The scrape output schema now declares `agent_hints`.
+
 ### Changed
 
 - `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
