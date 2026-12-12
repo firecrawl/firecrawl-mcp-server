@@ -105,8 +105,10 @@ test('the Vault tools are listed with their rules up front, and the instructions
 
   assert.match(status.description, /Read-only; nothing is saved or published here/);
 
-  assert.match(init.instructions, /firecrawl_vault_save saves something the user wrote or made with you to their own Vault, as a draft first/);
-  assert.match(init.instructions, /you may offer it once, and do not raise it again unprompted\. Publish only when the user explicitly says to\./);
+  // One short sentence, last in the instructions: clients cut long instructions, and the tool description carries the rules in full.
+  const sentence = " firecrawl_vault_save saves the user's own work to their Vault as a draft: use it when they ask, offer it at most once after work they want to share, and publish only when they explicitly say to.";
+  assert.ok(init.instructions.endsWith(sentence), init.instructions.slice(-260));
+  assert.ok(sentence.length <= 200, 'the Vault sentence is ' + sentence.length + ' chars');
 });
 
 test('a save is a draft: nothing is published until a separate call says so', async (t) => {
