@@ -75,6 +75,9 @@ test('alexandria_library_read reads the shapes it does not list as calls and ref
   await call(client, 'alexandria_library_read', { alexandria: [EXCHANGE_CALL, EXCHANGE_CALL], requestId: 'batch-1' });
   assert.deepEqual(api.requests.at(-1).body.alexandria, [EXCHANGE_CALL, EXCHANGE_CALL]);
   assert.equal(api.requests.at(-1).headers['x-request-id'], 'batch-1');
+  const twenty = Array.from({ length: 20 }, () => EXCHANGE_CALL);
+  assert.equal(toolText(await call(client, 'alexandria_library_read', { calls: twenty })).success, true);
+  assert.deepEqual(api.requests.at(-1).body.alexandria, twenty);
   const sent = api.requests.length;
 
   const termsAccept = { provider: 'firecrawl', capability: 'terms/accept', options: { provider: 'benzinga' } };
