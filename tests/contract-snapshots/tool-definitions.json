@@ -11501,7 +11501,7 @@
       "additionalProperties": false
     }
   },
-  "shopping_search@2fff0c476926": {
+  "shopping_search@d52971b70d89": {
     "annotations": {
       "title": "Search products and store offers",
       "readOnlyHint": true,
@@ -11509,7 +11509,7 @@
       "destructiveHint": false
     },
     "title": "Search products and store offers",
-    "description": "Find products to buy and compare their prices across online stores, with Firecrawl Shopping. Use it for shopping questions: products that meet a budget or constraints (query with min_price, max_price, sort by price, free_shipping or on_sale, country and location), the cheapest or nearest seller, and every store's offer on one product (product_token from a search row, with price, shipping, tax, total, stock and a link to the store; more_stores reads up to 13 stores). Each product in a search has title, store, price, previous price, rating, review count, delivery and a thumbnail; narrow a search with a filter_token from its filters (filters). A search returns one page of about 40 products; each has a product_token, and multiple_sources is true when more stores sell it. Links point to the stores; source_url is always null. Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free. Example: {\"query\":\"standing desk\",\"max_price\":400,\"sort\":\"price_low_to_high\"}.",
+    "description": "Find products to buy and compare their prices across online stores, with Firecrawl Shopping. Use it for shopping questions: products that meet a budget or constraints (query with min_price, max_price, sort by price, free_shipping or on_sale, country and location), the cheapest or nearest seller, and every store's offer on one product (product_token from a search row, with price, shipping, tax, total, stock and a link to the store; more_stores reads up to 13 stores). Each product in a search has title, store, price, previous price, rating, review count, delivery and a thumbnail; narrow a search with a filter_token from its filters (filters). A search returns one page of about 40 products; each has a product_token, and multiple_sources is true when more stores sell it. Links point to the stores; source_url is always null. Each call is charged its listed price, reported in credits; an offers lookup whose product_token matches nothing is free. Example: {\"query\":\"standing desk\",\"max_price\":400,\"sort\":\"price_low_to_high\"}.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

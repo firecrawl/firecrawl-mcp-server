@@ -29,7 +29,6 @@ export const SHOPPING_PROVIDER = 'firecrawl-shopping';
 const SEARCH_CAPABILITY = 'products/search';
 const OFFERS_CAPABILITY = 'products/offers';
 const SHOPPING_TIMEOUT_MS = 60_000;
-const CREDITS_PER_CALL = 5;
 
 const COUNTRIES = ['us', 'uk', 'ca', 'au', 'de', 'fr', 'it', 'es', 'nl', 'in', 'jp', 'br', 'mx'] as const;
 const SORTS = ['relevance', 'price_low_to_high', 'price_high_to_low'] as const;
@@ -174,7 +173,7 @@ export function registerShoppingTools(
       "Find products to buy and compare their prices across online stores, with Firecrawl Shopping. Use it for shopping questions: products that meet a budget or constraints (query with min_price, max_price, sort by price, free_shipping or on_sale, country and location), the cheapest or nearest seller, and every store's offer on one product (product_token from a search row, with price, shipping, tax, total, stock and a link to the store; more_stores reads up to 13 stores). " +
       'Each product in a search has title, store, price, previous price, rating, review count, delivery and a thumbnail; narrow a search with a filter_token from its filters (filters). ' +
       'A search returns one page of about 40 products; each has a product_token, and multiple_sources is true when more stores sell it. Links point to the stores; source_url is always null. ' +
-      'Each call is charged ' + CREDITS_PER_CALL + ' credits; an offers lookup whose product_token matches nothing is free. ' +
+      'Each call is charged its listed price, reported in credits; an offers lookup whose product_token matches nothing is free. ' +
       'Example: ' + JSON.stringify(SEARCH_EXAMPLE) + '.',
     outputSchema: shoppingResultSchema,
     parameters: shoppingParameters,
