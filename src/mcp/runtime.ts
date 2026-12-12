@@ -295,6 +295,8 @@ export interface RuntimeOptions<Auth> {
   health?: { message?: string; path?: string; status?: number };
   /** Also serve protocol revision 2026-07-28. Off by default. */
   modern?: boolean;
+  /** Record MCP spans and metrics through the global OpenTelemetry API. Off by default. */
+  openTelemetry?: boolean;
   /** Extensions of the 2026-07-28 revision. */
   extensions?: McpExtension<Auth>[];
 }
@@ -604,6 +606,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           typeof options.instructions === 'function'
             ? options.instructions(session)
             : options.instructions,
+        openTelemetry: options.openTelemetry === true,
       }
     );
     server.onerror = (error) => {
@@ -967,6 +970,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           },
           {
             legacy: 'reject',
+            logger: { debug: (...args) => logger.debug(...args), warn: (...args) => logger.warn(...args) },
             maxRequestBodySize: maxBodySize,
             onerror: (error) => logger.debug('[FastMCP debug] request error', error.message),
           }

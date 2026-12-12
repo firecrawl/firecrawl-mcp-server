@@ -519,6 +519,13 @@ export interface FirecrawlMcpServerOptions {
    * before. Defaults to false.
    */
   modernProtocol?: boolean;
+  /**
+   * Record MCP spans and duration metrics for every request through the
+   * global OpenTelemetry API, and add trace context to outgoing `_meta`.
+   * Nothing is recorded until the embedding application registers an
+   * OpenTelemetry SDK. Defaults to false.
+   */
+  openTelemetry?: boolean;
   /** Extension hooks. Unstable: may change in any release. */
   unstable_hooks?: FirecrawlMcpServerHooks;
 }
@@ -840,6 +847,7 @@ export function createFirecrawlMcpServer(
     ...(hooks.oauth ? { oauth: { protectedResource: hooks.oauth.protectedResource } } : {}),
     authenticate,
     modern: options.modernProtocol ?? false,
+    openTelemetry: options.openTelemetry ?? false,
     extensions: [
       tasksExtension<SessionData>(
         {
