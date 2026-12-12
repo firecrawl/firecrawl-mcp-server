@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
+
 ## [3.43.1] - 2026-12-10
 
 ### Fixed

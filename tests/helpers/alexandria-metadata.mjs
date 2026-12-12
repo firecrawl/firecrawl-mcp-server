@@ -36,7 +36,7 @@ export function assertAlexandriaMetadata(tools, instructions, { hosted = false, 
     assert.match(contract, /one result per call, in the same order, in data\.alexandria/i);
   } else {
     assert.match(contract, /mutually exclusive with url/);
-    assert.match(contract, /array of 1-10/);
+    assert.match(contract, /array of 1-20/);
     assert.match(contract, /per-capability results in data\.alexandria/);
   }
   assert.doesNotMatch(contract, /API key on a team with Alexandria enabled|Alexandria access needs an API key/i);
