@@ -124,7 +124,7 @@ export const SEARCH_CATEGORIES_CONFLICT_MESSAGE =
 // Alexandria execution requires authenticated team access.
 const EXCHANGE_KEY_REQUIRED_MESSAGE =
   'Alexandria requires an API key on a team with Alexandria access';
-export const EXCHANGE_MAX_CALLS = 10;
+export const EXCHANGE_MAX_CALLS = 20;
 
 export const exchangeCallSchema = z.object({
   provider: z.string().min(1).describe('Provider slug, e.g. "fred".'),

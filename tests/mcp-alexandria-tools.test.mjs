@@ -29,7 +29,7 @@ test('the full surface lists alexandria_library_read and alexandria_library_sear
   const execute = byName.get('alexandria_library_read').inputSchema;
   assert.deepEqual(execute.required, ['calls']);
   assert.deepEqual(Object.keys(execute.properties).sort(), ['calls', 'requestId', 'timeout']);
-  assert.equal(execute.properties.calls.maxItems, 10);
+  assert.equal(execute.properties.calls.maxItems, 20);
   assert.deepEqual(execute.properties.calls.items.required, ['provider', 'capability']);
   assert.deepEqual(Object.keys(byName.get('alexandria_library_search').inputSchema.properties), ['command']);
   // The category folders are named, so a first command can open one directly.
@@ -38,7 +38,7 @@ test('the full surface lists alexandria_library_read and alexandria_library_sear
   const copy = [init.instructions, ...tools.map((tool) => JSON.stringify(tool))].join('\n');
   assert.doesNotMatch(copy, /firecrawl_find_tools|Find Tools|firecrawl_scrape with (an )?alexandria/);
   assert.match(init.instructions, /alexandria_library_search/);
-  assert.match(init.instructions, /alexandria_library_read with calls: \[\{provider, capability, options\}\] runs up to ten capabilities/);
+  assert.match(init.instructions, /alexandria_library_read with calls: \[\{provider, capability, options\}\] runs up to twenty capabilities/);
 });
 
 test('alexandria_library_read posts its calls, across providers, and returns one result for each', async (t) => {
@@ -75,13 +75,16 @@ test('alexandria_library_read reads the shapes it does not list as calls and ref
   await call(client, 'alexandria_library_read', { alexandria: [EXCHANGE_CALL, EXCHANGE_CALL], requestId: 'batch-1' });
   assert.deepEqual(api.requests.at(-1).body.alexandria, [EXCHANGE_CALL, EXCHANGE_CALL]);
   assert.equal(api.requests.at(-1).headers['x-request-id'], 'batch-1');
+  const twenty = Array.from({ length: 20 }, () => EXCHANGE_CALL);
+  assert.equal(toolText(await call(client, 'alexandria_library_read', { calls: twenty })).success, true);
+  assert.deepEqual(api.requests.at(-1).body.alexandria, twenty);
   const sent = api.requests.length;
 
   const termsAccept = { provider: 'firecrawl', capability: 'terms/accept', options: { provider: 'benzinga' } };
   for (const args of [
     {},
     { calls: [] },
-    { calls: Array.from({ length: 11 }, () => EXCHANGE_CALL) },
+    { calls: Array.from({ length: 21 }, () => EXCHANGE_CALL) },
     { calls: [{ provider: 'fred' }] },
     // Options belong under `options`; a flat option is named, not dropped.
     { calls: [{ provider: 'fred', capability: 'series/observations', series_id: 'CPIAUCSL' }] },
