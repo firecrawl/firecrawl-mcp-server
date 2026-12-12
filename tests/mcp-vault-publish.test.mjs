@@ -218,6 +218,16 @@ test('the Vault is the only one, the one named, or a question for the user: neve
   const unknown = refused(await two.call(SAVE, { ...PIECE, vault: 'someone-else' }), 'vault_not_found');
   assert.match(unknown.text, /This account has no Vault "someone-else"\. Its Vaults: ada-example \(Ada Example\), ada-labs \(Ada Labs\)/);
   assert.equal(two.api.writes().length, 2);
+
+  // A name two Vaults share picks neither: the slug decides.
+  const twins = await start(t, { vaults: [SAMPLE_VAULT, { ...SECOND_VAULT, displayName: 'Ada Example' }] });
+  const shared = refused(await twins.call(SAVE, { ...PIECE, vault: 'Ada Example' }), 'vault_required');
+  assert.match(shared.text, /This account has 2 Vaults named "Ada Example": ada-example, ada-labs\. Ask the user which one is meant, then call again with vault set to its slug\. Nothing was saved\./);
+  assert.equal(twins.api.writes().length, 0);
+  refused(await twins.call(STATUS, { vault: 'ada example' }), 'vault_required');
+  const bySlug = saved(await twins.call(SAVE, { ...PIECE, vault: 'ada-labs' }));
+  assert.equal(bySlug.vault.slug, 'ada-labs');
+  assert.equal(saved(await twins.call(STATUS, { vault: 'ada-example' })).vault.slug, 'ada-example');
 });
 
 test('against an API without drafts, nothing goes live unless the user asked to publish', async (t) => {

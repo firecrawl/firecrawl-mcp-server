@@ -359,9 +359,27 @@ const vaultSummary = (vault: VaultRef) =>
     drafts: vault.publishing?.drafts === true,
   });
 
+const namedLike = (vaults: VaultRef[], wanted: string) => {
+  const key = wanted.trim().toLowerCase();
+  return vaults.filter((vault) => vault.name.toLowerCase() === key);
+};
+
+/** A Vault by its slug, or by its name when exactly one Vault carries that name. */
 function findVault(vaults: VaultRef[], wanted: string): VaultRef | undefined {
   const key = wanted.trim().toLowerCase();
-  return vaults.find((vault) => vault.slug.toLowerCase() === key) ?? vaults.find((vault) => vault.name.toLowerCase() === key);
+  const named = namedLike(vaults, wanted);
+  return vaults.find((vault) => vault.slug.toLowerCase() === key) ?? (named.length === 1 ? named[0] : undefined);
+}
+
+/** Why a named Vault was not picked: no Vault answers to it, or several share the name. */
+function unknownVault(vaults: VaultRef[], wanted: string): { code: string; message: string } {
+  const named = namedLike(vaults, wanted);
+  return named.length > 1
+    ? {
+        code: 'vault_required',
+        message: 'This account has ' + named.length + ' Vaults named "' + wanted + '": ' + named.map((vault) => vault.slug).join(', ') + '. Ask the user which one is meant, then call again with vault set to its slug.',
+      }
+    : { code: 'vault_not_found', message: 'This account has no Vault "' + wanted + '". Its Vaults: ' + vaults.map(vaultLabel).join(', ') + '.' };
 }
 
 const NO_VAULT_MESSAGE =
@@ -377,8 +395,9 @@ function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
   if (wanted) {
     const vault = findVault(vaults, wanted);
     if (vault) return vault;
-    const message = 'This account has no Vault "' + wanted + '". Its Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Nothing was saved.';
-    throw new UserError(message, { success: false, code: 'vault_not_found', message, ...listed });
+    const unknown = unknownVault(vaults, wanted);
+    const message = unknown.message + ' Nothing was saved.';
+    throw new UserError(message, { success: false, code: unknown.code, message, ...listed });
   }
   if (vaults.length === 1) return vaults[0];
   const message = 'This account has ' + vaults.length + ' Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Ask the user which one this belongs in, then call again with vault set to its slug. Nothing was saved.';
@@ -823,8 +842,8 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       }
       const wanted = a.vault ? findVault(vaults, a.vault) : vaults.length === 1 ? vaults[0] : undefined;
       if (a.vault && !wanted) {
-        const message = 'This account has no Vault "' + a.vault + '". Its Vaults: ' + vaults.map(vaultLabel).join(', ') + '.';
-        throw new UserError(message, { success: false, code: 'vault_not_found', message, vaults: listed, dashboardUrl: VAULT_DASHBOARD_URL });
+        const { code, message } = unknownVault(vaults, a.vault);
+        throw new UserError(message, { success: false, code, message, vaults: listed, dashboardUrl: VAULT_DASHBOARD_URL });
       }
       if (!wanted) {
         if (a.documentId) {
