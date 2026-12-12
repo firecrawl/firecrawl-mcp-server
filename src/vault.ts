@@ -80,6 +80,18 @@ const FORMAT_LINES = VAULT_FORMATS.map((format) => format + ': ' + VAULT_FORMAT_
 
 type Json = Record<string, any>;
 
+// A format's starter skeleton shows where a source goes with text in braces and an
+// example address. A source still carrying either was never filled in, so it is
+// refused here and never sent.
+const PLACEHOLDER_TEXT = /\{[^{}\n]*\}/;
+const SKELETON_SOURCE_URLS = new Set(['https://example.com/source']);
+const comparableUrl = (url: string) => url.trim().toLowerCase().replace(/[.,;:!?]+$/, '').replace(/\/+$/, '');
+function isPlaceholderSource(source: { url?: unknown; title?: unknown }): boolean {
+  const url = typeof source.url === 'string' ? source.url.replace(/%7b/gi, '{').replace(/%7d/gi, '}') : '';
+  const title = typeof source.title === 'string' ? source.title : '';
+  return PLACEHOLDER_TEXT.test(url) || PLACEHOLDER_TEXT.test(title) || SKELETON_SOURCE_URLS.has(comparableUrl(url));
+}
+
 const isPlain = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
@@ -239,24 +251,33 @@ function refusal(error: unknown, context: RefusalContext): unknown {
   }
   if (code === 'sources_required') {
     return fail(
-      'AI-generated work cannot be published without its sources. ' + nothing + ' Add the sources that were used as sources: [{url, title}] (ask the user when you do not have them), or correct the provenance if the user wrote it, then publish again.'
+      "AI-generated work cannot be published without its sources. " + nothing + " Add the sources that were really used as sources: [{url, title}] (a template's placeholder does not count; ask the user when you do not have them), or correct the provenance if the user wrote it, then publish again."
     );
   }
-  if (code === 'invalid_format') {
+  if (code === 'format_requirements_not_met' || code === 'invalid_format') {
     const problems = Array.isArray(details.problems) ? details.problems.filter((problem: unknown) => typeof problem === 'string') : [];
+    const format = str(details.format) ?? context.format;
     return fail(
-      'The piece does not have the structure of ' + (context.format ? 'the ' + context.format + ' format' : 'its format') + ' yet' + (problems.length ? ': ' + problems.join('; ').replace(/\.$/, '') : '') + '. ' + nothing + ' Fix it and try again, or pick the format that fits; ' + VAULT_STATUS_TOOL + ' with formats: true shows what each format needs.',
+      'The piece does not have the structure of ' + (format ? 'the ' + format + ' format' : 'its format') + ' yet' + (problems.length ? ': ' + problems.join('; ').replace(/\.$/, '') : '') + '. ' + nothing + ' Fix it and try again, or pick the format that fits; ' + VAULT_STATUS_TOOL + ' with formats: true shows what each format needs.',
       compact({ problems: problems.length ? problems : undefined, skeleton: str(details.skeleton) })
     );
   }
   if (code === 'slug_taken') return fail('Another item of this Vault already uses that slug. ' + nothing + ' Choose another slug, or leave it out to have one made from the title.');
-  if (code === 'slug_locked') return fail('The slug of an item that has been published no longer changes, so its link stays valid. ' + nothing + ' Send the edit again without slug.');
+  if (code === 'slug_locked') {
+    return fail('The slug of an item that has been published no longer changes, so its link stays valid' + (str(details.slug) ? ' (it keeps "' + details.slug + '")' : '') + '. ' + nothing + ' Send the edit again without slug.');
+  }
+  if (code === 'imported_item_read_only') {
+    return fail("This item was imported from one of the Vault's sources, so its title and content follow the original and cannot be edited here. " + nothing + ' Send the edit again without title and content.');
+  }
+  if (code === 'unpublish_incomplete') {
+    return fail('The item is no longer served to agents, but the unpublish did not finish. Call again with the same documentId and unpublish: true. ' + waitText(error.retryAfterSeconds));
+  }
   if (status === 429) {
     const limit = num(details.limit);
     const window = str(details.window);
     return code === 'publish_rate_limited'
       ? fail(
-          'This Vault has reached its publishing limit' + (limit && window ? ' (' + limit + ' items per ' + window + ')' : '') + '. ' + nothing + ' ' + waitText(error.retryAfterSeconds),
+          'This Vault has reached its limit for ' + (details.kind === 'draft' ? 'saving drafts' : 'publishing') + (limit && window ? ' (' + limit + ' per ' + window + ')' : '') + '. ' + nothing + ' ' + waitText(error.retryAfterSeconds),
           compact({ limit, window })
         )
       : fail('Firecrawl is rate limiting this connection. ' + nothing + ' ' + waitText(error.retryAfterSeconds), { code: code || 'rate_limited' });
@@ -369,13 +390,19 @@ function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
 
 const isPrivate = (item: Json) => item.firecrawlOnly === true || item.sourceKind === 'private_doc';
 
-/** draft, published, or the state a safety review holds the item in. */
+/**
+ * Where an item stands. The item's status decides: live is published, draft is a draft, and
+ * anything else (held for a safety review, failed) is neither. The creator's choice of
+ * visibility is read only when no status says.
+ */
 function itemState(item: Json, status?: unknown): string {
   const held = [status, item.status].find((value) => value === 'pending_review' || value === 'flagged');
   if (typeof held === 'string') return held;
-  if (item.visibility === 'draft' || item.status === 'draft' || status === 'draft') return 'draft';
-  if (item.visibility === 'published' || item.status === 'live' || status === 'live') return 'published';
-  return str(item.status) ?? str(status) ?? 'unknown';
+  const stands = str(item.status) ?? str(status);
+  if (stands === 'live') return 'published';
+  if (stands !== undefined) return stands;
+  if (item.visibility === 'draft' || item.visibility === 'published') return item.visibility;
+  return 'unknown';
 }
 
 function itemSummary(item: Json, status?: unknown) {
@@ -485,10 +512,14 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
 
 // ---------- firecrawl_vault_save ----------
 
-const sourceSchema = z.strictObject({
-  url: httpUrl().describe('Where the source can be read.'),
-  title: z.string().trim().max(300).optional().describe('Its title.'),
-});
+const sourceSchema = z
+  .strictObject({
+    url: httpUrl().describe('Where the source can be read.'),
+    title: z.string().trim().max(300).optional().describe('Its title.'),
+  })
+  .refine((source) => !isPlaceholderSource(source), {
+    message: "This source is a template's placeholder, not a source: replace it with the work that was really used, or leave it out. Ask the user when you do not know it.",
+  });
 
 const CONTENT_FIELDS = ['title', 'content', 'summary', 'tags', 'format', 'provenance', 'sources', 'contentType', 'private', 'slug', 'url'] as const;
 
@@ -546,7 +577,7 @@ const textField = (about: string) => z.string().nullish().describe(about);
 
 const refusalFields = {
   success: z.boolean().nullish().describe('false when the call was refused.'),
-  code: textField('Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, invalid_format, publish_rate_limited, insufficient_scope, or the API\'s own code.'),
+  code: textField('Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, format_requirements_not_met, publish_rate_limited, insufficient_scope, or the API\'s own code.'),
   message: textField('What happened, in a sentence to pass on to the user.'),
   error: unknownField('On a refusal: {code, status, retryAfterSeconds}.'),
   requiresAction: unknownField('What the user has to do in the dashboard before this can work, such as accepting the creator agreement.'),
@@ -568,9 +599,9 @@ const saveOutputSchema = z
     similarTo: unknownField('Items already in the Vault that are close to this one: {documentId, title, similarity}.'),
     duplicateOf: unknownField('On duplicate_content: the item that already holds this content.'),
     findings: unknownField('What a safety review found, when the item is held.'),
-    problems: unknownField('On invalid_format: what the format still needs.'),
-    skeleton: textField('On invalid_format: a starter template for the format.'),
-    limit: z.number().nullish().describe('On publish_rate_limited: items allowed per window.'),
+    problems: unknownField('On format_requirements_not_met: what the format still needs.'),
+    skeleton: textField('On format_requirements_not_met: a starter template for the format.'),
+    limit: z.number().nullish().describe('On publish_rate_limited: publishes or draft saves allowed per window.'),
     window: textField('On publish_rate_limited: the window the limit counts.'),
     warnings: unknownField('Things the user should know about the result.'),
     nextSteps: unknownField('What to do or offer next.'),
@@ -593,6 +624,7 @@ const statusOutputSchema = z
     similarTo: unknownField('With documentId: items close to it.'),
     usage: unknownField('How often agents read the Vault lately: days, reads, teams, topItems.'),
     formats: unknownField('With formats: true, each format\'s name, description, sections, rules and skeleton.'),
+    provenance: unknownField('With formats: true, what each provenance value means, when the API states it.'),
     limits: unknownField('Publishing limits, when the API states them.'),
     notes: unknownField('Things the user should know.'),
     nextSteps: unknownField('What to do or offer next.'),
@@ -764,6 +796,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         const served = await request('GET', '/formats').catch(() => undefined);
         const formats = Array.isArray(served?.formats) ? served.formats.filter((entry: unknown) => isPlain(entry) && str(entry.format)) : [];
         answer.formats = formats.length ? formats : builtInFormats();
+        if (formats.length && Array.isArray(served?.provenance)) answer.provenance = served.provenance;
         if (formats.length && isPlain(served?.limits)) answer.limits = served.limits;
       }
 

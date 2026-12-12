@@ -2,6 +2,7 @@
 // /exchange/creator-providers. With publishing on (the default) it answers the
 // direct-publishing contract: drafts, formats, provenance, sources, item slugs,
 // publish and unpublish, a paged list, duplicate detection and an agent preview.
+// A refusal carries its fields flat on error, beside the code.
 // With publishing off it answers as an API from before drafts existed: every
 // stored item is live at once and the new fields are ignored.
 import { createHash } from 'node:crypto';
@@ -26,6 +27,8 @@ export const SAMPLE_VAULT = {
   },
 };
 
+const RESEARCH_BRIEF_SKELETON = '## Question\n\n{The question}\n\n## Findings\n\n- {A finding}\n\n## Sources\n\n- [{Source title}]({https://example.com/source})\n';
+
 const FORMAT_DEFINITIONS = FORMATS.map((format) => ({
   format,
   name: format.replace(/_/g, ' '),
@@ -33,8 +36,14 @@ const FORMAT_DEFINITIONS = FORMATS.map((format) => ({
   contentTypes: format === 'dataset' ? ['markdown', 'csv', 'json'] : ['markdown'],
   sections: format === 'research_brief' ? [{ heading: 'Findings', about: 'What was found.', required: true }] : [],
   rules: format === 'research_brief' ? ['Has a "Findings" section.'] : [],
-  skeleton: format === 'research_brief' ? '## Question\n\n## Findings\n\n## Sources\n' : '',
+  skeleton: format === 'research_brief' ? RESEARCH_BRIEF_SKELETON : '',
 }));
+
+// A source a skeleton wrote is not one: text in braces, or the skeleton's example address.
+const isPlaceholderSource = (source) =>
+  /\{[^{}\n]*\}/.test(String(source.url).replace(/%7b/gi, '{').replace(/%7d/gi, '}') + ' ' + (source.title ?? '')) ||
+  String(source.url).replace(/\/+$/, '') === 'https://example.com/source';
+const realSources = (sources) => sources.filter((source) => !isPlaceholderSource(source));
 
 const slugify = (title) => title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 96) || 'item';
 const bodyHash = (markdown) => createHash('sha256').update(markdown.replace(/\s+/g, ' ').trim().toLowerCase()).digest('hex');
@@ -65,7 +74,7 @@ export async function startFakeVaultApi(options = {}) {
     usageControls: { noTraining: vault.policy?.noTraining ?? false, noCompetingProduct: vault.policy?.noCompetingProduct ?? false },
   });
 
-  function view(vault, stored, single) {
+  function view(vault, { held, ...stored }, single) {
     if (!publishing) {
       const { slug, visibility, format, provenance, sources, createdVia, ...legacy } = stored;
       return { ...legacy, status: 'live' };
@@ -73,9 +82,9 @@ export async function startFakeVaultApi(options = {}) {
     const isPrivate = stored.firecrawlOnly;
     const item = {
       ...stored,
-      status: stored.visibility === 'draft' ? 'draft' : 'live',
+      status: statusOf({ ...stored, held }),
       publicUrl:
-        stored.visibility === 'published' && !isPrivate && vault.status === 'active'
+        statusOf({ ...stored, held }) === 'live' && !isPrivate && vault.status === 'active'
           ? 'https://firecrawl.example/vault/' + vault.slug + '/' + stored.slug
           : null,
     };
@@ -113,12 +122,33 @@ export async function startFakeVaultApi(options = {}) {
     };
   }
 
+  // The creator's choice is visibility; whether the item is served is status. A published item
+  // the safety review holds is neither a draft nor live.
+  const statusOf = (stored) => (stored.visibility === 'draft' ? 'draft' : stored.held ? 'pending_review' : 'live');
+
   const result = (vault, stored, extra = {}) => ({
-    status: !publishing ? 'live' : stored.visibility === 'draft' ? 'draft' : 'live',
+    status: !publishing ? 'live' : statusOf(stored),
     documentId: stored.documentId,
     ...extra,
     item: view(vault, stored, true),
+    ...(stored.held && stored.visibility === 'published' ? { findings: ['Contains what looks like a credential.'] } : {}),
+    ...(capabilities ? { capabilities } : {}),
   });
+
+  // What a publish is refused for: the same checks on create and on publishing a draft.
+  const publishRefusal = (item) => {
+    if (item.provenance === 'ai_generated' && realSources(item.sources).length === 0) {
+      return [422, 'sources_required', 'An item published with provenance "ai_generated" must name at least one source.'];
+    }
+    if (item.format === 'research_brief' && !/^## Findings/m.test(item.markdown)) {
+      return [422, 'format_requirements_not_met', 'The item does not meet the requirements of its format.', {
+        format: item.format,
+        problems: ['Add a "Findings" section.'],
+        skeleton: RESEARCH_BRIEF_SKELETON,
+      }];
+    }
+    return undefined;
+  };
 
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -146,8 +176,13 @@ export async function startFakeVaultApi(options = {}) {
     if (segments[0] === 'formats' && publishing && req.method === 'GET') {
       return json(200, {
         formats: FORMAT_DEFINITIONS,
-        provenance: [{ value: 'human', label: 'Written by me', about: 'You wrote it.' }],
-        limits: { maxSources: 50, publishPerHour: 60, publishPerDay: 500 },
+        provenance: [
+          { value: 'human', label: 'Written by the creator', about: 'The creator wrote it.' },
+          { value: 'ai_assisted', label: 'AI-assisted', about: 'The creator directed and edited it; an AI drafted parts.' },
+          { value: 'ai_generated', label: 'AI-generated', about: 'An AI produced it. Sources are required to publish it.' },
+        ],
+        limits: { maxSources: 50, publishPerHour: 60, publishPerDay: 500, draftSavesPerHour: 300 },
+        capabilities,
       });
     }
     const vault = vaults.find((entry) => entry.slug === segments[0]);
@@ -184,12 +219,12 @@ export async function startFakeVaultApi(options = {}) {
         const duplicate = stored.find((item) => item.hash === bodyHash(body.markdown));
         if (duplicate) {
           return refuse(409, 'duplicate_content', 'This creator already has an item with the same content.', {
-            details: { duplicateOf: { documentId: duplicate.documentId, title: duplicate.title, slug: duplicate.slug, visibility: duplicate.visibility } },
+            duplicateOf: { documentId: duplicate.documentId, title: duplicate.title, slug: duplicate.slug, visibility: duplicate.visibility },
           });
         }
-        if (visibility === 'published' && provenance === 'ai_generated' && sources.length === 0) {
-          return refuse(422, 'sources_required', 'Publishing AI-generated work requires at least one source.');
-        }
+        // A draft is never checked.
+        const refusedPublish = visibility === 'published' && publishRefusal({ provenance, sources, format: body.format ?? 'article', markdown: body.markdown });
+        if (refusedPublish) return refuse(...refusedPublish);
       }
       const now = new Date(0).toISOString();
       const item = {
@@ -204,7 +239,7 @@ export async function startFakeVaultApi(options = {}) {
         firecrawlOnly: body.firecrawlOnly === true,
         tags: body.tags ?? [],
         contentBytes: Buffer.byteLength(body.markdown),
-        publishedAt: visibility === 'published' ? now : null,
+        publishedAt: visibility === 'published' && !options.holdsForReview ? now : null,
         createdAt: now,
         updatedAt: now,
         slug: body.slug ?? slugify(body.title),
@@ -213,14 +248,12 @@ export async function startFakeVaultApi(options = {}) {
         provenance,
         sources,
         createdVia: body.createdVia ?? 'api',
+        held: options.holdsForReview === true,
         hash: bodyHash(body.markdown),
       };
       stored.push(item);
       const { hash, ...shown } = item;
-      if (options.holdsForReview) {
-        return json(202, { ...result(vault, shown, { created: true }), status: 'pending_review', findings: ['Contains what looks like a credential.'] });
-      }
-      return json(201, result(vault, shown, { created: true }));
+      return json(item.held && item.visibility === 'published' ? 202 : 201, result(vault, shown, { created: true }));
     }
 
     const item = stored.find((entry) => entry.documentId === segments[2]);
@@ -229,7 +262,7 @@ export async function startFakeVaultApi(options = {}) {
 
     if (segments.length === 3 && req.method === 'GET') return json(200, { item: view(vault, shown, true) });
     if (segments.length === 3 && req.method === 'PATCH') {
-      if (body.slug !== undefined && item.publishedAt) return refuse(409, 'slug_locked', 'The slug of a published item cannot change.');
+      if (body.slug !== undefined && item.publishedAt) return refuse(409, 'slug_locked', 'The slug of a published item cannot change.', { slug: item.slug });
       for (const key of ['title', 'markdown', 'summary', 'tags', 'contentType', 'firecrawlOnly', 'url', 'format', 'provenance', 'sources', 'slug']) {
         if (body[key] !== undefined) item[key] = body[key];
       }
@@ -238,21 +271,20 @@ export async function startFakeVaultApi(options = {}) {
       return json(200, result(vault, patched));
     }
     if (segments.length === 4 && req.method === 'POST' && segments[3] === 'publish') {
-      if (item.provenance === 'ai_generated' && item.sources.length === 0) {
-        return refuse(422, 'sources_required', 'Publishing AI-generated work requires at least one source.');
-      }
-      if (item.format === 'research_brief' && !/^## Findings/m.test(item.markdown)) {
-        return refuse(422, 'invalid_format', 'The item does not match its format.', {
-          details: { problems: ['Add a "Findings" section.'], skeleton: '## Question\n\n## Findings\n\n## Sources\n' },
-        });
-      }
+      const refusedPublish = publishRefusal(item);
+      if (refusedPublish) return refuse(...refusedPublish);
       item.visibility = 'published';
-      item.publishedAt = new Date(0).toISOString();
+      // Stays null for an item the review holds: it has not been live yet.
+      if (!item.held) item.publishedAt = new Date(0).toISOString();
       const { hash: _hash, ...published } = item;
-      return json(200, result(vault, published));
+      return json(200, result(vault, published, { created: false }));
     }
     if (segments.length === 4 && req.method === 'POST' && segments[3] === 'unpublish') {
       if (options.unpublishFails) return refuse(500, 'internal_error', 'Could not unpublish.');
+      if (options.unpublishIncomplete) {
+        item.visibility = 'draft';
+        return refuse(503, 'unpublish_incomplete', 'The item is hidden from agents but is not out of the search index yet.', { retryable: true, retryAfterSeconds: 30 }, { 'retry-after': '30' });
+      }
       item.visibility = 'draft';
       const { hash: _hash, ...draft } = item;
       return json(200, result(vault, draft));

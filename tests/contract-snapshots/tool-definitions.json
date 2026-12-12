@@ -9842,7 +9842,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_vault_save@a1e566121753": {
+  "firecrawl_vault_save@e98cecee415f": {
     "annotations": {
       "title": "Save to Vault",
       "readOnlyHint": false,
@@ -9993,7 +9993,7 @@
           ]
         },
         "code": {
-          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, invalid_format, publish_rate_limited, insufficient_scope, or the API's own code.",
+          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, format_requirements_not_met, publish_rate_limited, insufficient_scope, or the API's own code.",
           "anyOf": [
             {
               "type": "string"
@@ -10108,10 +10108,10 @@
           "description": "What a safety review found, when the item is held."
         },
         "problems": {
-          "description": "On invalid_format: what the format still needs."
+          "description": "On format_requirements_not_met: what the format still needs."
         },
         "skeleton": {
-          "description": "On invalid_format: a starter template for the format.",
+          "description": "On format_requirements_not_met: a starter template for the format.",
           "anyOf": [
             {
               "type": "string"
@@ -10122,7 +10122,7 @@
           ]
         },
         "limit": {
-          "description": "On publish_rate_limited: items allowed per window.",
+          "description": "On publish_rate_limited: publishes or draft saves allowed per window.",
           "anyOf": [
             {
               "type": "number"
@@ -10153,7 +10153,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_vault_status@a19624b3e60e": {
+  "firecrawl_vault_status@25d25431e833": {
     "annotations": {
       "title": "Vault status",
       "readOnlyHint": true,
@@ -10225,7 +10225,7 @@
           ]
         },
         "code": {
-          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, invalid_format, publish_rate_limited, insufficient_scope, or the API's own code.",
+          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, duplicate_content, sources_required, format_requirements_not_met, publish_rate_limited, insufficient_scope, or the API's own code.",
           "anyOf": [
             {
               "type": "string"
@@ -10344,6 +10344,9 @@
         },
         "formats": {
           "description": "With formats: true, each format's name, description, sections, rules and skeleton."
+        },
+        "provenance": {
+          "description": "With formats: true, what each provenance value means, when the API states it."
         },
         "limits": {
           "description": "Publishing limits, when the API states them."

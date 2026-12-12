@@ -154,7 +154,8 @@ test('a save is a draft: nothing is published until a separate call says so', as
     'POST ' + BASE + '/ada-example/content/doc-1/publish',
   ]);
   assert.equal(published.status, 'published');
-  assert.equal(published.created, undefined);
+  assert.equal(published.created, undefined, 'publishing a draft creates nothing');
+  assert.equal(published.item.status, 'published');
   assert.equal(published.publicUrl, 'https://firecrawl.example/vault/ada-example/field-notes-on-onboarding-emails');
   assert.match(published.message, /is published in the Vault Ada Example\. Agents can now find and read it/);
   assert.match(published.nextSteps[0], /Give the user the public link/);
@@ -256,6 +257,24 @@ test('a draft the API stores as published is taken back out, or the user is told
   assert.match(review.message, /was saved but is held for a safety review and is not published\. It stays hidden from agents and public pages/);
   assert.deepEqual(review.findings, ['Contains what looks like a credential.']);
   assert.equal(review.publicUrl, undefined);
+  assert.equal(review.item.status, 'pending_review');
+
+  // The same when a draft is published and the review holds it: the creator chose published, and it is not live.
+  const later = saved(await held.call(SAVE, { ...PIECE, title: 'Second piece', content: 'Something else entirely.' }));
+  assert.equal(later.status, 'draft');
+  const heldPublish = saved(await held.call(SAVE, { documentId: later.documentId, publish: true }));
+  assert.equal(held.api.items.get('ada-example')[1].visibility, 'published');
+  assert.equal(heldPublish.status, 'pending_review');
+  assert.match(heldPublish.message, /is held for a safety review and is not published/);
+  assert.equal(heldPublish.publicUrl, undefined);
+  assert.doesNotMatch(heldPublish.agentPreview.about, /^What an agent receives when it reads this item through Firecrawl, with/, 'a held item is not described as being served');
+  // Status reads it the same way, in a list and alone.
+  const heldList = saved(await held.call(STATUS, { show: 'published' }));
+  assert.deepEqual(heldList.items.map((item) => item.status), ['pending_review', 'pending_review']);
+  assert.equal(heldList.items.some((item) => item.publicUrl), false);
+  const heldItem = saved(await held.call(STATUS, { documentId: later.documentId }));
+  assert.equal(heldItem.item.status, 'pending_review');
+  assert.match(heldItem.message, /is pending_review\./);
 
   const stuck = await start(t, { ignoresDraft: true, unpublishFails: true });
   const told = saved(await stuck.call(SAVE, PIECE));
@@ -278,7 +297,7 @@ test('provenance is stated, and AI-generated work is not published without sourc
   const draft = saved(await call(SAVE, generated));
   assert.equal(draft.status, 'draft');
   const refusedPublish = refused(await call(SAVE, { documentId: draft.documentId, publish: true }), 'sources_required');
-  assert.match(refusedPublish.text, /Nothing was published; the draft is kept as it was\. Add the sources that were used as sources: \[\{url, title\}\]/);
+  assert.match(refusedPublish.text, /Nothing was published; the draft is kept as it was\. Add the sources that were really used as sources: \[\{url, title\}\] \(a template's placeholder does not count/);
   assert.equal(refusedPublish.error.status, 422);
 
   // An edit that goes through followed by a refused publish says which half happened.
@@ -291,6 +310,37 @@ test('provenance is stated, and AI-generated work is not published without sourc
   assert.equal(published.status, 'published');
   assert.deepEqual(published.agentPreview.sources, [{ url: 'https://example.com/report' }]);
   assert.equal(published.agentPreview.provenance, 'ai_generated');
+});
+
+test("a template's placeholder source is never sent, in a draft or a publish", async (t) => {
+  const { api, call, client } = await start(t);
+  // The source line of a format's starter skeleton, left as it came or half filled in.
+  for (const sources of [
+    [{ url: 'https://example.com/source', title: 'Source title' }],
+    ['https://example.com/source/'],
+    [{ url: 'https://example.com/{source}' }],
+    [{ url: 'https://example.com/%7Bsource%7D' }],
+    [{ url: 'https://ada.example/report', title: '{Source title}' }],
+    [{ url: 'https://ada.example/report', title: 'A real report' }, { url: 'https://example.com/source' }],
+  ]) {
+    for (const publish of [undefined, true]) {
+      const message = await invalid(client, SAVE, { ...PIECE, provenance: 'ai_generated', sources, ...(publish ? { publish } : {}) });
+      assert.match(message, /This source is a template's placeholder, not a source: replace it with the work that was really used, or leave it out/);
+    }
+  }
+  const draft = saved(await call(SAVE, { ...PIECE, provenance: 'ai_generated' }));
+  assert.match(await invalid(client, SAVE, { documentId: draft.documentId, sources: ['https://example.com/source'], publish: true }), /template's placeholder/);
+  assert.equal(api.writes().length, 1, 'only the draft without sources was sent');
+  assert.equal(JSON.stringify(api.writes()).includes('example.com/source'), false);
+
+  // Addresses that only look alike are sources like any other.
+  const real = saved(await call(SAVE, {
+    documentId: draft.documentId,
+    sources: [{ url: 'https://example.com/sources', title: 'Sources, 2026' }, 'https://example.com/source/report'],
+    publish: true,
+  }));
+  assert.equal(real.status, 'published');
+  assert.equal(real.item.sources, 2);
 });
 
 test('arguments are checked before anything is sent, and common shapes are read as meant', async (t) => {
@@ -325,10 +375,19 @@ test('refusals of the API are explained so the user can act on them', async (t) 
 
   // A format that is not met yet lists what is missing and carries the skeleton.
   const brief = saved(await dup.call(SAVE, { title: 'Brief', content: 'No sections yet.', provenance: 'human', format: 'research_brief' }));
-  const format = refused(await dup.call(SAVE, { documentId: brief.documentId, publish: true }), 'invalid_format');
-  assert.match(format.text, /does not have the structure of its format yet: Add a "Findings" section\. Nothing was published; the draft is kept as it was/);
+  const format = refused(await dup.call(SAVE, { documentId: brief.documentId, publish: true }), 'format_requirements_not_met');
+  assert.match(format.text, /does not have the structure of the research_brief format yet: Add a "Findings" section\. Nothing was published; the draft is kept as it was/);
   assert.deepEqual(format.problems, ['Add a "Findings" section.']);
   assert.match(format.skeleton, /## Findings/);
+  assert.equal(format.error.status, 422);
+  // The same check when a new item is published in one call.
+  const atOnce = refused(await dup.call(SAVE, { title: 'Another brief', content: 'Still no sections.', provenance: 'human', format: 'research_brief', publish: true }), 'format_requirements_not_met');
+  assert.match(atOnce.text, /the research_brief format yet: Add a "Findings" section\. Nothing was saved\./);
+
+  // The slug of a published item stays, and the answer says which it keeps.
+  const out = saved(await dup.call(SAVE, { title: 'Out already', content: 'Published at once.', provenance: 'human', publish: true }));
+  const locked = refused(await dup.call(SAVE, { documentId: out.documentId, slug: 'another-address' }), 'slug_locked');
+  assert.match(locked.text, /no longer changes, so its link stays valid \(it keeps "out-already"\)\. The item was not changed\. Send the edit again without slug\./);
 
   const respondWith = (status, body, headers) => ({
     respond: ({ method }) => (method === 'POST' ? { status, body, headers } : undefined),
@@ -336,17 +395,48 @@ test('refusals of the API are explained so the user can act on them', async (t) 
 
   const limited = await start(t, respondWith(
     429,
-    { success: false, error: { code: 'publish_rate_limited', message: 'Publish limit reached.', retryable: true, details: { limit: 60, window: 'hour', retryAfterSeconds: 1500 } } },
+    { success: false, requestId: 'req-test', error: { code: 'publish_rate_limited', message: 'Publish limit reached.', retryable: true, limit: 60, window: 'hour', kind: 'publish', retryAfterSeconds: 1500 } },
     { 'retry-after': '1500' }
   ));
   const rate = refused(await limited.call(SAVE, { ...PIECE, provenance: 'human', publish: true }), 'publish_rate_limited');
-  assert.match(rate.text, /This Vault has reached its publishing limit \(60 items per hour\)\. Nothing was saved\. Try again in about 25 minutes\./);
+  assert.match(rate.text, /This Vault has reached its limit for publishing \(60 per hour\)\. Nothing was saved\. Try again in about 25 minutes\./);
   assert.equal(rate.error.retryAfterSeconds, 1500);
+  assert.equal(rate.error.status, 429);
   assert.equal(rate.limit, 60);
+  assert.equal(rate.window, 'hour');
+
+  // Draft saves have their own limit. The wait is read from the body, since a proxy may drop the header.
+  const draftLimited = await start(t, respondWith(
+    429,
+    { success: false, requestId: 'req-test', error: { code: 'publish_rate_limited', message: 'Draft limit reached.', retryable: true, limit: 300, window: 'hour', kind: 'draft', retryAfterSeconds: 40 } }
+  ));
+  const draftRate = refused(await draftLimited.call(SAVE, PIECE), 'publish_rate_limited');
+  assert.match(draftRate.text, /This Vault has reached its limit for saving drafts \(300 per hour\)\. Nothing was saved\. Try again in about 40 seconds\./);
+  assert.equal(draftRate.error.retryAfterSeconds, 40);
+
+  // An imported item keeps the title and content of its original.
+  const imported = await start(t, {
+    respond: ({ method }) =>
+      method === 'PATCH'
+        ? { status: 409, body: { success: false, requestId: 'req-test', error: { code: 'imported_item_read_only', message: 'The title and content of an imported item cannot be edited.', retryable: false } } }
+        : undefined,
+  });
+  const readOnly = refused(await imported.call(SAVE, { documentId: 'doc-7', title: 'A new title' }), 'imported_item_read_only');
+  assert.match(readOnly.text, /imported from one of the Vault's sources, so its title and content follow the original and cannot be edited here\. The item was not changed\. Send the edit again without title and content\./);
+  assert.equal(readOnly.error.status, 409);
+
+  // An unpublish that hid the item but did not finish is to be sent again.
+  const partial = await start(t, { unpublishIncomplete: true });
+  const live = saved(await partial.call(SAVE, { ...PIECE, provenance: 'human', publish: true }));
+  const incomplete = refused(await partial.call(SAVE, { documentId: live.documentId, unpublish: true }), 'unpublish_incomplete');
+  assert.match(incomplete.text, /^The item is no longer served to agents, but the unpublish did not finish\. Call again with the same documentId and unpublish: true\. Try again in about 30 seconds\./);
+  assert.equal(incomplete.error.status, 503);
+  assert.equal(incomplete.error.retryAfterSeconds, 30);
+  assert.doesNotMatch(incomplete.text, /It is not known whether it took effect/);
 
   // The creator agreement: the user accepts it in the dashboard, and the link to the agreement itself is not passed on.
   const termsDetails = { action: 'accept_creator_terms', terms: { url: 'https://firecrawl.example/legal/creator-agreement', requiredVersion: '2026-12-01' } };
-  const terms = await start(t, respondWith(403, { success: false, error: { code: 'creator_terms_acceptance_required', message: 'Accept the creator agreement first.', retryable: false, details: termsDetails } }));
+  const terms = await start(t, respondWith(403, { success: false, requestId: 'req-test', error: { code: 'creator_terms_acceptance_required', message: 'Accept the creator agreement first.', retryable: false, ...termsDetails } }));
   const agreement = refused(await terms.call(SAVE, PIECE), 'creator_terms_acceptance_required');
   assert.match(agreement.text, /^The creator agreement has not been accepted for this Vault yet\. Nothing was saved\. Only the user can accept it, in the Vault dashboard: /);
   assert.ok(agreement.text.includes(VAULT_PAGE));
@@ -442,7 +532,12 @@ test('status shows Vaults, drafts, reads and one item with what agents receive, 
   const formats = saved(await call(STATUS, { formats: true }));
   assert.equal(formats.formats.length, 6);
   assert.match(formats.formats.find((entry) => entry.format === 'research_brief').skeleton, /## Findings/);
-  assert.deepEqual(formats.limits, { maxSources: 50, publishPerHour: 60, publishPerDay: 500 });
+  assert.deepEqual(formats.limits, { maxSources: 50, publishPerHour: 60, publishPerDay: 500, draftSavesPerHour: 300 });
+  assert.deepEqual(formats.provenance.map((entry) => [entry.value, entry.label]), [
+    ['human', 'Written by the creator'],
+    ['ai_assisted', 'AI-assisted'],
+    ['ai_generated', 'AI-generated'],
+  ]);
 });
 
 test('status without a Vault points to the dashboard, with several asks which, and formats fall back to the built-in list', async (t) => {
