@@ -593,11 +593,23 @@ export const creditUsageOutputSchema = z
 
 // --- src/job-runs.ts tools --------------------------------------------------
 
+const jobCreditFields = {
+  creditsSpent: num('Total credits spent on this job so far.'),
+  maxCredits: num('Configured cumulative credit budget cap for this job, or null when uncapped.'),
+  budgetRemaining: num('Remaining credits in the job maxCredits budget, or null when uncapped.'),
+  insufficientCredits: bool('True when the job or batch stopped because team credits were exhausted; do not retry or loop.'),
+  stopReason: str('Why the job stopped early: `max_credits_reached` or `insufficient_credits`.'),
+  notice: str('Plain-language notice when a job stopped early due to maxCredits or credit exhaustion.'),
+  creditsRemaining: num('Team credit balance remaining when a batch was rejected for insufficient credits.'),
+  creditsRequired: num('Estimated credits needed by a rejected batch when insufficient credits occurred.'),
+};
+
 export const jobCreateOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
+    job: unknown('Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `maxCredits`, `creditsSpent`, `budgetRemaining`, `insufficientCredits`, `stopReason`, `counts`, `byTag`, `pricing`, and `estimate`.'),
+    ...jobCreditFields,
     ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
     data: unknown('Drop-in operation results when initial `ops` ran synchronously.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous initial `ops`.'),
@@ -608,7 +620,8 @@ export const jobRunOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
+    job: unknown('Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `maxCredits`, `creditsSpent`, `budgetRemaining`, `insufficientCredits`, `stopReason`, `counts`, `byTag`, `pricing`, and `estimate`.'),
+    ...jobCreditFields,
     ops: unknown('Per-operation receipts and statuses for the submitted batch.'),
     data: unknown('Drop-in operation results when `async` is false.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous ops.'),
@@ -619,7 +632,8 @@ export const jobStatusOutputSchema = z
   .object({
     success,
     error,
-    job: unknown('Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`.'),
+    job: unknown('Opaque job summary (including `concurrencyLimit`, `maxCredits`, `creditsSpent`, `budgetRemaining`, `insufficientCredits`, `stopReason`, and `estimate` while queued/running) when inspecting one job by `jobId`.'),
+    ...jobCreditFields,
     jobs: unknown('Recent job summaries when listing team jobs without a `jobId`.'),
     ops: unknown('Job operations (filtered by `tag` and paginated via `offset`/`limit` when provided).'),
     pagination: unknown('Pagination metadata (`offset`, `limit`, `total`, `hasMore`, `nextOffset`) when inspecting a job.'),
