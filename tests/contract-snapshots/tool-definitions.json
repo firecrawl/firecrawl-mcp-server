@@ -3460,7 +3460,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_create@8efda0fbb74a": {
+  "firecrawl_job_create@867969d714d8": {
     "annotations": {
       "title": "Create a Firecrawl job",
       "readOnlyHint": false,
@@ -3605,7 +3605,7 @@
           "type": "boolean"
         },
         "concurrency": {
-          "description": "Maximum parallel workers for initial ops (default 100, scales up to team concurrency limit, max 500).",
+          "description": "Maximum parallel workers for initial ops (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).",
           "type": "integer",
           "minimum": 1,
           "maximum": 500
@@ -3683,7 +3683,7 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Created opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`."
+          "description": "Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
         },
         "ops": {
           "description": "Per-operation receipts and statuses when initial `ops` were supplied."
@@ -3795,7 +3795,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@39f4493619e3": {
+  "firecrawl_job_run@cf2ea907e06d": {
     "annotations": {
       "title": "Run Firecrawl job operations",
       "readOnlyHint": false,
@@ -3931,7 +3931,7 @@
           "type": "boolean"
         },
         "concurrency": {
-          "description": "Maximum parallel workers for this batch (default 100, scales up to team concurrency limit, max 500).",
+          "description": "Maximum parallel workers for this batch (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).",
           "type": "integer",
           "minimum": 1,
           "maximum": 500
@@ -4013,7 +4013,7 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Opaque job handle summary with `id`, `status`, `counts`, `byTag`, and `pricing`."
+          "description": "Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
         },
         "ops": {
           "description": "Per-operation receipts and statuses for the submitted batch."
@@ -4028,7 +4028,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@369f7762ad81": {
+  "firecrawl_job_status@187a0b893331": {
     "annotations": {
       "title": "Check Firecrawl job status",
       "readOnlyHint": true,
@@ -4036,7 +4036,7 @@
       "destructiveHint": false
     },
     "title": "Check Firecrawl job status",
-    "description": "Inspect a Firecrawl job by jobId (counts, per-tag progress, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
+    "description": "Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -4102,7 +4102,7 @@
           "description": "Error message or error object when the call did not succeed."
         },
         "job": {
-          "description": "Opaque job summary when inspecting one job by `jobId`."
+          "description": "Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`."
         },
         "jobs": {
           "description": "Recent job summaries when listing team jobs without a `jobId`."
