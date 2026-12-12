@@ -122,7 +122,7 @@ test('shopping_search is listed with a credential, read-only, within the descrip
   assert.match(tool.description, /^Find products to buy and compare their prices across online stores, with Firecrawl Shopping\. Use it for shopping questions: products that meet a budget or constraints \(/);
   assert.match(tool.description, /the cheapest or nearest seller, and every store's offer on one product/);
   assert.match(tool.inputSchema.properties.location.description, /^A place name the search comes from, such as "New York, New York, United States" or "Austin, Texas, United States"\. Leave it out unless local stock or delivery matters: country already sets the market\.$/);
-  assert.match(tool.description, /Each call is charged 5 credits; an offers lookup whose product_token matches nothing is free\./);
+  assert.match(tool.description, /Each call is charged its listed price, reported in credits; an offers lookup whose product_token matches nothing is free\./);
   assert.match(tool.description, /Example: \{/);
   assert.deepEqual(tool.annotations, { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false });
   assert.deepEqual(Object.keys(tool.inputSchema.properties), [
