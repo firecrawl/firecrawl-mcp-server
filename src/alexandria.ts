@@ -31,11 +31,6 @@ export function withAlexandriaSource(sources: unknown): unknown[] {
   return [...sources, typeof sources[0] === 'string' ? 'alexandria' : { type: 'alexandria' }];
 }
 
-/** Zero data retention and anonymous searches cannot run provider discovery. */
-export function enterpriseAllowsAlexandria(enterprise: unknown): boolean {
-  return !(Array.isArray(enterprise) && enterprise.some(mode => mode === 'zdr' || mode === 'anon'));
-}
-
 export function normalizeSearchSources(sources: unknown): unknown {
   if (!Array.isArray(sources)) return sources;
   return sources.map((source) =>

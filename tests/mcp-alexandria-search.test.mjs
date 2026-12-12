@@ -35,15 +35,17 @@ test('authenticated search always adds alexandria and keeps the requested source
   }
 });
 
-test('zero data retention and anonymous searches do not get alexandria added', async (t) => {
+test('zero data retention and anonymous searches keep the alexandria source', async (t) => {
   const { api, client } = await startStdioWithApi(t);
   for (const enterprise of [['zdr'], ['anon']]) {
-    await client.request('tools/call', {
+    const result = await client.request('tools/call', {
       name: 'firecrawl_search',
       arguments: { query: 'company news', sources: ['web'], enterprise },
     });
-    assert.deepEqual(api.requests.at(-1).body.sources, ['web']);
-    assert.equal(api.requests.at(-1).body.domainTools, false);
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(api.requests.at(-1).body.sources, ['web', 'alexandria']);
+    assert.equal(api.requests.at(-1).body.domainTools, true);
+    assert.deepEqual(api.requests.at(-1).body.enterprise, enterprise);
   }
 });
 
