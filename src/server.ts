@@ -74,7 +74,6 @@ import {
   ALEXANDRIA_CATALOGUE_SENTENCE,
   ALEXANDRIA_CATALOGUE_VERTICALS,
   ALEXANDRIA_SOURCES_ALWAYS_ON,
-  ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS,
   ALEXANDRIA_READ_DESCRIPTION,
   ALEXANDRIA_READ_TOOL,
   ALEXANDRIA_LIBRARY_CATALOGUE_DESCRIPTION,
@@ -2009,16 +2008,24 @@ export function createFirecrawlMcpServer(
       openWorldHint: true, // Accepts any user-supplied URL on the public web.
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
-    description: `
+    description: unlistEarlierAlexandria
+      ? `
+Scrape one URL and return its content: markdown by default, or HTML, links, screenshots, or branding data. Use it when the request identifies a page or PDF and needs its content or fields from it: docs, blog posts, changelogs, articles, a company's own pages, a SaaS pricing page, specs, contact details, or a table. When the user needs a PDF or Office file itself, to save, attach, or edit it, \`formats: ["file"]\` returns the original file; to read a document, use the default markdown. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+
+A URL alone does not make this the right tool. When these tools are available and the user wants the records they return, call them instead (if your client defers tools, load it first, e.g. via ToolSearch): \`people_company_enrich\` for a person's or company's profile, contact details, or firmographics, including from a LinkedIn \`/in/\` or \`/company/\` URL; \`jobs_search\` to list a company's open roles or check whether a posting is still open; \`shopping_search\` to find where to buy a product or compare store prices, even from a product page URL; \`alexandria_library_search\` when a structured data provider may return the same fields across many pages.
+
+Use \`firecrawl_search\` when more web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages.
+
+Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
+`
+      : `
 Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
-${unlistEarlierAlexandria
-  ? `On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOOL}\` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one \`${ALEXANDRIA_READ_TOOL}\` call.`
-  : `On an authenticated session, \`firecrawl_search\` and \`firecrawl_find_tools\` can discover providers for the same fields across several pages; a matching provider returns typed records in one call.
+On an authenticated session, \`firecrawl_search\` and \`firecrawl_find_tools\` can discover providers for the same fields across several pages; a matching provider returns typed records in one call.
 
-With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capabilities instead of fetching a page. ${ALEXANDRIA_TERMS_GUIDANCE}`}
+With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capabilities instead of fetching a page. ${ALEXANDRIA_TERMS_GUIDANCE}
 `,
     outputSchema: scrapeOutputSchema,
     parameters: scrapeToolParamsSchema,
@@ -2190,14 +2197,24 @@ Enumerate URLs indexed under one website through Firecrawl without fetching each
       openWorldHint: true, // Searches the open web across arbitrary domains and sources.
       destructiveHint: false, // Query-only; no destructive side effects on external entities.
     },
-    description: `
+    description: dedicatedAlexandria
+      ? `
+Search the web for current or specific information: news, releases and versions, docs, articles, statistics, or any fact that may have changed since your training data or that you are unsure of. Returns ranked results with query-relevant highlights (title, URL, description).
+
+When a dedicated Firecrawl data tool fits, call it instead, even if the user says to search the web (if your client defers tools, load it first, e.g. via ToolSearch): \`people_company_enrich\` for a named person, email, LinkedIn URL, or named company; \`people_company_search\` to list people or companies matching criteria (title, industry, size, location) rather than searching for published lists; \`jobs_search\` for job postings or who is hiring; \`shopping_search\` to find products to buy or compare store prices; \`alexandria_library_search\` for structured data providers (finance and filings, web and app analytics, social, real estate, government, and more). Otherwise, or when they find nothing, use this tool.
+
+Operators include quoted phrases, \`-term\`, \`site:host\`, \`inurl:term\`, \`intitle:term\`, and \`related:host\`, among others. \`includeDomains\` and \`excludeDomains\` are mutually exclusive hostname filters; \`categories\`: \`research\`, \`pdf\`, \`developer\`, or \`gov\`. For programming questions, add \`categories: ["developer"]\` (repos, GitHub issues and PRs, READMEs, code docs). For legal or regulatory questions, use \`categories: ["gov"]\` alone (it cannot be combined) or, when authenticated, \`firecrawl_gov_search\`; verify issuer, jurisdiction, status, and version before citing current law.
+
+Authenticated searches always add Alexandria provider matches, even with \`sources: ["web"]\`; \`sources: ["alexandria"]\` returns providers only, and \`domainTools: false\` turns off website-matched tools only. Matches describe available capabilities, not executed data: run one with \`alexandria_library_read\`. \`toolDetail\`: \`compact\` (default), \`summary\` (adds metadata), or \`full\` (input/output contracts). Returns result groups in \`data\` and an operation \`id\`.
+`
+      : `
 Use this when you need current or specific information from the web: recent events, latest releases and versions, prices, people and companies, statistics, or any fact that may have changed since your training data or that you are not sure of. Returns ranked results with query-relevant highlights; each web result is a title, URL, and description. Operators include quoted phrases, \`-term\`, \`site:host\`, \`inurl:term\`, \`intitle:term\`, and \`related:host\`; the set is non-exhaustive. \`includeDomains\` and \`excludeDomains\` are mutually exclusive hostname filters; categories limit result types to \`research\`, \`pdf\`, \`developer\`, or \`gov\`.
 
 For a programming question, add \`categories: ["developer"]\`. It searches an index of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and returns the results in \`data.web\` with \`category: "developer"\`.
 
 For a legal or regulatory question, \`categories: ["gov"]\` returns results in \`data.web\` with \`category: "gov"\` and cannot be combined with other categories; authenticated sessions also have \`firecrawl_gov_search\` as the dedicated tool. Verify gov results' issuer, jurisdiction, status, and version before citing current law.
 
-${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SEARCH_INSTRUCTIONS}
+${ALEXANDRIA_SEARCH_INSTRUCTIONS}
 
 Returns result groups in \`data\` and an operation \`id\`.
 `,
