@@ -103,7 +103,6 @@ const alexandriaEnvelope = {
   nextTool: unknown('A follow-up tool call (`{name, arguments}`) that continues or inspects this result.'),
   feedbackTool: unknown('Pointer to the feedback tool for reporting how this result served the task.'),
   feedbackRefs: unknown('Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.'),
-  vaultNotice: unknown('Creator Vault attribution and usage controls when any call returned a `vaultPolicy`; preserved on both inline and retained results.'),
 };
 
 // --- src/index.ts tools -----------------------------------------------------
