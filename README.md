@@ -1232,12 +1232,12 @@ HTTP 403 and this body:
 {
   "success": false,
   "code": "THIRD_PARTY_DATA_TERMS_REQUIRED",
-  "error": "An organization admin must accept the benzinga provider's terms (version 2026-09-12-placeholder) before this request can run. Accept them at https://www.firecrawl.dev/app/alexandria/benzinga",
+  "error": "An organization admin must accept the <provider> provider's terms (version <version>) before this request can run. Accept them at https://www.firecrawl.dev/app/alexandria/<provider>",
   "requiresAction": {
     "type": "accept_terms",
-    "terms": "benzinga",
-    "version": "2026-09-12-placeholder",
-    "url": "https://www.firecrawl.dev/app/alexandria/benzinga"
+    "terms": "<provider>",
+    "version": "<version>",
+    "url": "https://www.firecrawl.dev/app/alexandria/<provider>"
   }
 }
 ```
@@ -1340,7 +1340,7 @@ A `product_token` call takes only `more_stores` and `next_page`; the search inpu
 }
 ```
 
-The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged 5 credits; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
+The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged the provider's listed price, reported in `credits`; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
 
 ### 16. Credit Usage Tool
 
