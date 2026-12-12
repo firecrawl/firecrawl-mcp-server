@@ -25,7 +25,12 @@ const PIECE = {
   content: '# Field notes\n\nWhat forty onboarding sequences have in common.\n\n## Findings\n\nMost send three emails in the first week.',
   provenance: 'ai_assisted',
 };
-const SECOND_VAULT = { ...SAMPLE_VAULT, slug: 'ada-labs', displayName: 'Ada Labs' };
+const SECOND_VAULT = {
+  ...SAMPLE_VAULT,
+  slug: 'ada-labs',
+  displayName: 'Ada Labs',
+  policy: { attributionRequired: false, creditLine: 'Ada Labs', linkBackUrl: 'https://labs.ada.example', noTraining: true, noCompetingProduct: true, customInstructions: 'Quote no more than a paragraph.' },
+};
 
 async function start(t, options = {}) {
   const api = await startFakeVaultApi(options);
@@ -141,7 +146,8 @@ test('a save is a draft: nothing is published until a separate call says so', as
   assert.equal(draft.agentPreview.capability, 'content/read');
   assert.match(draft.agentPreview.about, /once it is published, with the creator's credit attached/);
   assert.match(draft.agentPreview.about, /cannot promise that every agent cites the creator/);
-  assert.match(draft.agentPreview.credit, /Required attribution: Credit Ada Example \(https:\/\/ada\.example\)/);
+  assert.equal(draft.agentPreview.credit, 'Required attribution: Credit Ada Example (https://ada.example). Usage controls: no-training.');
+  assert.equal(draft.agentPreview.attributionRequired, true);
   assert.deepEqual(draft.agentPreview.usageControls, ['no-training']);
   assert.ok(draft.agentPreview.excerpt.startsWith('# Field notes'));
   assert.match(draft.nextSteps.join(' '), /Publish only when the user says so: firecrawl_vault_save with \{"documentId": "doc-1", "publish": true\}/);
@@ -199,6 +205,10 @@ test('the Vault is the only one, the one named, or a question for the user: neve
   const named = saved(await two.call(SAVE, { ...PIECE, vault: 'ada-labs' }));
   assert.deepEqual(named.vault, { slug: 'ada-labs', name: 'Ada Labs' });
   assert.equal(two.api.writes()[0].path, BASE + '/ada-labs/content');
+  // The preview carries that Vault's own credit, controls and instructions.
+  assert.equal(named.agentPreview.credit, 'Source: Ada Labs (https://labs.ada.example). Usage controls: no-training, no-competing-product. Creator instructions: Quote no more than a paragraph.');
+  assert.equal(named.agentPreview.attributionRequired, false);
+  assert.deepEqual(named.agentPreview.usageControls, ['no-training', 'no-competing-product']);
   // With several Vaults the publish call names the Vault again.
   assert.match(named.nextSteps.join(' '), /\{"vault": "ada-labs", "documentId": "doc-1", "publish": true\}/);
 

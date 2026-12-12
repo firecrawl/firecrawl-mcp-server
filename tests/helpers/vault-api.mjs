@@ -72,6 +72,7 @@ export async function startFakeVaultApi(options = {}) {
     creditLine: vault.policy?.creditLine ?? 'Credit ' + vault.displayName,
     linkBackUrl: vault.policy?.linkBackUrl ?? 'https://firecrawl.example/vault/' + vault.slug,
     usageControls: { noTraining: vault.policy?.noTraining ?? false, noCompetingProduct: vault.policy?.noCompetingProduct ?? false },
+    ...(vault.policy?.customInstructions ? { customInstructions: vault.policy.customInstructions } : {}),
   });
 
   function view(vault, { held, ...stored }, single) {

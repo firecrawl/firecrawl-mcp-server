@@ -14,7 +14,6 @@
  */
 
 import { z } from 'zod';
-import { buildVaultNotice, type VaultPolicy } from './alexandria-output.js';
 import { CoreHttpError } from './core-http-error.js';
 import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
@@ -428,12 +427,30 @@ function itemSummary(item: Json, status?: unknown) {
 const CREDIT_NOTE =
   'Firecrawl sends this credit and policy with the content and tells agents to follow it. It cannot promise that every agent cites the creator.';
 
+/** The credit, usage controls and instructions of a Vault's policy, as one line a person can read. */
+function creditOf(policy: Json) {
+  const creditLine = str(policy.creditLine)?.trim() || undefined;
+  const linkBackUrl = str(policy.linkBackUrl)?.trim() || undefined;
+  const attributionRequired = policy.attributionRequired === true;
+  const controls = isPlain(policy.usageControls) ? policy.usageControls : {};
+  const usageControls = [controls.noTraining === true ? 'no-training' : undefined, controls.noCompetingProduct === true ? 'no-competing-product' : undefined].filter(
+    (control): control is string => control !== undefined
+  );
+  const credit = creditLine && linkBackUrl && !creditLine.includes(linkBackUrl) ? creditLine + ' (' + linkBackUrl + ')' : (creditLine ?? linkBackUrl);
+  const parts = [
+    attributionRequired ? (credit ? 'Required attribution: ' + credit + '.' : 'Attribution required.') : credit ? 'Source: ' + credit + '.' : undefined,
+    usageControls.length ? 'Usage controls: ' + usageControls.join(', ') + '.' : undefined,
+    str(policy.customInstructions)?.trim() ? 'Creator instructions: ' + str(policy.customInstructions)?.trim() : undefined,
+  ].filter((part): part is string => part !== undefined);
+  return { summary: parts.join(' ') || undefined, attributionRequired, usageControls };
+}
+
 /** The API's agent preview, cut down to what a person needs to see: the excerpt, the stated provenance and the credit attached. */
 function agentPreviewSummary(preview: unknown, draft: boolean) {
   if (!isPlain(preview)) return undefined;
   const data = isPlain(preview.data) ? preview.data : {};
   const body = typeof data.markdown === 'string' ? data.markdown : '';
-  const policy = isPlain(preview.vaultPolicy) ? buildVaultNotice(preview.vaultPolicy as VaultPolicy) : undefined;
+  const policy = isPlain(preview.vaultPolicy) ? creditOf(preview.vaultPolicy) : undefined;
   const sources = Array.isArray(data.sources) ? data.sources : [];
   return compact({
     about: 'What an agent receives when it reads this item through Firecrawl' + (draft ? ', once it is published' : '') + ', with the creator\'s credit attached. ' + CREDIT_NOTE,
