@@ -1396,11 +1396,11 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   assert.doesNotMatch(init.instructions, /firecrawl_find_tools|firecrawl_scrape with alexandria/);
   assert.match(
     byName.get('firecrawl_scrape').description,
-    /request identifies a page and needs its content or defined fields/i
+    /request identifies a page or PDF and needs its content or fields from it/i
   );
   assert.match(
     byName.get('firecrawl_scrape').description,
-    /use `firecrawl_search` when additional web sources are needed/i
+    /use `firecrawl_search` when more web sources are needed/i
   );
   assert.match(
     byName.get('firecrawl_scrape').description,
@@ -1425,13 +1425,13 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   // Mechanics live on the parameters so the description stays under Claude Code's 2,048-character cap.
   const searchParams = byName.get('firecrawl_search').inputSchema.properties;
   assert.match(searchParams.query.description, /operators include.*related:host.*non-exhaustive/is);
-  assert.match(byName.get('firecrawl_search').description, /each web result is a title, URL, and description/i);
+  assert.match(byName.get('firecrawl_search').description, /highlights \(title, URL, description\)/i);
   assert.match(searchParams.scrapeOptions.description, /ignore maxAge.*firecrawl_scrape/is);
   assert.match(searchParams.scrapeOptions.description, /Leave it unset unless the task needs the full text of a few results/);
   assert.doesNotMatch(byName.get('firecrawl_search').description, /not the page/i);
   assert.match(
     byName.get('firecrawl_search').description,
-    /ranked results with query-relevant highlights[.;]/i
+    /ranked results with query-relevant highlights[.;( ]/i
   );
   assert.match(
     searchParams.highlights.description,
@@ -1494,7 +1494,7 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   );
   assert.match(
     byName.get('firecrawl_search').description,
-    /categories: \["developer"\].*data\.web.*category.*developer/is
+    /categories: \["developer"\]` \(repos, GitHub issues and PRs, READMEs, code docs\)/i
   );
   assert.doesNotMatch(
     byName.get('firecrawl_search').description,

@@ -18,11 +18,11 @@ test('every tool description fits the 2,048-character cap and keeps the routing 
   }
   const byName = new Map(tools.map((tool) => [tool.name, tool.description.trim()]));
   const search = byName.get('firecrawl_search');
-  assert.match(search, /tool matches describe available structured-data capabilities/i);
-  assert.match(search, /Authenticated searches always add alexandria to the sources, so sources: \["web"\] also returns providers/);
+  assert.match(search, /Matches describe available capabilities, not executed data/i);
+  assert.match(search, /Authenticated searches always add Alexandria provider matches, even with `sources: \["web"\]`/);
   const scrape = byName.get('firecrawl_scrape');
   assert.match(scrape, /^Scrape one URL and return its content/);
-  assert.match(scrape, /`firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages/);
+  assert.match(scrape, /`alexandria_library_search` when a structured data provider may return the same fields across many pages/);
   // What each Alexandria tool is for leads its description, after the library's opening on sources first and skills second.
   assert.match(byName.get('alexandria_library_search'), /^Send \{"command": "<shell command>"\}\. Find the task's data source first: [^]* `cat \/library\/skills\/search\/<words>` [^]*\. Explore the Alexandria library: Firecrawl's catalogue of data providers/);
   assert.match(byName.get('alexandria_library_search'), /read-only filesystem, using shell commands/);

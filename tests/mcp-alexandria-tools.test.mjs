@@ -24,7 +24,7 @@ test('the full surface lists alexandria_library_read and alexandria_library_sear
   assert.equal('requestId' in scrape.inputSchema.properties, false);
   assert.deepEqual(scrape.inputSchema.required, ['url']);
   assert.doesNotMatch(scrape.description, /firecrawl_find_tools|in place of `url`/);
-  assert.match(scrape.description, /typed records in one `alexandria_library_read` call/);
+  assert.match(scrape.description, /`alexandria_library_search` when a structured data provider may return the same fields across many pages/);
 
   const execute = byName.get('alexandria_library_read').inputSchema;
   assert.deepEqual(execute.required, ['calls']);

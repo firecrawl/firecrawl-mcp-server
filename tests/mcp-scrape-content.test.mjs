@@ -62,7 +62,7 @@ for (const mode of ['stdio-key', 'stdio-self-hosted', 'http-keyless', 'http-key'
     assert.equal('queryOptions' in scrape.inputSchema.properties, false);
     assert.ok(scrape.outputSchema.properties.json);
     for (const field of ['answer', 'summary', 'branding']) assert.ok(scrape.outputSchema.properties[field]);
-    assert.match(scrape.description, /screenshots or branding data\. Use it/);
+    assert.match(scrape.description, /screenshots, or branding data\. Use it/);
     assert.doesNotMatch(scrape.description, /targeted answer/);
     assert.doesNotMatch(scrape.description, /JSON matching a supplied schema/);
 
