@@ -214,7 +214,7 @@ function previewItem(item: any, maxBytes: number) {
   const shape = {
     ...base,
     ...(isObject(data) ? { fields: Object.keys(data).slice(0, 60) } : {}),
-    lists: found.map(({ keys, ...list }) => list),
+    lists: found.map(({ keys: _keys, ...list }) => list),
   };
   const fits = (preview: unknown) => Buffer.byteLength(JSON.stringify(preview), 'utf8') <= maxBytes;
   for (const limits of HEAD_LIMITS) {
