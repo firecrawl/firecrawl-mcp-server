@@ -3457,6 +3457,61 @@
       "additionalProperties": false
     }
   },
+  "firecrawl_job_cancel@9669e9a1f415": {
+    "annotations": {
+      "title": "Cancel a Firecrawl job",
+      "readOnlyHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "destructiveHint": true
+    },
+    "title": "Cancel a Firecrawl job",
+    "description": "Stop a Firecrawl job: cancel every queued operation so no further credits are spent on them. Operations already running finish and completed results stay available. Use when a job was started by mistake or is no longer needed.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID to cancel.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_cancel",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Result of cancelling the queued operations of a Firecrawl job.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "cancelledOps": {
+          "description": "Number of queued operations that were cancelled. Operations already running finish normally."
+        },
+        "job": {
+          "description": "Updated job summary with `id`, `status`, `counts`, and `pricing`."
+        }
+      },
+      "additionalProperties": false
+    }
+  },
   "firecrawl_job_create@867969d714d8": {
     "annotations": {
       "title": "Create a Firecrawl job",

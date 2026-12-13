@@ -182,6 +182,7 @@ test('job run tools are listed for authenticated sessions within description bud
     'firecrawl_job_run',
     'firecrawl_job_status',
     'firecrawl_job_export',
+    'firecrawl_job_cancel',
   ];
   for (const name of expectedTools) {
     const tool = tools.find((entry) => entry.name === name);
@@ -203,6 +204,10 @@ test('job run tools are listed for authenticated sessions within description bud
   assert.equal(statusTool.annotations.destructiveHint, false);
   assert.equal(exportTool.annotations.readOnlyHint, false);
   assert.ok(runTool.inputSchema.required.includes('jobId'));
+  const cancelTool = tools.find((entry) => entry.name === 'firecrawl_job_cancel');
+  assert.equal(cancelTool.annotations.readOnlyHint, false);
+  assert.equal(cancelTool.annotations.destructiveHint, true);
+  assert.ok(cancelTool.inputSchema.required.includes('jobId'));
 
   // Phase 1 leaves existing search/scrape tool schemas untouched.
   const search = tools.find((entry) => entry.name === 'firecrawl_search');
@@ -348,4 +353,14 @@ test('firecrawl_job_create, firecrawl_job_run, firecrawl_job_status (including p
   });
   assert.equal(exportRes.structuredContent.export.format, 'csv');
   assert.ok(exportRes.structuredContent.export.content.includes('https://example.com'));
+
+  // 6. firecrawl_job_cancel stops the queued ops of a job.
+  const cancelRes = await client.callTool({
+    name: 'firecrawl_job_cancel',
+    arguments: { jobId: 'job_0123456789abcdef01234567' },
+  });
+  assert.equal(api.seen.at(-1).method, 'POST');
+  assert.equal(api.seen.at(-1).url, '/v2/jobs/job_0123456789abcdef01234567/cancel');
+  assert.equal(cancelRes.structuredContent.cancelledOps, 2);
+  assert.equal(cancelRes.structuredContent.job.status, 'cancelled');
 });
