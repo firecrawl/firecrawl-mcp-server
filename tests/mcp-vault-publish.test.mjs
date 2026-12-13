@@ -106,7 +106,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(status.description, /Read-only; nothing is saved or published here/);
 
   // One short sentence, last in the instructions: clients cut long instructions, and the tool description carries the rules in full.
-  const sentence = " firecrawl_vault_save saves the user's own work to their Vault as a draft: use it when they ask, offer it at most once after work they want to share, and publish only when they explicitly say to.";
+  const sentence = " firecrawl_vault_save drafts the user's own work to their Vault when asked; offer it at most once, and publish only on their explicit request.";
   assert.ok(init.instructions.endsWith(sentence), init.instructions.slice(-260));
   assert.ok(sentence.length <= 200, 'the Vault sentence is ' + sentence.length + ' chars');
 });
