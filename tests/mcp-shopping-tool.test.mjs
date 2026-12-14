@@ -126,8 +126,11 @@ test('shopping_search is listed with a credential, read-only, within the descrip
   assert.match(tool.description, /Example: \{/);
   assert.deepEqual(tool.annotations, { title: 'Search products and store offers', readOnlyHint: true, openWorldHint: true, destructiveHint: false });
   assert.deepEqual(Object.keys(tool.inputSchema.properties), [
-    'query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale', 'product_token', 'more_stores', 'next_page',
+    'query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale', 'condition', 'product_token', 'more_stores', 'next_page',
   ]);
+  assert.deepEqual(tool.inputSchema.properties.condition.enum, ['new', 'used']);
+  assert.match(tool.inputSchema.properties.condition.description, /^Returns only new or only used products. Send it only when the user asks for new or used items; leave it out otherwise. English only, and not every query supports it: the tool then returns an error saying so, and you retry without condition.$/);
+  assert.ok(!tool.inputSchema.required?.includes('condition'));
   assert.equal(tool.inputSchema.additionalProperties, false);
   for (const key of Object.keys(tool.inputSchema.properties)) assert.ok(!('default' in tool.inputSchema.properties[key]), key);
   // Clients that take tool schemas as function definitions refuse a top-level combinator.
@@ -172,6 +175,58 @@ test('a search sends one products/search call and an offers lookup one products/
   assert.deepEqual(api.requests, inputs.map(() => 'POST /v2/scrape'));
   assert.equal(api.bodies[0].timeout, 60000);
 });
+
+test('condition is sent as given, and a call without it sends no condition', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  const inputs = [{ query: 'road bike', condition: 'used' }, { query: 'road bike', filters: 'CAESDRILEQAAAA', max_price: 900, condition: 'new' }, { filters: 'CAESDRILEQAAAA', condition: 'used' }, { query: 'road bike' }];
+  for (const input of inputs) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: input });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+  }
+  assert.deepEqual(api.calls.map((call) => call.options), inputs);
+  assert.equal(api.calls[1].options.condition, 'new');
+  assert.ok(!('condition' in api.calls[3].options));
+  assert.ok(!JSON.stringify(api.bodies[3]).includes('condition'));
+});
+
+test('a condition other than new or used, or one sent with product_token, is refused and reaches no API', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+  for (const condition of ['refurbished', 'New', '', true]) {
+    const result = await client.callTool({ name: 'shopping_search', arguments: { query: 'road bike', condition } });
+    assert.equal(result.isError, true, JSON.stringify(condition));
+    assert.match(result.content[0].text, /condition/);
+  }
+  const offers = await client.callTool({ name: 'shopping_search', arguments: { product_token: TOKEN, condition: 'used' } });
+  assert.equal(offers.isError, true);
+  assert.equal(
+    offers.content[0].text,
+    "product_token reads one product's store offers and takes only more_stores and next_page; condition belong to a search. Send them in a separate call without product_token."
+  );
+  assert.equal(api.calls.length, 0);
+});
+
+const CONDITION_REFUSAL = 'condition is not available for this query. Retry without condition.';
+for (const [where, respond] of [
+  ['the API refuses the request with HTTP 400', () => ({ status: 400, json: { success: false, error: CONDITION_REFUSAL, code: 'invalid_request' } })],
+  ['the call comes back with a 400 error', answerWith({ error: { code: 'invalid_request', message: CONDITION_REFUSAL, status: 400 } }, 0)],
+]) {
+  test('a refusal naming condition reaches the agent as written, sent once: ' + where, async (t) => {
+    const api = await startApi(t, respond);
+    const events = [];
+    const client = await connect(t, { apiUrl: api.url, onToolResult: (event) => events.push(event) });
+    await client.listTools();
+    const result = await client.callTool({ name: 'shopping_search', arguments: { query: 'road bike', language: 'de', condition: 'used' } });
+    assert.equal(result.isError, true);
+    assert.equal(result.content.length, 1);
+    assert.equal(result.content[0].text, CONDITION_REFUSAL);
+    const extras = events.find((event) => event.status === 'error').error.extras;
+    assert.equal(extras.code, 'invalid_request');
+    assert.notEqual(extras.retryable, true);
+    assert.deepEqual(api.calls, [{ provider: 'firecrawl-shopping', capability: 'products/search', options: { query: 'road bike', language: 'de', condition: 'used' } }]);
+  });
+}
 
 test('both answers fit the listed output schema and come back with the mode and credits', async (t) => {
   const api = await startApi(t);
@@ -344,4 +399,74 @@ test('a refusal from the provider reaches the agent with its code and retryable'
   assert.match(result.content[0].text, /Shopping is unavailable right now\./);
   const extras = events.find((event) => event.status === 'error').error.extras;
   assert.deepEqual([extras.code, extras.retryable], ['provider_unavailable', true]);
+});
+
+test('empty strict-mode default placeholders are stripped without breaking real mutual-exclusivity checks', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+
+  const searchResult = await client.callTool({
+    name: 'shopping_search',
+    arguments: {
+      query: 'standing desk',
+      filters: '',
+      language: '',
+      location: '   ',
+      product_token: '',
+      more_stores: false,
+      next_page: '',
+      free_shipping: false,
+      on_sale: false,
+    },
+  });
+  assert.notEqual(searchResult.isError, true, JSON.stringify(searchResult));
+  assert.deepEqual(api.calls[0], {
+    provider: 'firecrawl-shopping',
+    capability: 'products/search',
+    options: { query: 'standing desk' },
+  });
+
+  const offersResult = await client.callTool({
+    name: 'shopping_search',
+    arguments: {
+      product_token: TOKEN,
+      query: '',
+      filters: '',
+      language: '',
+      location: '',
+      free_shipping: false,
+      on_sale: false,
+      more_stores: false,
+      next_page: '',
+    },
+  });
+  assert.notEqual(offersResult.isError, true, JSON.stringify(offersResult));
+  assert.deepEqual(api.calls[1], {
+    provider: 'firecrawl-shopping',
+    capability: 'products/offers',
+    options: { product_token: TOKEN },
+  });
+
+  const withMoreStores = await client.callTool({
+    name: 'shopping_search',
+    arguments: { query: 'standing desk', product_token: '', more_stores: true, next_page: '' },
+  });
+  assert.equal(withMoreStores.isError, true);
+  assert.match(withMoreStores.content[0].text, /more_stores needs product_token/);
+
+  const withNextPage = await client.callTool({
+    name: 'shopping_search',
+    arguments: { query: 'standing desk', product_token: '', more_stores: false, next_page: 'c3RvcmVzLW5leHQtcGFnZQ' },
+  });
+  assert.equal(withNextPage.isError, true);
+  assert.match(withNextPage.content[0].text, /next_page needs product_token/);
+
+  const allEmpty = await client.callTool({
+    name: 'shopping_search',
+    arguments: { query: '', filters: '', product_token: '', more_stores: false, next_page: '' },
+  });
+  assert.equal(allEmpty.isError, true);
+  assert.match(allEmpty.content[0].text, /Give query \(what to shop for\) or filters from an earlier search/);
+
+  assert.equal(api.calls.length, 2);
 });
