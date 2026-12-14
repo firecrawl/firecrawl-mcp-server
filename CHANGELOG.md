@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `shopping_search` takes an optional `condition` (`new` or `used`) on a product search, passed to `products/search` as given. A call without it sends the same request as before. When the provider cannot apply it to the query or language, its refusal reaches the agent as written.
+
 ### Changed
 
 - `firecrawl_feedback` is the one feedback tool listed. It takes `valuableResults` (the `{source, position}` stamped on each search result) for `endpoint: "search"`, and its description gives the search rating rules. Where it is registered, `firecrawl_search_feedback` is no longer listed in `tools/list` and still answers calls by that name exactly as before; a server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` still lists it. `firecrawl_search`'s output schema no longer names a feedback tool. A search rating sent to `firecrawl_feedback` with an empty or missing `jobId` is answered with `success: false` and where the ID comes from, as `firecrawl_search_feedback` answers an empty `searchId`, instead of being refused as invalid arguments.
