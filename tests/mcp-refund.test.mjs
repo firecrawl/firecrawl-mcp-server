@@ -1,0 +1,347 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createFirecrawlMcpServer } from '../dist/server.js';
+import { findAgentMetadataPolicyViolations } from '../scripts/agent-metadata-policy.mjs';
+import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
+import { getFreePort } from './helpers/exchange-mcp.mjs';
+
+const SEARCH_JOB_ID = '01a245e5-7327-7107-94a9-41f1574d6f5a';
+const SCRAPE_JOB_ID = '02b356f6-8438-8218-a5ba-5202685e706b';
+const AUTH = {
+  authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-test-key' }),
+};
+
+async function startMockApi(t, handler) {
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const bodyText = Buffer.concat(chunks).toString('utf8');
+    let body = {};
+    try {
+      body = bodyText ? JSON.parse(bodyText) : {};
+    } catch {
+      body = { raw: bodyText };
+    }
+    await handler(req, res, body);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { port } = server.address();
+  return `http://127.0.0.1:${port}`;
+}
+
+async function connectHttpMcp(t, serverOptions, clientName = 'refund-test-agent') {
+  const port = await getFreePort();
+  const instance = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    logging: false,
+    ...serverOptions,
+  });
+  await instance.start({
+    transportType: 'httpStream',
+    httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true },
+  });
+  t.after(() => instance.stop());
+
+  const client = new Client({ name: clientName, version: '1.0.0' });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`))
+  );
+  t.after(() => client.close());
+  return client;
+}
+
+function json(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(body));
+}
+
+/** Mock Firecrawl API: billed search and scrape plus a recording /v2/refund. */
+function mockApiWithRefund(received) {
+  return async (req, res, body) => {
+    if (req.url === '/v2/search') {
+      return json(res, 200, {
+        success: true,
+        id: SEARCH_JOB_ID,
+        creditsUsed: 3,
+        conversationId: 'conv-upstream-1',
+        data: { web: [{ url: 'https://example.com', title: 'Bad', description: 'Wrong' }] },
+      });
+    }
+    if (req.url === '/v2/scrape') {
+      return json(res, 200, {
+        success: true,
+        data: {
+          markdown: 'Access denied - captcha',
+          metadata: { scrapeId: SCRAPE_JOB_ID, creditsUsed: 2, statusCode: 403 },
+        },
+      });
+    }
+    if (req.method === 'POST' && req.url === '/v2/refund') {
+      received.push({ headers: req.headers, body });
+      return json(res, 200, {
+        success: true,
+        status: 'approved',
+        refundId: 'ref_upstream_123',
+        refundedCalls: body.jobIds?.length ?? 1,
+        refundedJobIds: body.jobIds ?? [body.jobId],
+        creditsRefunded: 5,
+        creditsUsed: 5,
+        creditsRefundedToday: 5,
+        dailyRefundCap: 100,
+        claimRecorded: true,
+        message: 'Approved refund of 5 credits across 2 calls.',
+        serverOnlyField: 'must not leak into tool output',
+      });
+    }
+    json(res, 404, { success: false, error: 'not found' });
+  };
+}
+
+test('firecrawl_refund is off by default, hidden from keyless sessions, and abides by directory policies when enabled', async (t) => {
+  const defaultClient = await connectHttpMcp(t, {
+    apiUrl: 'http://127.0.0.1:9',
+    unstable_hooks: AUTH,
+  });
+  const defaultList = await defaultClient.listTools();
+  assert.equal(
+    defaultList.tools.some((tool) => tool.name === 'firecrawl_refund'),
+    false,
+    'firecrawl_refund must not be registered unless refundEndpoint is true'
+  );
+
+  const authClient = await connectHttpMcp(t, {
+    apiUrl: 'http://127.0.0.1:9',
+    refundEndpoint: true,
+    unstable_hooks: AUTH,
+  });
+  const { tools } = await authClient.listTools();
+  const refundTool = tools.find((tool) => tool.name === 'firecrawl_refund');
+  assert.ok(refundTool, 'firecrawl_refund should be listed when enabled');
+  const description = refundTool.description ?? '';
+  assert.ok(
+    description.length <= CLAUDE_CODE_TEXT_CAP,
+    `description length ${description.length} exceeds ${CLAUDE_CODE_TEXT_CAP}`
+  );
+  assert.deepEqual(findAgentMetadataPolicyViolations(description), []);
+  assert.match(description, /ask the user in the current turn/i);
+  assert.match(description, /only after they say yes in that turn/i);
+  assert.match(description, /do not include chat history/i);
+  assert.match(description, /zero-data-retention/i);
+  assert.equal(refundTool.annotations?.readOnlyHint, false);
+  assert.equal(refundTool.annotations?.destructiveHint, false);
+  assert.equal(refundTool.annotations?.idempotentHint, true);
+  assert.equal(refundTool.annotations?.openWorldHint, false);
+
+  // OpenAI Security & Privacy + Anthropic Directory §1.E/§1.G: job IDs and a
+  // reason code only. No transcript, prior turns, objective, or free text.
+  const props = Object.keys(refundTool.inputSchema?.properties ?? {}).sort();
+  assert.deepEqual(props, [
+    'conversationId',
+    'endpoint',
+    'jobId',
+    'jobIds',
+    'reason',
+    'scope',
+    'userConsent',
+    'windowMinutes',
+  ]);
+
+  const keylessClient = await connectHttpMcp(t, {
+    apiUrl: 'http://127.0.0.1:9',
+    refundEndpoint: true,
+    unstable_hooks: {
+      authenticate: async () => ({ authType: 'keyless' }),
+    },
+  });
+  const keylessList = await keylessClient.listTools();
+  assert.equal(
+    keylessList.tools.some((tool) => tool.name === 'firecrawl_refund'),
+    false
+  );
+});
+
+test('a consented session claim forwards only observed job IDs, the reason, and consent to POST /v2/refund', async (t) => {
+  const received = [];
+  const apiUrl = await startMockApi(t, mockApiWithRefund(received));
+  const client = await connectHttpMcp(t, {
+    apiUrl,
+    refundEndpoint: true,
+    refundResultHint: 'all',
+    unstable_hooks: AUTH,
+  });
+
+  const searchRes = await client.callTool({
+    name: 'firecrawl_search',
+    arguments: { query: 'WidgetCorp enterprise pricing 2026', limit: 2 },
+  });
+  const searchText = JSON.parse(searchRes.content[0].text);
+  assert.equal(searchText.refundTool?.name, 'firecrawl_refund');
+  assert.match(searchText.refundTool?.when ?? '', /ask the user in this turn/i);
+  assert.match(searchText.refundTool?.when ?? '', /do not include chat history/i);
+
+  await client.callTool({
+    name: 'firecrawl_scrape',
+    arguments: { url: 'https://example.com/a' },
+  });
+
+  const refundRes = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { reason: 'blocked_or_captcha', userConsent: true },
+  });
+  const body = refundRes.structuredContent;
+  assert.equal(body.success, true);
+  assert.equal(body.status, 'approved');
+  assert.equal(body.scope, 'session');
+  assert.equal(body.windowMinutes, 30);
+  assert.equal(body.refundId, 'ref_upstream_123');
+  assert.equal(body.creditsRefunded, 5);
+  assert.equal(body.claimRecorded, true);
+  assert.equal('serverOnlyField' in body, false);
+  assert.equal('mode' in body, false);
+
+  assert.equal(received.length, 1);
+  assert.equal(received[0].headers.authorization, 'Bearer fc-test-key');
+  assert.deepEqual(Object.keys(received[0].body).sort(), [
+    'conversationId',
+    'endpoint',
+    'jobIds',
+    'origin',
+    'reason',
+    'scope',
+    'userConsent',
+    'windowMinutes',
+  ]);
+  assert.deepEqual(received[0].body.jobIds, [SEARCH_JOB_ID, SCRAPE_JOB_ID]);
+  assert.equal(received[0].body.conversationId, 'conv-upstream-1');
+  assert.equal(received[0].body.reason, 'blocked_or_captcha');
+  assert.equal(received[0].body.userConsent, true);
+
+  // A repeated session claim does not resend refunded job IDs.
+  const repeat = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { reason: 'blocked_or_captcha', userConsent: true },
+  });
+  assert.equal(repeat.structuredContent.status, 'already_refunded');
+  assert.equal(repeat.structuredContent.creditsRefunded, 0);
+  assert.equal(received.length, 1);
+});
+
+test('explicit jobIds from earlier results are claimed even when this server process never observed them', async (t) => {
+  const received = [];
+  const apiUrl = await startMockApi(t, mockApiWithRefund(received));
+  const client = await connectHttpMcp(t, {
+    apiUrl,
+    refundEndpoint: true,
+    unstable_hooks: AUTH,
+  });
+  // A fresh process (for example `codex exec resume`) has an empty ledger, so
+  // the agent names the jobs from the results it still has in context.
+  const earlierJobId = '03c467a7-9549-7329-b6cb-6313796f817c';
+  await client.callTool({
+    name: 'firecrawl_search',
+    arguments: { query: 'WidgetCorp enterprise pricing 2026', limit: 2 },
+  });
+  const res = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobIds: [earlierJobId, SEARCH_JOB_ID], reason: 'stale_data', userConsent: true },
+  });
+  assert.equal(res.structuredContent.success, true);
+  assert.equal(received.length, 1);
+  assert.deepEqual(received[0].body.jobIds, [earlierJobId, SEARCH_JOB_ID]);
+  assert.equal(received[0].body.scope, 'session');
+});
+
+test('nothing leaves the session without consent, without observed calls, or for ZDR calls', async (t) => {
+  const received = [];
+  const apiUrl = await startMockApi(t, mockApiWithRefund(received));
+  const client = await connectHttpMcp(t, {
+    apiUrl,
+    refundEndpoint: true,
+    unstable_hooks: AUTH,
+  });
+
+  const noCalls = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { reason: 'other', userConsent: true },
+  });
+  assert.equal(noCalls.structuredContent.refundErrorCode, 'NO_ELIGIBLE_CALLS');
+
+  await client.callTool({
+    name: 'firecrawl_search',
+    arguments: { query: 'WidgetCorp enterprise pricing 2026', limit: 2 },
+  });
+  const noConsent = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { reason: 'irrelevant_results', userConsent: false },
+  });
+  assert.equal(noConsent.structuredContent.refundErrorCode, 'USER_CONSENT_REQUIRED');
+  assert.equal(noConsent.structuredContent.retryable, true);
+  assert.equal(noConsent.structuredContent.claimRecorded, false);
+
+  const missingJobId = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { scope: 'job', reason: 'irrelevant_results', userConsent: true },
+  });
+  assert.equal(missingJobId.structuredContent.refundErrorCode, 'MISSING_JOB_ID');
+
+  await client.callTool({
+    name: 'firecrawl_scrape',
+    arguments: { url: 'https://private-zdr.example/report', zeroDataRetention: true },
+  });
+  const zdr = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobId: SCRAPE_JOB_ID, reason: 'blocked_or_captcha', userConsent: true },
+  });
+  assert.equal(zdr.structuredContent.refundErrorCode, 'ZDR_NOT_ELIGIBLE');
+
+  assert.equal(received.length, 0, 'no claim may reach /v2/refund from these gates');
+});
+
+test('an upstream rejection is surfaced with its code and nothing is marked refunded', async (t) => {
+  const apiUrl = await startMockApi(t, async (req, res) => {
+    if (req.url === '/v2/search') {
+      return json(res, 200, {
+        success: true,
+        id: SEARCH_JOB_ID,
+        creditsUsed: 3,
+        data: { web: [] },
+      });
+    }
+    if (req.method === 'POST' && req.url === '/v2/refund') {
+      return json(res, 429, {
+        success: false,
+        status: 'rejected',
+        refundErrorCode: 'AGENT_DAILY_CAP_REACHED',
+        error: 'Per-agent daily refund cap of 50 credits has been reached for today.',
+        retryable: false,
+        creditsRefundedToday: 50,
+        dailyRefundCap: 100,
+      });
+    }
+    json(res, 404, { success: false, error: 'not found' });
+  });
+  const client = await connectHttpMcp(t, {
+    apiUrl,
+    refundEndpoint: true,
+    unstable_hooks: AUTH,
+  });
+  await client.callTool({
+    name: 'firecrawl_search',
+    arguments: { query: 'OrionTelemetry docs', limit: 2 },
+  });
+  const res = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { reason: 'empty_or_incomplete', userConsent: true },
+  });
+  const body = res.structuredContent;
+  assert.equal(body.success, false);
+  assert.equal(body.status, 'rejected');
+  assert.equal(body.httpStatus, 429);
+  assert.equal(body.refundErrorCode, 'AGENT_DAILY_CAP_REACHED');
+  assert.equal(body.retryable, false);
+  assert.equal(body.creditsRefunded, 0);
+  assert.equal(body.creditsRefundedToday, 50);
+});

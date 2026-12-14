@@ -96,6 +96,13 @@ import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
 import {
+  attachRefundHintToResult,
+  extractBilledCall,
+  RefundLedgerRegistry,
+  refundWindowMinutesFromEnv,
+  registerRefundTools,
+} from './refund.js';
+import {
   DECLARED_ORIGIN_HEADER,
   originHeaders,
   requestOrigin,
@@ -502,6 +509,15 @@ export interface FirecrawlMcpServerOptions {
   searchFeedback?: boolean;
   /** Register firecrawl_feedback. Defaults to true. */
   endpointFeedback?: boolean;
+  /**
+   * Register firecrawl_refund, which forwards consented refund claims (job IDs
+   * and a reason code only) to POST /v2/refund. Defaults to false.
+   */
+  refundEndpoint?: boolean;
+  /** Override the session refund lookback window in minutes (default 30). */
+  refundWindowMinutes?: number;
+  /** Append a lightweight refundTool pointer on billed results (`none` default, or `all`). */
+  refundResultHint?: 'none' | 'all';
   /** Tag sent as the `integration` field of API requests that accept one, such as `_zed`. */
   integration?: string;
   /**
@@ -701,9 +717,11 @@ class ConsoleLogger implements Logger {
 // Leads both profiles so clients that cut server instructions short keep it.
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
+const REFUND_INSTRUCTION =
+  'If Firecrawl results are unsatisfactory, ask the user in that same turn whether they want to request an eligible session credit refund via firecrawl_refund within 30 minutes, and call it only after they say yes in that turn. The claim sends only Firecrawl job IDs and a reason code; never send chat history, prior turns, task descriptions, or personal data.';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
-const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean) =>
-  `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
+const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, refundInstruction = false) =>
+  `${OUT_OF_CREDITS_INSTRUCTION}${refundInstruction ? ` ${REFUND_INSTRUCTION}` : ''} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
     ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
@@ -751,6 +769,11 @@ export function createFirecrawlMcpServer(
       Boolean(normalizeHeader(options.apiUrl)),
     searchFeedback: options.searchFeedback ?? true,
     endpointFeedback: options.endpointFeedback ?? true,
+    refundEndpoint: options.refundEndpoint ?? false,
+    refundWindowMinutes: options.refundWindowMinutes,
+    refundResultHint:
+      options.refundResultHint ??
+      (process.env.FIRECRAWL_REFUND_RESULT_HINT === 'all' ? 'all' : 'none'),
     integration: integrationFrom(options.integration),
     librarySkills: options.librarySkills ?? true,
   };
@@ -773,7 +796,8 @@ export function createFirecrawlMcpServer(
     authenticated: fullProfileInstructions(
       alexandriaTools,
       config.librarySkills,
-      hooks.toolFilter?.('firecrawl_save_skill') ?? true
+      hooks.toolFilter?.('firecrawl_save_skill') ?? true,
+      config.refundEndpoint && process.env.FIRECRAWL_REFUND_INSTRUCTION === 'true'
     ),
     keyless: keylessProfileInstructions(alexandriaTools),
   };
@@ -939,7 +963,8 @@ export function createFirecrawlMcpServer(
     );
   }
 
-  const FEEDBACK_TOOLS = new Set(['firecrawl_feedback', 'firecrawl_search_feedback']);
+  const FEEDBACK_TOOLS = new Set(['firecrawl_feedback', 'firecrawl_search_feedback', 'firecrawl_refund']);
+  const refundLedger = new RefundLedgerRegistry();
 
   /**
    * Every tool runs inside this pipeline: argument normalization before
@@ -963,9 +988,37 @@ export function createFirecrawlMcpServer(
       execute: async (args, context) => {
         const session = context.session as SessionData;
         const requestId = session.requestId as string;
-        return reported(tool.name, session, () =>
+        const result = await reported(tool.name, session, () =>
           runWithCredentialRecovery(() => execute(args, context), requestId, session)
         );
+        // Refund bookkeeping only runs with the refund tool enabled, and it
+        // never fails a tool call that already succeeded.
+        if (!config.refundEndpoint) return result;
+        try {
+          const billed = extractBilledCall(tool.name, result, args);
+          if (!billed) return result;
+          refundLedger.recordBilledCall(
+            context.sessionId,
+            resolveOutbound(session).credential,
+            billed
+          );
+          if (
+            config.refundResultHint === 'all' &&
+            !isKeylessMode(session) &&
+            result &&
+            typeof result === 'object' &&
+            'content' in result
+          ) {
+            return attachRefundHintToResult(
+              tool.name,
+              result as ContentResult,
+              refundWindowMinutesFromEnv(config.refundWindowMinutes)
+            ) as typeof result;
+          }
+        } catch {
+          // Bookkeeping failures must not surface as tool errors.
+        }
+        return result;
       },
     };
     const wrapped = hooks.wrapTool
@@ -4112,6 +4165,18 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     registerShoppingTools(server, getClient, assertExchangeCredential, hasCredential);
   }
   registerUsageTools(server, getClient);
+  if (config.refundEndpoint && !isLocalKeylessStartup()) {
+    registerRefundTools(server, {
+      ledger: refundLedger,
+      isKeylessMode,
+      assertAvailable: assertFeedbackAvailable,
+      resolveOutbound,
+      resolveApiBaseUrl,
+      requireCredential: config.requireCredential,
+      integration: config.integration,
+      windowMinutes: config.refundWindowMinutes,
+    });
+  }
 
   hooks.registerExtraTools?.(
     {

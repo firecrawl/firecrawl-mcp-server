@@ -229,6 +229,42 @@ export const feedbackOutputSchema = z
   })
   .describe('Result of submitting feedback.');
 
+export const refundOutputSchema = z
+  .object({
+    success,
+    error: z
+      .union([z.string(), z.record(z.string(), z.unknown())])
+      .optional()
+      .describe('Error message or structured error object when the request failed.'),
+    status: str('Refund outcome: `approved`, `already_refunded`, or `rejected`.'),
+    httpStatus: num('Upstream HTTP status when the refund request failed.'),
+    refundErrorCode: str('Machine-readable reason the refund claim was rejected.'),
+    retryable: bool('Whether fixing the input and retrying the refund claim can succeed.'),
+    message: str('Human-readable summary of the refund decision.'),
+    refundId: str('Identifier of the recorded refund claim.'),
+    scope: str('Refund scope applied: `session` (calls observed in the time window) or `job` (one call).'),
+    windowMinutes: num('Time window in minutes applied to session calls.'),
+    conversationId: str('Conversation identifier returned by earlier Firecrawl calls, when known.'),
+    jobId: str('Job ID associated with a single-job refund claim.'),
+    refundedCalls: num('Number of billed calls refunded by this claim.'),
+    refundedJobIds: z
+      .array(z.string())
+      .optional()
+      .describe('Job IDs covered by this refund claim.'),
+    creditsRefunded: num('Credits refunded for this claim.'),
+    creditsUsed: num('Net billed credits across the claimed jobs, from Firecrawl\'s own records.'),
+    creditsRefundedToday: num('Credits refunded under this team so far this UTC day.'),
+    dailyRefundCap: num('Daily team refund cap in credits.'),
+    dailyCapReached: bool('Whether the daily team refund cap has been reached.'),
+    agentCreditsRefundedToday: num('Credits refunded by this agent client so far this UTC day.'),
+    agentDailyRefundCap: num('Per-agent daily refund cap in credits.'),
+    agentDailyCapReached: bool('Whether this agent client reached its daily refund cap.'),
+    alreadyRefunded: bool('Whether a refund was already recorded for these jobs.'),
+    claimRecorded: bool('Whether the refund claim was recorded by Firecrawl.'),
+    warning: str('Note when the refund was capped under team refund limits.'),
+  })
+  .describe('Result of requesting a credit refund for recent Firecrawl calls.');
+
 export const crawlOutputSchema = z
   .object({
     success,

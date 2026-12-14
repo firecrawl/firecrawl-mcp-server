@@ -8,6 +8,7 @@ export default defineConfig({
     origin: 'src/origin.ts',
     integration: 'src/integration.ts',
     'alexandria-feedback-tokens': 'src/alexandria-feedback-tokens.ts',
+    refund: 'src/refund.ts',
     'introspection-cache': 'src/service/introspection-cache.ts',
     'keyless-signup-link': 'src/keyless-signup-link.ts',
   },
