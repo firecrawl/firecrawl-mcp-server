@@ -272,3 +272,55 @@ test('firecrawl_feedback names a missing requestedWebsite and sends provider iss
   assert.match(await refusal('firecrawl_feedback', full), /providerFeedback takes at most 20 entries, counting capabilityFeedback entries with a provider issue/);
   assert.equal(api.requests.length, sent);
 });
+
+test('each refusal of a rating names the field to add or drop, and a corrected retry is accepted', async (t) => {
+  const { api, tools, call, refusal } = await start(t);
+  const requestedWebsite = { url: 'https://sam.gov', requestedFunctionality: 'Open federal IT contract notices' };
+  const rationale = 'The contract search returned current notices with deadlines.';
+  const validCall = /A valid call: \{"endpoint": "alexandria", "rating": "partial", "requestedWebsite": \{"url": "<website the data was needed from>", "requestedFunctionality": "<what was needed from it>"\}, "objective": "<underlying goal>", "rationale": "<why, from what the calls returned>"\}/;
+
+  // A session rating that carries job-feedback keys is told which ones to drop, and what it takes.
+  const withJobKeys = { endpoint: 'alexandria', rating: 'good', requestedWebsite, rationale, jobId: SEARCH_ID, note: 'Good results.', issues: ['none'] };
+  const extra = await refusal('firecrawl_feedback', withJobKeys);
+  assert.match(extra, /endpoint "alexandria" does not take "jobId", "issues", "note": drop them \(put what the note said in rationale\)\. It takes rating, requestedWebsite, rationale, objective, providerFeedback, capabilityFeedback and callRatings\./);
+  assert.match(extra, validCall);
+  // A bare session rating is told both required fields, with one valid call after them.
+  const bare = await refusal('firecrawl_feedback', { endpoint: 'alexandria', rating: 'good' });
+  assert.match(bare, /requestedWebsite is required for Alexandria feedback.*rationale is required for Alexandria feedback.*A valid call: /s);
+  assert.equal(bare.match(/A valid call: /g).length, 1);
+  assert.equal(api.requests.length, 0);
+  const { jobId: _jobId, note: _note, issues: _issues, ...corrected } = withJobKeys;
+  const accepted = await call('firecrawl_feedback', corrected);
+  assert.equal(accepted.structuredContent.success, true);
+
+  // A job ID that is not one says where the ID comes from, and where a URL goes.
+  assert.match(
+    await refusal('firecrawl_feedback', { endpoint: 'scrape', jobId: 'https://stripe.com/blog', rating: 'good', note: 'Read the page.' }),
+    /jobId: jobId is copied exactly from the result you rate: the metadata\.scrapeId of a firecrawl_scrape or firecrawl_parse result, or the top-level id of a firecrawl_search or firecrawl_map result\. A URL is not a job ID; send it in url/
+  );
+  // Enum refusals name the valid values.
+  const enums = await refusal('firecrawl_feedback', { endpoint: 'firecrawl_scrape', jobId: SEARCH_ID, rating: 'excellent', note: 'x' });
+  assert.match(enums, /endpoint: endpoint is the kind of result rated: "search", "scrape", "parse" or "map", or "alexandria" for an Alexandria session/);
+  assert.match(enums, /rating: rating is "good", "partial" or "bad" \(one word\)/);
+  assert.match(
+    await refusal('firecrawl_feedback', { endpoint: 'scrape', jobId: SEARCH_ID, rating: 'bad', issues: ['Page was empty'] }),
+    /Issue codes must use lowercase letters, numbers, underscores, or hyphens, such as "missing_content"; put sentences in note/
+  );
+
+  // The listed fields say the same before the first call.
+  const props = tools.find((tool) => tool.name === 'firecrawl_feedback').inputSchema.properties;
+  assert.match(props.jobId.description, /copied exactly.*Never empty and never a URL\. Omit it for alexandria\./s);
+  assert.match(props.rating.description, /^Send it with at least one detail: requestedWebsite and rationale for alexandria/);
+});
+
+test('firecrawl_search_feedback says what a missingContent entry and a rating are', async (t) => {
+  const { api, refusal } = await start(t, SEARCH_FEEDBACK_ONLY);
+  const strings = await refusal('firecrawl_search_feedback', { searchId: SEARCH_ID, rating: 'partial', missingContent: ['pricing table'] });
+  assert.match(strings, /missingContent\.0: each missingContent entry is an object \{"topic": "<what was missing>", "description": "<optional detail>"\}, not a string/);
+  assert.match(
+    await refusal('firecrawl_search_feedback', { searchId: SEARCH_ID, rating: 'partial', missingContent: Array.from({ length: 21 }, (_, i) => ({ topic: `topic ${i}` })) }),
+    /missingContent takes at most 20 entries: keep the 20 most important topics/
+  );
+  assert.match(await refusal('firecrawl_search_feedback', { searchId: SEARCH_ID, rating: 4, missingContent: [{ topic: 'x' }] }), /rating is "good", "partial" or "bad" \(one word\)/);
+  assert.equal(api.requests.length, 0);
+});

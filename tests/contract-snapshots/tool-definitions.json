@@ -2024,7 +2024,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_feedback@d5024135249a": {
+  "firecrawl_feedback@f352f920524c": {
     "annotations": {
       "title": "Firecrawl feedback",
       "readOnlyHint": false,
@@ -2048,6 +2048,7 @@
           ]
         },
         "jobId": {
+          "description": "The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map. Never empty and never a URL. Omit it for alexandria.",
           "type": "string"
         },
         "requestedWebsite": {
@@ -2191,6 +2192,7 @@
           }
         },
         "rating": {
+          "description": "Send it with at least one detail: requestedWebsite and rationale for alexandria; for a job, a note, issues, missingContent, valuableResults or valuableSources.",
           "type": "string",
           "enum": [
             "good",
