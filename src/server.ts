@@ -905,10 +905,13 @@ export function createFirecrawlMcpServer(
             }
             return result;
           },
-          completed: async (call, result) =>
-            hooks.taskResult
+          completed: async (call, result) => {
+            const decorated = hooks.taskResult
               ? ((await hooks.taskResult({ ...call, result } as TaskResultEvent)) as ContentResult)
-              : result,
+              : result;
+            // A task's billed result arrives here, not through prepareTool.
+            return applyRefundBookkeeping(call.tool, decorated, undefined, undefined, call.session);
+          },
         },
         taskHandlers
       ),
@@ -978,6 +981,42 @@ export function createFirecrawlMcpServer(
    * `wrapTool`'s decoration, then call reporting and credential recovery
    * around the tool itself.
    */
+  /**
+   * Records a billed result in the refund ledger and, when configured, appends
+   * the refund hint. Only with the refund tool enabled, and never failing a
+   * result that already succeeded.
+   */
+  function applyRefundBookkeeping<T>(
+    toolName: string,
+    result: T,
+    args: unknown,
+    sessionId: unknown,
+    session: SessionData | undefined
+  ): T {
+    if (!config.refundEndpoint) return result;
+    try {
+      const billed = extractBilledCall(toolName, result, args);
+      if (!billed) return result;
+      refundLedger.recordBilledCall(sessionId, resolveOutbound(session).credential, billed);
+      if (
+        config.refundResultHint === 'all' &&
+        !isKeylessMode(session) &&
+        result &&
+        typeof result === 'object' &&
+        'content' in result
+      ) {
+        return attachRefundHintToResult(
+          toolName,
+          result as ContentResult,
+          refundWindowMinutesFromEnv(config.refundWindowMinutes)
+        ) as T;
+      }
+    } catch {
+      // Bookkeeping failures must not surface as tool errors.
+    }
+    return result;
+  }
+
   function prepareTool(tool: RegisteredTool): RegisteredTool {
     const execute = tool.execute;
     const instrumented: RegisteredTool = {
@@ -997,34 +1036,7 @@ export function createFirecrawlMcpServer(
         const result = await reported(tool.name, session, () =>
           runWithCredentialRecovery(() => execute(args, context), requestId, session)
         );
-        // Refund bookkeeping only runs with the refund tool enabled, and it
-        // never fails a tool call that already succeeded.
-        if (!config.refundEndpoint) return result;
-        try {
-          const billed = extractBilledCall(tool.name, result, args);
-          if (!billed) return result;
-          refundLedger.recordBilledCall(
-            context.sessionId,
-            resolveOutbound(session).credential,
-            billed
-          );
-          if (
-            config.refundResultHint === 'all' &&
-            !isKeylessMode(session) &&
-            result &&
-            typeof result === 'object' &&
-            'content' in result
-          ) {
-            return attachRefundHintToResult(
-              tool.name,
-              result as ContentResult,
-              refundWindowMinutesFromEnv(config.refundWindowMinutes)
-            ) as typeof result;
-          }
-        } catch {
-          // Bookkeeping failures must not surface as tool errors.
-        }
-        return result;
+        return applyRefundBookkeeping(tool.name, result, args, context.sessionId, session);
       },
     };
     const wrapped = hooks.wrapTool
