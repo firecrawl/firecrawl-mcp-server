@@ -263,7 +263,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
+      'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables in-job deduplication, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
     outputSchema: jobCreateOutputSchema,
     parameters: z.object({
       label: z
@@ -362,7 +362,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
+      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports in-job deduplication, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: z

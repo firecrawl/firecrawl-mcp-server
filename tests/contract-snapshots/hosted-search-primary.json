@@ -6,7 +6,7 @@
         "logging": {},
         "completions": {}
       },
-      "instructions": "Authenticated search combines web results, semantic tool summaries and domain matches. Use sources: [\"alexandria\"] for semantic tools only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On an authenticated session, tool matches describe available structured-data capabilities, not executed data. toolDetail: \"compact\" (default) returns only provider, capability and description; \"summary\" adds metadata; \"full\" includes their input and output contracts. alexandria_library_read runs a selected capability; alexandria_library_search explores the whole library and reads full contracts. Firecrawl provides web, developer, government, and research search, and executes catalogued Alexandria data providers. Use firecrawl_search to find relevant results across the web and specialized indexes; authenticated searches also return matching Alexandria providers in data.tools. alexandria_library_search {\"command\": \"<shell command>\"} explores the Alexandria library and reads provider contracts, and alexandria_library_read runs selected capabilities; firecrawl_scrape with a url retrieves one supplied page. For a programming question, firecrawl_developer_search searches indexed public repositories, GitHub issues, merged pull requests, READMEs, and code documentation and returns the matched passages, and skills: \"only\" narrows it to agent-skill files; firecrawl_search with categories: [\"developer\"] reaches the same index beside ordinary web results, returning the hits in the web group rather than as passages and offering no skills filter. For a legal or regulatory question, firecrawl_gov_search searches primary law and regulatory material from US federal, state, and local government sources: statutes, regulations, codes, court opinions, and other government publications; firecrawl_search with categories: [\"gov\"] reaches the same sources in the web group and cannot be combined with other categories. For a biomedical, life-science, clinical, or arXiv literature question, the firecrawl_research_* tools search the paper index, while categories: [\"research\"] on firecrawl_search filters ordinary web results to research-affiliated websites. Use the firecrawl_research_* tools to search academic and research literature, expand from anchor papers via the citation graph, and read full-text passages from a specific paper. Search and discovery tools are read-only and return ranked results. Billing: web, developer, and research search are billed per request; government search is free; Alexandria discovery (firecrawl_search with sources [\"alexandria\"] alone, and alexandria_library_search) is free; alexandria_library_read is billed per executed capability, and firecrawl_scrape as a page retrieval.",
+      "instructions": "Route tasks to the narrowest read-only Firecrawl tool: firecrawl_search for web lookups (also returns matching Alexandria data providers in data.tools), firecrawl_scrape for one known URL, and alexandria_library_search ({\"command\": \"<shell command>\"}) + alexandria_library_read to inspect and run typed provider contracts. Authenticated search combines web results, semantic tool summaries and domain matches. Use sources: [\"alexandria\"] for semantic tools only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On an authenticated session, tool matches describe available structured-data capabilities, not executed data. toolDetail: \"compact\" (default) returns only provider, capability and description; \"summary\" adds metadata; \"full\" includes their input and output contracts. alexandria_library_read runs a selected capability; alexandria_library_search explores the whole library and reads full contracts. Specialized indexes: firecrawl_developer_search for public repos, GitHub issues, PRs, READMEs, code docs, and agent skills (skills: \"only\"; firecrawl_search categories: [\"developer\"] reaches the same index beside web results without passages or skills filter); firecrawl_gov_search for US federal, state, and local statutes, regulations, and court opinions (firecrawl_search categories: [\"gov\"] reaches the same sources and cannot combine with other categories); firecrawl_research_* for PubMed, bioRxiv, medRxiv, and arXiv paper search, citation graphs, and full-text passages (distinct from firecrawl_search categories: [\"research\"]); people_company_search and people_company_enrich for people and companies; jobs_search for live job boards. All tools here are read-only; discovery and government search are free, while web/developer/research search, page scrapes, and executed Alexandria capabilities bill under your account plan.",
       "protocolVersion": "2025-06-18",
       "serverInfo": {
         "name": "firecrawl-fastmcp",
@@ -14,19 +14,19 @@
       }
     },
     "tools": [
-      "alexandria_library_search@e973e5f388d9",
-      "alexandria_library_read@0e84d4d207f3",
-      "firecrawl_research_search_papers@6d5555d4a81f",
-      "firecrawl_research_inspect_paper@cdcbf0b822b7",
-      "firecrawl_research_related_papers@530ca9018fd6",
-      "firecrawl_research_read_paper@9abbed932bdf",
-      "firecrawl_developer_search@10c89c8f8c30",
-      "firecrawl_gov_search@75d315dc41e7",
-      "people_company_search@f92da903a36f",
-      "people_company_enrich@f6764587c933",
-      "jobs_search@206a7e3f525b",
-      "firecrawl_search@ca0780361d15",
-      "firecrawl_scrape@61b80828d324"
+      "alexandria_library_search@48486355f985",
+      "alexandria_library_read@2b8b16e27323",
+      "firecrawl_research_search_papers@f7689e608b63",
+      "firecrawl_research_inspect_paper@6b29b15cf0c0",
+      "firecrawl_research_related_papers@e46e4d01bc90",
+      "firecrawl_research_read_paper@e37c83095a89",
+      "firecrawl_developer_search@a18762c7aefe",
+      "firecrawl_gov_search@3c5db1f4b036",
+      "people_company_search@98f70aa32231",
+      "people_company_enrich@d5e471cfa2a3",
+      "jobs_search@0feeb77640fb",
+      "firecrawl_search@3352d1168d4f",
+      "firecrawl_scrape@2e572d94c500"
     ]
   },
   "unauthenticated": {

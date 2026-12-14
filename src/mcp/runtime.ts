@@ -45,15 +45,96 @@ const isObjectSchema = (value: unknown): value is JsonObject =>
  * jsonOptions.schema) stays open: closing it would forbid every key and make schema-validating clients refuse the call.
  */
 function closeObjects(schema: JsonObject): JsonObject {
-  const properties = schema.properties as JsonObject | undefined;
-  if (!properties) return schema;
-  return {
-    ...schema,
-    additionalProperties: false,
-    properties: Object.fromEntries(
-      Object.entries(properties).map(([key, value]) => [key, isObjectSchema(value) ? closeObjects(value) : value])
-    ),
+  const recurse = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(recurse);
+    if (typeof value !== 'object' || value === null) return value;
+    const obj = value as JsonObject;
+    const next: JsonObject = { ...obj };
+    if (next.items !== undefined) next.items = recurse(next.items);
+    for (const key of ['anyOf', 'oneOf', 'allOf'] as const) {
+      if (Array.isArray(next[key])) next[key] = (next[key] as unknown[]).map(recurse);
+    }
+    if (isObjectSchema(next)) {
+      const properties = next.properties as JsonObject | undefined;
+      if (properties) {
+        next.additionalProperties = false;
+        next.properties = Object.fromEntries(
+          Object.entries(properties).map(([k, v]) => [k, recurse(v)])
+        );
+      }
+    }
+    return next;
   };
+  return recurse(schema) as JsonObject;
+}
+
+const ARRAY_LIKE_OUTPUT_FIELDS = new Set([
+  'links', 'images', 'highlights', 'pages', 'blocks', 'actions', 'tools',
+  'sources', 'suggestions', 'periods', 'ops', 'jobs', 'exports', 'feedbackRefs',
+]);
+
+/**
+ * Compact advertised output schemas for LLM token efficiency and strict OpenAI/MCP compliance:
+ *  - Collapse nullable anyOf: [{type: T, ...}, {type: "null"}] -> {type: [T, "null"], ...}
+ *  - Normalize additionalProperties: {} -> true
+ *  - Ensure z.unknown() properties carry an explicit JSON Schema type so strict validators never flag typeless fields
+ */
+function compactOutputSchema(schema: unknown, fieldName = '', depth = 0): unknown {
+  if (Array.isArray(schema)) return schema.map((x) => compactOutputSchema(x, fieldName, depth));
+  if (typeof schema !== 'object' || schema === null) return schema;
+  const node = schema as JsonObject;
+
+  if (
+    Array.isArray(node.anyOf) &&
+    node.anyOf.length === 2 &&
+    node.anyOf.some((b) => typeof b === 'object' && b !== null && (b as JsonObject).type === 'null' && Object.keys(b).length === 1)
+  ) {
+    const nonNull = node.anyOf.find(
+      (b) => !(typeof b === 'object' && b !== null && (b as JsonObject).type === 'null' && Object.keys(b).length === 1)
+    ) as JsonObject | undefined;
+    if (
+      nonNull &&
+      typeof nonNull.type === 'string' &&
+      (nonNull.type === 'string' || nonNull.type === 'number' || nonNull.type === 'integer' || nonNull.type === 'boolean')
+    ) {
+      const merged = compactOutputSchema(nonNull, fieldName, depth) as JsonObject;
+      merged.type = [nonNull.type, 'null'];
+      if (typeof node.description === 'string' && !merged.description) {
+        merged.description = node.description;
+      }
+      return merged;
+    }
+  }
+
+  const out: JsonObject = {};
+  for (const [k, v] of Object.entries(node)) {
+    if (k === '$schema' && depth > 0) continue;
+    if (k === 'properties' && typeof v === 'object' && v !== null && !Array.isArray(v)) {
+      const props: JsonObject = {};
+      for (const [pk, pv] of Object.entries(v as JsonObject)) {
+        const child = compactOutputSchema(pv, pk, depth + 1);
+        if (typeof child === 'object' && child !== null && !Array.isArray(child)) {
+          const cObj = child as JsonObject;
+          const hasType =
+            'type' in cObj || 'anyOf' in cObj || 'oneOf' in cObj || 'allOf' in cObj || 'enum' in cObj || 'const' in cObj;
+          if (!hasType) {
+            cObj.type = ARRAY_LIKE_OUTPUT_FIELDS.has(pk)
+              ? ['array', 'object', 'null']
+              : ['object', 'array', 'string', 'number', 'boolean', 'null'];
+          }
+          props[pk] = cObj;
+        } else {
+          props[pk] = child;
+        }
+      }
+      out[k] = props;
+    } else if (k === 'additionalProperties' && typeof v === 'object' && v !== null && JSON.stringify(v) === '{}') {
+      out[k] = true;
+    } else {
+      out[k] = compactOutputSchema(v, fieldName, depth + 1);
+    }
+  }
+  return out;
 }
 
 /**
@@ -189,6 +270,7 @@ export interface Tool<Auth> {
   parameters?: StandardSchemaV1;
   transformInputSchema?: (schema: JsonObject) => JsonObject;
   outputSchema?: StandardSchemaV1;
+  transformOutputSchema?: (schema: JsonObject) => JsonObject;
   annotations?: { title?: string; [key: string]: unknown };
   _meta?: Record<string, unknown>;
   canAccess?: (auth: Auth) => boolean;
@@ -663,7 +745,11 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
             : { additionalProperties: false, properties: {}, type: 'object' },
           name: tool.name,
           ...(outputSchemaOf(tool) && {
-            outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)),
+            outputSchema: compactOutputSchema(
+              (tool.transformOutputSchema ?? ((schema) => schema))(
+                strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)) as JsonObject
+              )
+            ),
           }),
           ...(tool._meta && { _meta: tool._meta }),
         }))

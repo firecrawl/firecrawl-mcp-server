@@ -703,11 +703,7 @@ const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
 const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean) =>
-  `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
-    ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
-    : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
-    ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
-    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
+  `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Route: firecrawl_search searches the web (and returns Alexandria providers in data.tools), firecrawl_scrape retrieves one supplied page, firecrawl_map lists site URLs, firecrawl_crawl collects pages, and firecrawl_agent + firecrawl_agent_status run multi-site research. Alexandria is Firecrawl's catalogue of data providers and workflows for typed, sourced records. ${tools === 'dedicated' ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. ' : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} ${tools === 'dedicated' ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities. ' : ''}Indexes: firecrawl_research_* paper tools search an index of abstracts and full text (and UniProt proteins), while firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources; firecrawl_developer_search or categories: ["developer"] searches repos/issues/PRs/docs; firecrawl_gov_search or categories: ["gov"] searches US primary law.${skills ? ` Skills (${SKILLS_ROOT}): grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words>.${saveSkill ? ' firecrawl_save_skill creates a team skill or updates one.' : ''}` : ''} Alexandria needs an enabled API key. Account for external side effects.`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
   `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
     ? ', and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
@@ -1393,7 +1389,7 @@ export function createFirecrawlMcpServer(
       .boolean()
       .optional()
       .describe(
-        'Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.'
+        'Cache-only compliance mode (no outbound fetch, 404 on miss). Only set when the user explicitly requests Lockdown Mode.'
       ),
     proxy: z.enum(['basic', 'stealth', 'enhanced', 'auto']).optional(),
     profile: z
@@ -2001,6 +1997,11 @@ export function createFirecrawlMcpServer(
 
   const scrapeTool: RegisteredTool = {
     name: 'firecrawl_scrape',
+    _meta: {
+      'anthropic/alwaysLoad': true,
+      'openai/toolInvocation/invoking': 'Scraping page',
+      'openai/toolInvocation/invoked': 'Page scraped',
+    },
     annotations: {
       title: 'Firecrawl scrape',
       // Hosted scrape omits browser actions, loads profiles without saving,
@@ -2021,6 +2022,19 @@ ${unlistEarlierAlexandria
 With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capabilities instead of fetching a page. ${ALEXANDRIA_TERMS_GUIDANCE}`}
 `,
     outputSchema: scrapeOutputSchema,
+    transformOutputSchema: unlistEarlierAlexandria
+      ? (schema) => {
+          const properties = { ...(schema.properties as Record<string, unknown>) };
+          for (const legacyKey of [
+            'scrape_id', 'receipt', 'creditsCost',
+            'delivery', 'responseBytes', 'estimatedTokens', 'tokenEstimateMethod',
+            'inlineTokenBudget', 'workspaceId', 'idleTtlSeconds', 'feedbackRefs',
+          ]) {
+            delete properties[legacyKey];
+          }
+          return { ...schema, properties };
+        }
+      : undefined,
     parameters: scrapeToolParamsSchema,
     transformInputSchema: (schema) => {
       const properties = schema.properties as {
@@ -2183,7 +2197,11 @@ Enumerate URLs indexed under one website through Firecrawl without fetching each
   const searchFields = dedicatedAlexandria ? dedicatedSearchToolFields : searchToolBaseFields;
   const searchTool = {
     name: 'firecrawl_search',
-    _meta: { 'anthropic/alwaysLoad': true },
+    _meta: {
+      'anthropic/alwaysLoad': true,
+      'openai/toolInvocation/invoking': 'Searching the web',
+      'openai/toolInvocation/invoked': 'Search complete',
+    },
     annotations: {
       title: 'Firecrawl web search',
       readOnlyHint: true, // Runs a web search and returns results; does not modify external sites.
@@ -2575,7 +2593,11 @@ Returns result groups in \`data\` and an operation \`id\`.
   if (dedicatedAlexandria) {
     server.addTool({
       name: ALEXANDRIA_LIBRARY_TOOL,
-      _meta: { 'anthropic/alwaysLoad': true },
+      _meta: {
+        'anthropic/alwaysLoad': true,
+        'openai/toolInvocation/invoking': 'Searching Alexandria library',
+        'openai/toolInvocation/invoked': 'Library search complete',
+      },
       annotations: {
         title: 'Alexandria library search',
         readOnlyHint: true, // Reads the catalogue; the filesystem cannot be written.
@@ -2637,7 +2659,11 @@ Returns result groups in \`data\` and an operation \`id\`.
 
     server.addTool({
       name: ALEXANDRIA_READ_TOOL,
-      _meta: { 'anthropic/alwaysLoad': true },
+      _meta: {
+        'anthropic/alwaysLoad': true,
+        'openai/toolInvocation/invoking': 'Reading Alexandria providers',
+        'openai/toolInvocation/invoked': 'Provider data returned',
+      },
       annotations: {
         title: 'Alexandria library read',
         // Provider terms writes are refused before execution; capabilities
@@ -2711,6 +2737,17 @@ Returns result groups in \`data\` and an operation \`id\`.
     description:
       `Create or change one of the user's team skills: instructions an agent follows, naming capabilities as @provider/capability. Without id, creates one: write name, description and body, or copy a skill under ${SKILLS_ROOT} with from (its id: <id> for ${SKILLS_ROOT}/firecrawl/<id>, team:<slug> for ${SKILLS_ROOT}/team/<slug>); fields you also give override the copy, and a library skill copies its SKILL.md only. The new skill is enabled and listed in ${SKILLS_ROOT}/INDEX as ${SKILLS_ROOT}/team/<slug>; a taken slug is a conflict. With id (team:<slug>) and baseVersion, the version: in its SKILL.md, changes its name, description or body (a new version), or whether it is enabled or listed; a skill changed since is refused with conflict, so read it again and reapply. A body edited from the text you read must write each capability as @provider/capability again: the plain code it shows saves no reference. Library skills cannot be changed; copy one. Skills cannot be deleted here. Returns the saved skill's path and the command that reads it. Save only what the user asked for. Free.`,
     outputSchema: saveSkillOutputSchema,
+    transformOutputSchema: (schema) => {
+      const properties = { ...(schema.properties as Record<string, unknown>) };
+      for (const unusedKey of [
+        'requestId', 'retryable', 'scrape_id', 'receipt', 'creditsCost',
+        'delivery', 'responseBytes', 'estimatedTokens', 'tokenEstimateMethod',
+        'inlineTokenBudget', 'workspaceId', 'idleTtlSeconds', 'feedbackTool', 'feedbackRefs',
+      ]) {
+        delete properties[unusedKey];
+      }
+      return { ...schema, properties };
+    },
     canList: (session: SessionData) => !isKeylessMode(session),
     parameters: saveSkillSchema,
     execute: async (args, { session, client: mcpClient }) => {

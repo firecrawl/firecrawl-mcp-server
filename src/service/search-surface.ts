@@ -57,7 +57,11 @@ function registerMarketplaceSearchTool(
 ): void {
   registrar.addTool({
     name: 'firecrawl_search',
-    _meta: { 'anthropic/alwaysLoad': true },
+    _meta: {
+      'anthropic/alwaysLoad': true,
+      'openai/toolInvocation/invoking': 'Searching the web',
+      'openai/toolInvocation/invoked': 'Search complete',
+    },
     annotations: {
       title: 'Firecrawl web search',
       readOnlyHint: true,
@@ -211,7 +215,11 @@ export function searchSurfaceTools({
     if (scrape) {
       surface.addTool({
         ...scrape,
-        _meta: { 'anthropic/alwaysLoad': true },
+        _meta: {
+          'anthropic/alwaysLoad': true,
+          'openai/toolInvocation/invoking': 'Scraping page',
+          'openai/toolInvocation/invoked': 'Page scraped',
+        },
         description: searchSurfaceScrapeDescription(safeMode),
       });
     }
