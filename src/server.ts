@@ -2022,19 +2022,6 @@ ${unlistEarlierAlexandria
 With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capabilities instead of fetching a page. ${ALEXANDRIA_TERMS_GUIDANCE}`}
 `,
     outputSchema: scrapeOutputSchema,
-    transformOutputSchema: unlistEarlierAlexandria
-      ? (schema) => {
-          const properties = { ...(schema.properties as Record<string, unknown>) };
-          for (const legacyKey of [
-            'scrape_id', 'receipt', 'creditsCost',
-            'delivery', 'responseBytes', 'estimatedTokens', 'tokenEstimateMethod',
-            'inlineTokenBudget', 'workspaceId', 'idleTtlSeconds', 'feedbackRefs',
-          ]) {
-            delete properties[legacyKey];
-          }
-          return { ...schema, properties };
-        }
-      : undefined,
     parameters: scrapeToolParamsSchema,
     transformInputSchema: (schema) => {
       const properties = schema.properties as {

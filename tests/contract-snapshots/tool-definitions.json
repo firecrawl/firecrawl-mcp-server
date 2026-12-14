@@ -6725,485 +6725,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_scrape@2e572d94c500": {
-    "annotations": {
-      "title": "Firecrawl scrape",
-      "readOnlyHint": true,
-      "openWorldHint": true,
-      "destructiveHint": false
-    },
-    "title": "Firecrawl scrape",
-    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. A named browser profile loads saved session data without saving changes to it.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "url": {
-          "type": "string"
-        },
-        "formats": {
-          "description": "\"file\", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.",
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "markdown",
-              "html",
-              "rawHtml",
-              "screenshot",
-              "links",
-              "images",
-              "summary",
-              "changeTracking",
-              "branding",
-              "audio",
-              "file"
-            ]
-          }
-        },
-        "screenshotOptions": {
-          "type": "object",
-          "properties": {
-            "fullPage": {
-              "type": "boolean"
-            },
-            "quality": {
-              "type": "number"
-            },
-            "viewport": {
-              "type": "object",
-              "properties": {
-                "width": {
-                  "type": "number"
-                },
-                "height": {
-                  "type": "number"
-                }
-              },
-              "required": [
-                "width",
-                "height"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
-        "parsers": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "pdf"
-            ]
-          }
-        },
-        "pdfOptions": {
-          "type": "object",
-          "properties": {
-            "maxPages": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 10000
-            }
-          },
-          "additionalProperties": false
-        },
-        "onlyMainContent": {
-          "type": "boolean"
-        },
-        "redactPII": {
-          "type": "boolean"
-        },
-        "includeTags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "excludeTags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "waitFor": {
-          "type": "number"
-        },
-        "mobile": {
-          "type": "boolean"
-        },
-        "skipTlsVerification": {
-          "type": "boolean"
-        },
-        "removeBase64Images": {
-          "type": "boolean"
-        },
-        "location": {
-          "type": "object",
-          "properties": {
-            "country": {
-              "type": "string"
-            },
-            "languages": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            }
-          },
-          "additionalProperties": false
-        },
-        "storeInCache": {
-          "type": "boolean"
-        },
-        "zeroDataRetention": {
-          "type": "boolean"
-        },
-        "maxAge": {
-          "type": "number"
-        },
-        "lockdown": {
-          "description": "Cache-only compliance mode (no outbound fetch, 404 on miss). Only set when the user explicitly requests Lockdown Mode.",
-          "type": "boolean"
-        },
-        "proxy": {
-          "type": "string",
-          "enum": [
-            "basic",
-            "stealth",
-            "enhanced",
-            "auto"
-          ]
-        },
-        "profile": {
-          "description": "Loads a saved browser profile without saving changes to it.",
-          "type": "object",
-          "properties": {
-            "name": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "name"
-          ],
-          "additionalProperties": false
-        },
-        "toolDetail": {
-          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
-          "type": "string",
-          "enum": [
-            "compact",
-            "summary",
-            "full"
-          ]
-        },
-        "domainTools": {
-          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_scrape",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "description": "A scraped document, or the Alexandria execution envelope when `alexandria` was passed.",
-      "type": "object",
-      "properties": {
-        "markdown": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Page content as markdown."
-        },
-        "html": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Processed HTML of the page."
-        },
-        "rawHtml": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Unprocessed HTML of the page."
-        },
-        "summary": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Summary of the page content."
-        },
-        "links": {
-          "description": "Links found on the page.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "screenshot": {
-          "description": "Screenshot of the page.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "images": {
-          "description": "Images found on the page.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "audio": {
-          "description": "Audio extracted from the page.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "video": {
-          "description": "Video extracted from the page.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "answer": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Targeted answer to the question that was asked of the page."
-        },
-        "highlights": {
-          "description": "Highlighted passages from the page.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "pages": {
-          "description": "Physical PDF pages, when `parsers[].pages` is set.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "blocks": {
-          "description": "Typed PDF layout blocks, when `parsers[].blocks` is set.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "product": {
-          "description": "Product data extracted from the page.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "menu": {
-          "description": "Menu data extracted from the page.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "json": {
-          "description": "Structured data matching the requested JSON schema or prompt.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "attributes": {
-          "description": "Values collected by the requested attribute selectors.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "actions": {
-          "description": "Results of the browser actions that ran during the scrape.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "changeTracking": {
-          "description": "Change-tracking comparison against the previous scrape.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "branding": {
-          "description": "Branding data extracted from the page.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "metadata": {
-          "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "tools": {
-          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set.",
-          "type": [
-            "array",
-            "object",
-            "null"
-          ]
-        },
-        "warning": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Non-fatal warning about the result."
-        },
-        "success": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "description": "Whether the API call succeeded."
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "data": {
-          "description": "Alexandria mode: per-capability results in `data.alexandria`, each with `data`, `records`, or an `error`.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "requestId": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Identifier of this Alexandria execution."
-        },
-        "retryable": {
-          "type": [
-            "boolean",
-            "null"
-          ],
-          "description": "Whether resending the same request can succeed; set when the API refused before any provider ran."
-        },
-        "message": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Guidance that accompanies the result."
-        },
-        "nextTool": {
-          "description": "A follow-up tool call (`{name, arguments}`) that continues or inspects this result.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        },
-        "feedbackTool": {
-          "description": "Pointer to the feedback tool for reporting how this result served the task.",
-          "type": [
-            "object",
-            "array",
-            "string",
-            "number",
-            "boolean",
-            "null"
-          ]
-        }
-      },
-      "additionalProperties": false
-    },
-    "_meta": {
-      "anthropic/alwaysLoad": true,
-      "openai/toolInvocation/invoking": "Scraping page",
-      "openai/toolInvocation/invoked": "Page scraped"
-    }
-  },
-  "firecrawl_scrape@44ed0d1a7466": {
+  "firecrawl_scrape@31dd081ead50": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": false,
@@ -7696,6 +7218,80 @@
           ],
           "description": "Whether resending the same request can succeed; set when the API refused before any provider ran."
         },
+        "scrape_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Identifier of the underlying scrape."
+        },
+        "receipt": {
+          "description": "Billing receipt for the execution.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "creditsCost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Credits this call consumed."
+        },
+        "delivery": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`retained` when the full result stayed server-side instead of being inlined."
+        },
+        "responseBytes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Size of the full result in bytes."
+        },
+        "estimatedTokens": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Estimated token cost of the full result."
+        },
+        "tokenEstimateMethod": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How `estimatedTokens` was derived."
+        },
+        "inlineTokenBudget": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Token budget above which a result is retained rather than inlined."
+        },
+        "workspaceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Workspace holding a retained result, for inspection through virtual Bash."
+        },
+        "idleTtlSeconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Seconds a retained workspace stays available while idle."
+        },
         "message": {
           "type": [
             "string",
@@ -7724,6 +7320,14 @@
             "boolean",
             "null"
           ]
+        },
+        "feedbackRefs": {
+          "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -7732,7 +7336,567 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_scrape@968c1a50061c": {
+  "firecrawl_scrape@6f0469e999c6": {
+    "annotations": {
+      "title": "Firecrawl scrape",
+      "readOnlyHint": true,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Firecrawl scrape",
+    "description": "Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. A named browser profile loads saved session data without saving changes to it.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "formats": {
+          "description": "\"file\", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "html",
+              "rawHtml",
+              "screenshot",
+              "links",
+              "images",
+              "summary",
+              "changeTracking",
+              "branding",
+              "audio",
+              "file"
+            ]
+          }
+        },
+        "screenshotOptions": {
+          "type": "object",
+          "properties": {
+            "fullPage": {
+              "type": "boolean"
+            },
+            "quality": {
+              "type": "number"
+            },
+            "viewport": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "parsers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "pdf"
+            ]
+          }
+        },
+        "pdfOptions": {
+          "type": "object",
+          "properties": {
+            "maxPages": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          "additionalProperties": false
+        },
+        "onlyMainContent": {
+          "type": "boolean"
+        },
+        "redactPII": {
+          "type": "boolean"
+        },
+        "includeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "waitFor": {
+          "type": "number"
+        },
+        "mobile": {
+          "type": "boolean"
+        },
+        "skipTlsVerification": {
+          "type": "boolean"
+        },
+        "removeBase64Images": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "storeInCache": {
+          "type": "boolean"
+        },
+        "zeroDataRetention": {
+          "type": "boolean"
+        },
+        "maxAge": {
+          "type": "number"
+        },
+        "lockdown": {
+          "description": "Cache-only compliance mode (no outbound fetch, 404 on miss). Only set when the user explicitly requests Lockdown Mode.",
+          "type": "boolean"
+        },
+        "proxy": {
+          "type": "string",
+          "enum": [
+            "basic",
+            "stealth",
+            "enhanced",
+            "auto"
+          ]
+        },
+        "profile": {
+          "description": "Loads a saved browser profile without saving changes to it.",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "toolDetail": {
+          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
+          "type": "string",
+          "enum": [
+            "compact",
+            "summary",
+            "full"
+          ]
+        },
+        "domainTools": {
+          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_scrape",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "A scraped document, or the Alexandria execution envelope when `alexandria` was passed.",
+      "type": "object",
+      "properties": {
+        "markdown": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Page content as markdown."
+        },
+        "html": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Processed HTML of the page."
+        },
+        "rawHtml": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Unprocessed HTML of the page."
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Summary of the page content."
+        },
+        "links": {
+          "description": "Links found on the page.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "screenshot": {
+          "description": "Screenshot of the page.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "images": {
+          "description": "Images found on the page.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "audio": {
+          "description": "Audio extracted from the page.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "video": {
+          "description": "Video extracted from the page.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "answer": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Targeted answer to the question that was asked of the page."
+        },
+        "highlights": {
+          "description": "Highlighted passages from the page.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "pages": {
+          "description": "Physical PDF pages, when `parsers[].pages` is set.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "blocks": {
+          "description": "Typed PDF layout blocks, when `parsers[].blocks` is set.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "product": {
+          "description": "Product data extracted from the page.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "menu": {
+          "description": "Menu data extracted from the page.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "json": {
+          "description": "Structured data matching the requested JSON schema or prompt.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "attributes": {
+          "description": "Values collected by the requested attribute selectors.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "actions": {
+          "description": "Results of the browser actions that ran during the scrape.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "changeTracking": {
+          "description": "Change-tracking comparison against the previous scrape.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "branding": {
+          "description": "Branding data extracted from the page.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "metadata": {
+          "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "tools": {
+          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        },
+        "warning": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Non-fatal warning about the result."
+        },
+        "success": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the API call succeeded."
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "data": {
+          "description": "Alexandria mode: per-capability results in `data.alexandria`, each with `data`, `records`, or an `error`.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "requestId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Identifier of this Alexandria execution."
+        },
+        "retryable": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether resending the same request can succeed; set when the API refused before any provider ran."
+        },
+        "scrape_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Identifier of the underlying scrape."
+        },
+        "receipt": {
+          "description": "Billing receipt for the execution.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "creditsCost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Credits this call consumed."
+        },
+        "delivery": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`retained` when the full result stayed server-side instead of being inlined."
+        },
+        "responseBytes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Size of the full result in bytes."
+        },
+        "estimatedTokens": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Estimated token cost of the full result."
+        },
+        "tokenEstimateMethod": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How `estimatedTokens` was derived."
+        },
+        "inlineTokenBudget": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Token budget above which a result is retained rather than inlined."
+        },
+        "workspaceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Workspace holding a retained result, for inspection through virtual Bash."
+        },
+        "idleTtlSeconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Seconds a retained workspace stays available while idle."
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Guidance that accompanies the result."
+        },
+        "nextTool": {
+          "description": "A follow-up tool call (`{name, arguments}`) that continues or inspects this result.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "feedbackTool": {
+          "description": "Pointer to the feedback tool for reporting how this result served the task.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "feedbackRefs": {
+          "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.",
+          "type": [
+            "array",
+            "object",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true,
+      "openai/toolInvocation/invoking": "Scraping page",
+      "openai/toolInvocation/invoked": "Page scraped"
+    }
+  },
+  "firecrawl_scrape@7317d3638d42": {
     "annotations": {
       "title": "Firecrawl scrape",
       "readOnlyHint": true,
@@ -8172,6 +8336,80 @@
           ],
           "description": "Whether resending the same request can succeed; set when the API refused before any provider ran."
         },
+        "scrape_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Identifier of the underlying scrape."
+        },
+        "receipt": {
+          "description": "Billing receipt for the execution.",
+          "type": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "boolean",
+            "null"
+          ]
+        },
+        "creditsCost": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Credits this call consumed."
+        },
+        "delivery": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`retained` when the full result stayed server-side instead of being inlined."
+        },
+        "responseBytes": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Size of the full result in bytes."
+        },
+        "estimatedTokens": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Estimated token cost of the full result."
+        },
+        "tokenEstimateMethod": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "How `estimatedTokens` was derived."
+        },
+        "inlineTokenBudget": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Token budget above which a result is retained rather than inlined."
+        },
+        "workspaceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Workspace holding a retained result, for inspection through virtual Bash."
+        },
+        "idleTtlSeconds": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Seconds a retained workspace stays available while idle."
+        },
         "message": {
           "type": [
             "string",
@@ -8198,6 +8436,14 @@
             "string",
             "number",
             "boolean",
+            "null"
+          ]
+        },
+        "feedbackRefs": {
+          "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.",
+          "type": [
+            "array",
+            "object",
             "null"
           ]
         }
