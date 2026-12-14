@@ -626,6 +626,15 @@ export const jobStatusOutputSchema = z
   })
   .describe('Job status and results for one job, or a list of recent jobs.');
 
+export const jobCancelOutputSchema = z
+  .object({
+    success,
+    error,
+    cancelledOps: num('Number of queued operations that were cancelled. Operations already running finish normally.'),
+    job: unknown('Updated job summary with `id`, `status`, `counts`, and `pricing`.'),
+  })
+  .describe('Result of cancelling the queued operations of a Firecrawl job.');
+
 export const jobExportOutputSchema = z
   .object({
     success,
