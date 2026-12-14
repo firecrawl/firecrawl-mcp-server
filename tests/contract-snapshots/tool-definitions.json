@@ -1,5 +1,5 @@
 {
-  "alexandria_library_read@1455f18d2189": {
+  "alexandria_library_read@0e84d4d207f3": {
     "annotations": {
       "title": "Alexandria library read",
       "readOnlyHint": true,
@@ -7,15 +7,15 @@
       "destructiveHint": false
     },
     "title": "Alexandria library read",
-    "description": "Run capabilities of Alexandria data providers and return their typed, sourced records: one, or up to ten in one call when a task needs several lookups. Alexandria is Firecrawl's library of data providers across companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more. For people and company enrichment or search, use people_company_enrich or people_company_search when they are listed, and for job postings use jobs_search when it is listed; call a provider here directly only when the user asks for that provider. Each entry of `calls` is {provider, capability, options}: `provider` and `capability` come from firecrawl_search results or alexandria_library_search, and `options` follow the capability's contract, which marks required inputs and any requiresOneOf groups (at least one member per group). Where the contract declares pagination, its fields page through results with the same filters. Returns one result per call, in the same order, in data.alexandria, each with data, records, or an error with a code; one call can fail while the others succeed, and an invalid call returns an error naming the valid options. A result too large to return inline is retained, and nextTool reads it in slices. Billed per executed capability; discovery is free. Some providers require accepted terms; when a response reports a terms requirement, direct the user to the Firecrawl dashboard URL in that response.",
+    "description": "Run capabilities of Alexandria data providers and return their typed, sourced records: one, or up to twenty in one call when a task needs several lookups. Alexandria is Firecrawl's library of data providers across companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more. For people and company enrichment or search, use people_company_enrich or people_company_search when they are listed, and for job postings use jobs_search when it is listed; call a provider here directly only when the user asks for that provider. Each entry of `calls` is {provider, capability, options}: `provider` and `capability` come from firecrawl_search results or alexandria_library_search, and `options` follow the capability's contract, which marks required inputs and any requiresOneOf groups (at least one member per group). Where the contract declares pagination, its fields page through results with the same filters. Returns one result per call, in the same order, in data.alexandria, each with data, records, or an error with a code; one call can fail while the others succeed, and an invalid call returns an error naming the valid options. A result too large to return inline is retained, and nextTool reads it in slices. Billed per executed capability; discovery is free. Some providers require accepted terms; when a response reports a terms requirement, direct the user to the Firecrawl dashboard URL in that response.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
         "calls": {
-          "description": "The capabilities to run, 1-10, each {provider, capability, options}. Results come back in the same order.",
+          "description": "The capabilities to run, 1-20, each {provider, capability, options}. Results come back in the same order.",
           "minItems": 1,
-          "maxItems": 10,
+          "maxItems": 20,
           "type": "array",
           "items": {
             "type": "object",
@@ -3452,6 +3452,69 @@
               "type": "null"
             }
           ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_cancel@4788b2c6504d": {
+    "annotations": {
+      "title": "Cancel a Firecrawl job",
+      "readOnlyHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "destructiveHint": true
+    },
+    "title": "Cancel a Firecrawl job",
+    "description": "Stop a Firecrawl job: cancel every queued operation so no further credits are spent on them. Operations already running finish and completed results stay available. Use when a job was started by mistake or is no longer needed.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "description": "Opaque job_... ID to cancel.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "jobId"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_cancel",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "description": "Result of cancelling the queued operations of a Firecrawl job.",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "cancelledOps": {
+          "description": "Number of queued operations that were cancelled. Operations already running finish normally.",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "job": {
+          "description": "Updated job summary with `id`, `status`, `counts`, and `pricing`."
         }
       },
       "additionalProperties": false
@@ -11501,7 +11564,7 @@
       "additionalProperties": false
     }
   },
-  "shopping_search@2fff0c476926": {
+  "shopping_search@d00cd16843a1": {
     "annotations": {
       "title": "Search products and store offers",
       "readOnlyHint": true,
@@ -11577,6 +11640,14 @@
         "on_sale": {
           "description": "true returns only products on sale.",
           "type": "boolean"
+        },
+        "condition": {
+          "description": "Returns only new or only used products. Send it only when the user asks for new or used items; leave it out otherwise. English only, and not every query supports it: the tool then returns an error saying so, and you retry without condition.",
+          "type": "string",
+          "enum": [
+            "new",
+            "used"
+          ]
         },
         "product_token": {
           "description": "A product_token from an earlier search's results: returns every store's offer on that product. Send it alone, with more_stores or next_page.",

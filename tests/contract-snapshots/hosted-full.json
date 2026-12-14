@@ -19,7 +19,7 @@
         "firecrawl_map@93062a6f49a8",
         "firecrawl_search@48960c7d0644",
         "alexandria_library_search@e973e5f388d9",
-        "alexandria_library_read@1455f18d2189",
+        "alexandria_library_read@0e84d4d207f3",
         "firecrawl_save_skill@67f227c5ab59",
         "firecrawl_search_feedback@b279de0bcc91",
         "firecrawl_feedback@272939d42d17",
@@ -42,6 +42,7 @@
         "firecrawl_job_run@cf2ea907e06d",
         "firecrawl_job_status@187a0b893331",
         "firecrawl_job_export@38bef5792ec1",
+        "firecrawl_job_cancel@4788b2c6504d",
         "firecrawl_research_search_papers@6d5555d4a81f",
         "firecrawl_research_inspect_paper@cdcbf0b822b7",
         "firecrawl_research_related_papers@530ca9018fd6",
@@ -52,7 +53,7 @@
         "people_company_search@f92da903a36f",
         "people_company_enrich@f6764587c933",
         "jobs_search@206a7e3f525b",
-        "shopping_search@2fff0c476926",
+        "shopping_search@d00cd16843a1",
         "firecrawl_credit_usage@e15c13ee4979"
       ]
     },

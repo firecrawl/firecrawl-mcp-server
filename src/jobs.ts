@@ -28,6 +28,7 @@ const JOBS_TIMEOUT_MS = 120_000;
 const JOBS_MAX_LIMIT = 100;
 const JOBS_MAX_URLS = 10;
 const DEFAULT_MAX_CREDITS = 200;
+const EMPTY_STRING_FIELDS = ['query', 'location', 'company', 'url', 'cursor', 'provider'] as const;
 
 const jobsParameters = z.strictObject({
   query: z.string().max(300).optional().describe('Job title or keywords, e.g. "data engineer". With company, the role to look for there.'),
@@ -169,6 +170,10 @@ export function registerJobsTools(
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
         dropSessionFields(args);
+        for (const field of EMPTY_STRING_FIELDS) {
+          if (typeof args[field] === 'string' && args[field].trim() === '') delete args[field];
+        }
+        if (Array.isArray(args.urls) && args.urls.length === 0) delete args.urls;
         repair(jobsParameters, args);
         if (!Object.keys(args).length) throw new UserError('jobs_search finds job postings. ' + JOBS_POINTER, { code: 'invalid_input', example: JOBS_EXAMPLE });
         checkArguments('jobs_search', jobsParameters, args, JOBS_EXAMPLE);

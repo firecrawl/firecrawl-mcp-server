@@ -168,3 +168,51 @@ test('hosted scrape refuses terms acceptance on both surfaces and points to the 
     assert.equal(api.requests.at(-1).body.alexandria.capability, 'terms/show');
   }
 });
+
+test('empty browser profile placeholders are stripped while named profiles are preserved', async (t) => {
+  const { api, port, searchPort } = await startHosted(t);
+  const headers = { 'x-api-key': 'fc-hosted-test' };
+
+  for (const [surfacePort, endpoint] of [[port, '/v2/mcp'], [searchPort, '/v2/mcp-search']]) {
+    for (const profile of [{ name: '' }, { name: '   ' }, { name: '', saveChanges: false }]) {
+      const scraped = await rpcResult(surfacePort, endpoint, {
+        id: 10,
+        method: 'tools/call',
+        params: {
+          name: 'firecrawl_scrape',
+          arguments: { url: 'https://example.com/page', profile },
+        },
+        headers,
+      });
+      assert.notEqual(scraped.isError, true, JSON.stringify(scraped));
+      assert.equal(api.requests.at(-1).body.profile, undefined, 'empty profile placeholder is omitted');
+    }
+  }
+
+  const searched = await rpcResult(port, '/v2/mcp', {
+    id: 11,
+    method: 'tools/call',
+    params: {
+      name: 'firecrawl_search',
+      arguments: { query: 'example docs', scrapeOptions: { profile: { name: '', saveChanges: false } } },
+    },
+    headers,
+  });
+  assert.notEqual(searched.isError, true, JSON.stringify(searched));
+  assert.equal(api.requests.at(-1).body.scrapeOptions, undefined, 'empty scrapeOptions.profile is omitted');
+
+  const { client } = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-test', FIRECRAWL_API_URL: api.url });
+  const localEmpty = await client.request('tools/call', {
+    name: 'firecrawl_scrape',
+    arguments: { url: 'https://example.com/local', profile: { name: '', saveChanges: false } },
+  });
+  assert.notEqual(localEmpty.isError, true, JSON.stringify(localEmpty));
+  assert.equal(api.requests.at(-1).body.profile, undefined, 'local scrape omits empty profile placeholder');
+
+  const localNamed = await client.request('tools/call', {
+    name: 'firecrawl_scrape',
+    arguments: { url: 'https://example.com/local', profile: { name: 'saved-login', saveChanges: true } },
+  });
+  assert.notEqual(localNamed.isError, true, JSON.stringify(localNamed));
+  assert.deepEqual(api.requests.at(-1).body.profile, { name: 'saved-login', saveChanges: true }, 'local scrape preserves named profile');
+});

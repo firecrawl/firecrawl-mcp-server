@@ -15,7 +15,7 @@
     },
     "tools": [
       "alexandria_library_search@e973e5f388d9",
-      "alexandria_library_read@1455f18d2189",
+      "alexandria_library_read@0e84d4d207f3",
       "firecrawl_research_search_papers@6d5555d4a81f",
       "firecrawl_research_inspect_paper@cdcbf0b822b7",
       "firecrawl_research_related_papers@530ca9018fd6",

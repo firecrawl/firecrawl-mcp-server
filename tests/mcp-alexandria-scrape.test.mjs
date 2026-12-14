@@ -66,7 +66,7 @@ test('firecrawl_scrape rejects url with alexandria, neither, extra options, and 
     {},
     { alexandria: [EXCHANGE_CALL], formats: ['markdown'] },
     { alexandria: [] },
-    { alexandria: Array.from({ length: 11 }, () => EXCHANGE_CALL) },
+    { alexandria: Array.from({ length: 21 }, () => EXCHANGE_CALL) },
     { alexandria: [{ provider: 'fred' }] },
     { alexandria: [{ ...EXCHANGE_CALL, version: '   ' }] },
   ];
