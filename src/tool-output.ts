@@ -237,47 +237,33 @@ export const refundOutputSchema = z
       .optional()
       .describe('Error message or structured error object when the request failed.'),
     status: str('Refund outcome: `approved`, `already_refunded`, or `rejected`.'),
-    httpStatus: num('Upstream HTTP status when a remote refund request failed.'),
+    httpStatus: num('Upstream HTTP status when the refund request failed.'),
     refundErrorCode: str('Machine-readable reason the refund claim was rejected.'),
     retryable: bool('Whether fixing the input and retrying the refund claim can succeed.'),
     message: str('Human-readable summary of the refund decision.'),
     refundId: str('Identifier of the recorded refund claim.'),
-    scope: str('Refund scope applied: `session` (all eligible calls in the time window) or `job` (one call).'),
-    windowMinutes: num('Time window in minutes applied to eligible session calls.'),
-    conversationId: str('Conversation identifier associated with the refund claim, when supplied.'),
-    jobId: str('Job ID or call ref associated with a single-job refund claim.'),
+    scope: str('Refund scope applied: `session` (calls observed in the time window) or `job` (one call).'),
+    windowMinutes: num('Time window in minutes applied to session calls.'),
+    conversationId: str('Conversation identifier returned by earlier Firecrawl calls, when known.'),
+    jobId: str('Job ID associated with a single-job refund claim.'),
     refundedCalls: num('Number of billed calls refunded by this claim.'),
     refundedJobIds: z
       .array(z.string())
       .optional()
-      .describe('Job IDs or call IDs covered by this refund claim.'),
-    creditsRefunded: num('Full credits refunded for this claim.'),
-    creditsUsed: num('Observed or claimed credits consumed by the refunded call.'),
-    creditsSource: str('How `creditsUsed` was determined: `observed`, `requested`, or `estimated`.'),
-    creditsRefundedToday: num('Credits refunded under this credential so far this UTC day.'),
+      .describe('Job IDs covered by this refund claim.'),
+    creditsRefunded: num('Credits refunded for this claim.'),
+    creditsUsed: num('Net billed credits across the claimed jobs, from Firecrawl\'s own records.'),
+    creditsRefundedToday: num('Credits refunded under this team so far this UTC day.'),
     dailyRefundCap: num('Daily team refund cap in credits.'),
     dailyCapReached: bool('Whether the daily team refund cap has been reached.'),
     agentCreditsRefundedToday: num('Credits refunded by this agent client so far this UTC day.'),
     agentDailyRefundCap: num('Per-agent daily refund cap in credits.'),
     agentDailyCapReached: bool('Whether this agent client reached its daily refund cap.'),
-    alreadyRefunded: bool('Whether a refund was already recorded for this job.'),
-    reportRecorded: bool('Whether the structured Firecrawl failure report was recorded.'),
-    piiRedactedByServer: bool('Whether the server scrubbed additional PII or secrets from the submitted claim.'),
-    serverRedactionCount: num('Total PII or secret values scrubbed server-side.'),
-    serverRedactions: z
-      .object({
-        email: num('Email addresses scrubbed server-side.'),
-        phone: num('Phone numbers scrubbed server-side.'),
-        ssn: num('US SSNs scrubbed server-side.'),
-        creditCard: num('Payment card numbers scrubbed server-side.'),
-        secret: num('API keys, tokens, or sensitive fields scrubbed server-side.'),
-        ip: num('IPv4 addresses scrubbed server-side.'),
-      })
-      .optional()
-      .describe('Per-category counts of PII or secrets scrubbed server-side.'),
-    mode: str('Execution mode that handled the refund: `mvp` or `upstream`.'),
+    alreadyRefunded: bool('Whether a refund was already recorded for these jobs.'),
+    claimRecorded: bool('Whether the refund claim was recorded by Firecrawl.'),
+    warning: str('Note when the refund was capped under team refund limits.'),
   })
-  .describe('Result of requesting a credit refund with a structured Firecrawl failure report.');
+  .describe('Result of requesting a credit refund for recent Firecrawl calls.');
 
 export const crawlOutputSchema = z
   .object({

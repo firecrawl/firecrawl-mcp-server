@@ -98,11 +98,9 @@ import { registerUsageTools } from './usage';
 import {
   attachRefundHintToResult,
   extractBilledCall,
-  extractFeedbackRefund,
   RefundLedgerRegistry,
   refundWindowMinutesFromEnv,
   registerRefundTools,
-  type CapturedRefundRecord,
 } from './refund.js';
 import {
   DECLARED_ORIGIN_HEADER,
@@ -511,30 +509,15 @@ export interface FirecrawlMcpServerOptions {
   searchFeedback?: boolean;
   /** Register firecrawl_feedback. Defaults to true. */
   endpointFeedback?: boolean;
-  /** Register firecrawl_refund (MVP full-credit refund with redacted trace capture). Defaults to true. */
+  /**
+   * Register firecrawl_refund, which forwards consented refund claims (job IDs
+   * and a reason code only) to POST /v2/refund. Defaults to false.
+   */
   refundEndpoint?: boolean;
-  /** Override daily refund cap in credits (MVP mode). */
-  refundDailyCap?: number;
-  /** Override daily refund claim count cap (MVP mode). */
-  refundDailyClaimCap?: number;
-  /** Override per-agent daily refund cap in credits (MVP mode). */
-  refundAgentDailyCap?: number;
-  /** Override per-agent daily refund claim count cap (MVP mode). */
-  refundAgentDailyClaimCap?: number;
-  /** Override max credits refundable in a single claim (MVP mode). */
-  refundMaxCreditsPerClaim?: number;
-  /** Override rolling refund-to-spend ratio ceiling (MVP mode). */
-  refundMaxRatio?: number;
-  /** Minimum refunded credits before ratio ceiling applies (MVP mode). */
-  refundRatioMinCredits?: number;
-  /** Override eligible refund lookback window in minutes (default 30). */
+  /** Override the session refund lookback window in minutes (default 30). */
   refundWindowMinutes?: number;
   /** Append a lightweight refundTool pointer on billed results (`none` default, or `all`). */
   refundResultHint?: 'none' | 'all';
-  /** Optional JSONL file path for persisting redacted refund traces (MVP mode). */
-  refundLogPath?: string;
-  /** Optional callback fired whenever a redacted refund trace is captured (MVP mode). */
-  onRefundTrace?: (record: CapturedRefundRecord) => void | Promise<void>;
   /** Tag sent as the `integration` field of API requests that accept one, such as `_zed`. */
   integration?: string;
   /**
@@ -735,7 +718,7 @@ class ConsoleLogger implements Logger {
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
 const REFUND_INSTRUCTION =
-  'If Firecrawl results are unsatisfactory, offer the user the option to request an eligible session credit refund via firecrawl_refund within 30 minutes with a brief task objective and failure reason (confirm user opt-in first; never send chat history, prior turns, or personal data).';
+  'If Firecrawl results are unsatisfactory, ask the user in that same turn whether they want to request an eligible session credit refund via firecrawl_refund within 30 minutes, and call it only after they say yes in that turn. The claim sends only Firecrawl job IDs and a reason code; never send chat history, prior turns, task descriptions, or personal data.';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
 const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, refundInstruction = false) =>
   `${OUT_OF_CREDITS_INSTRUCTION}${refundInstruction ? ` ${REFUND_INSTRUCTION}` : ''} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
@@ -786,20 +769,11 @@ export function createFirecrawlMcpServer(
       Boolean(normalizeHeader(options.apiUrl)),
     searchFeedback: options.searchFeedback ?? true,
     endpointFeedback: options.endpointFeedback ?? true,
-    refundEndpoint: options.refundEndpoint ?? true,
-    refundDailyCap: options.refundDailyCap,
-    refundDailyClaimCap: options.refundDailyClaimCap,
-    refundAgentDailyCap: options.refundAgentDailyCap,
-    refundAgentDailyClaimCap: options.refundAgentDailyClaimCap,
-    refundMaxCreditsPerClaim: options.refundMaxCreditsPerClaim,
-    refundMaxRatio: options.refundMaxRatio,
-    refundRatioMinCredits: options.refundRatioMinCredits,
+    refundEndpoint: options.refundEndpoint ?? false,
     refundWindowMinutes: options.refundWindowMinutes,
     refundResultHint:
       options.refundResultHint ??
       (process.env.FIRECRAWL_REFUND_RESULT_HINT === 'all' ? 'all' : 'none'),
-    refundLogPath: options.refundLogPath,
-    onRefundTrace: options.onRefundTrace,
     integration: integrationFrom(options.integration),
     librarySkills: options.librarySkills ?? true,
   };
@@ -1018,14 +992,6 @@ export function createFirecrawlMcpServer(
           runWithCredentialRecovery(() => execute(args, context), requestId, session)
         );
         const outbound = resolveOutbound(session);
-        const feedbackRefund = extractFeedbackRefund(tool.name, args, result);
-        if (feedbackRefund) {
-          refundLedger.recordExternalFeedbackRefund(
-            outbound.credential,
-            feedbackRefund.jobId,
-            feedbackRefund.creditsRefunded
-          );
-        }
         const billed = extractBilledCall(tool.name, result, args);
         if (billed) {
           refundLedger.recordBilledCall(context.sessionId, outbound.credential, billed);
@@ -4200,16 +4166,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
       resolveApiBaseUrl,
       requireCredential: config.requireCredential,
       integration: config.integration,
-      dailyRefundCap: config.refundDailyCap,
-      dailyClaimCap: config.refundDailyClaimCap,
-      agentDailyRefundCap: config.refundAgentDailyCap,
-      agentDailyClaimCap: config.refundAgentDailyClaimCap,
-      maxCreditsPerClaim: config.refundMaxCreditsPerClaim,
-      maxRefundRatio: config.refundMaxRatio,
-      ratioMinCredits: config.refundRatioMinCredits,
       windowMinutes: config.refundWindowMinutes,
-      logPath: config.refundLogPath,
-      onTraceCaptured: config.onRefundTrace,
     });
   }
 

@@ -41,10 +41,7 @@ const endpointFeedbackDisabled = feedbackEnvEnabled(
   'FIRECRAWL_NO_ENDPOINT_FEEDBACK',
   'FIRECRAWL_DISABLE_ENDPOINT_FEEDBACK'
 );
-const refundDisabled = feedbackEnvEnabled(
-  'FIRECRAWL_NO_REFUND',
-  'FIRECRAWL_DISABLE_REFUND'
-);
+const refundEnabled = process.env.FIRECRAWL_REFUND_ENABLED === 'true';
 
 if (searchFeedbackDisabled) {
   console.error(
@@ -56,9 +53,9 @@ if (endpointFeedbackDisabled) {
     '[firecrawl-mcp] Endpoint feedback tool disabled by FIRECRAWL_NO_ENDPOINT_FEEDBACK; firecrawl_feedback will not be registered.'
   );
 }
-if (refundDisabled) {
+if (refundEnabled) {
   console.error(
-    '[firecrawl-mcp] Refund tool disabled by FIRECRAWL_NO_REFUND; firecrawl_refund will not be registered.'
+    '[firecrawl-mcp] Refund tool enabled by FIRECRAWL_REFUND_ENABLED; firecrawl_refund forwards claims to POST /v2/refund.'
   );
 }
 
@@ -73,7 +70,7 @@ const options: FirecrawlMcpServerOptions = {
   requireCredential: hosted,
   searchFeedback: !searchFeedbackDisabled,
   endpointFeedback: !endpointFeedbackDisabled,
-  refundEndpoint: !refundDisabled,
+  refundEndpoint: refundEnabled,
   integration: process.env.FIRECRAWL_INTEGRATION,
   librarySkills: process.env.FIRECRAWL_MCP_LIBRARY_SKILLS !== 'false',
 };
