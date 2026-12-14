@@ -9,5 +9,8 @@ overrides:
 
 minimumReleaseAge: 4320 # 3 days
 minimumReleaseAgeExclude:
+  - '@modelcontextprotocol/client@2.5.0'
+  - '@modelcontextprotocol/core@2.5.0'
+  - '@modelcontextprotocol/server@2.5.0'
   - body-parser@2.4.0
   - firecrawl
