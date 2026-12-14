@@ -4,6 +4,8 @@
 
 ### Changed
 
+- `firecrawl_feedback` is the one feedback tool listed. It takes `valuableResults` (the `{source, position}` stamped on each search result) for `endpoint: "search"`, and its description gives the search rating rules. Where it is registered, `firecrawl_search_feedback` is no longer listed in `tools/list` and still answers calls by that name exactly as before; a server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` still lists it. `firecrawl_search`'s output schema no longer names a feedback tool.
+
 - `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
 
 ## [3.43.1] - 2026-12-10

@@ -2,6 +2,8 @@
 // still refuse says what to send instead. The arguments below are the ones
 // ChatGPT sent; `objective` is listed by the hosted layer for
 // firecrawl_search_feedback, so it is left out of that tool's schema check.
+// firecrawl_feedback rates searches too: where it is served,
+// firecrawl_search_feedback is not listed and still answers by name.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
@@ -25,8 +27,10 @@ async function startFeedbackApi(t) {
     };
     const invalid = (message) =>
       send(400, { success: false, error: 'Invalid request body', feedbackErrorCode: 'INVALID_BODY', details: [{ path: [], message }] });
+    const unsubstantiveGood = () =>
+      body.rating === 'good' && !body.valuableResults?.length && !body.valuableSources?.length;
     if (req.method === 'POST' && /^\/v2\/search\/[^/]+\/feedback$/.test(req.url)) {
-      if (body.rating === 'good' && !body.valuableResults?.length && !body.valuableSources?.length) {
+      if (unsubstantiveGood()) {
         return invalid("Feedback must be substantive. 'good' requires valuableSources or valuableResults; 'partial' requires valuableSources, valuableResults, or at least one missingContent entry; 'bad' requires at least one missingContent entry or querySuggestions.");
       }
       return send(200, { success: true, feedbackId: 'fb-search', creditsRefunded: 1 });
@@ -36,8 +40,11 @@ async function startFeedbackApi(t) {
         if (body.jobId === MISSING_JOB_ID) {
           return send(404, { success: false, error: `${body.endpoint} job not found for this team`, feedbackErrorCode: 'JOB_NOT_FOUND' });
         }
-        if (SIGNALS.every((field) => body[field] === undefined)) {
+        if ([...SIGNALS, 'valuableResults'].every((field) => body[field] === undefined)) {
           return invalid('Feedback must include at least one substantive signal: issues, note, sources, valuableResults, missingContent, querySuggestions, url, or pageNumbers.');
+        }
+        if (body.endpoint === 'search' && unsubstantiveGood()) {
+          return invalid("Search feedback must be substantive. 'good' requires valuableSources or valuableResults; 'partial' requires valuableSources, valuableResults, or missingContent; 'bad' requires missingContent or querySuggestions.");
         }
       }
       return send(200, { success: true, feedbackId: 'fb-1', creditsRefunded: 1 });
@@ -49,11 +56,12 @@ async function startFeedbackApi(t) {
   return { url: `http://127.0.0.1:${server.address().port}`, requests };
 }
 
-async function start(t) {
+async function start(t, env = {}) {
   const api = await startFeedbackApi(t);
   const { client } = await startStdio(t, {
     CLOUD_SERVICE: '', HTTP_STREAMABLE_SERVER: '', SSE_LOCAL: '',
     FIRECRAWL_API_KEY: 'fc-test', FIRECRAWL_OAUTH_TOKEN: '', FIRECRAWL_API_URL: api.url,
+    ...env,
   });
   const { tools } = await client.request('tools/list');
   const validator = new AjvJsonSchemaValidator();
@@ -65,11 +73,14 @@ async function start(t) {
       (result) => assert.fail(`expected a refusal: ${JSON.stringify(result)}`),
       (error) => error.rpcError.message
     );
-  return { api, validate, call, refusal };
+  return { api, tools, validate, call, refusal };
 }
 
+/** A server without firecrawl_feedback, where firecrawl_search_feedback is the listed feedback tool. */
+const SEARCH_FEEDBACK_ONLY = { FIRECRAWL_NO_ENDPOINT_FEEDBACK: '1' };
+
 test('firecrawl_search_feedback answers an empty or cut-off searchId and a good rating with no results', async (t) => {
-  const { api, validate, call, refusal } = await start(t);
+  const { api, validate, call, refusal } = await start(t, SEARCH_FEEDBACK_ONLY);
   const objective = 'Find latest Terraform AWS provider release and authoritative major-version upgrade changes.';
 
   for (const args of [
@@ -105,6 +116,72 @@ test('firecrawl_search_feedback answers an empty or cut-off searchId and a good 
   const accepted = await call('firecrawl_search_feedback', { rating: 'good', searchId: SEARCH_ID, valuableResults: [{ source: 'web', position: 1 }] });
   assert.equal(accepted.structuredContent.success, true);
   assert.equal(api.requests.at(-1).url, `/v2/search/${SEARCH_ID}/feedback`);
+});
+
+test('without firecrawl_feedback, firecrawl_search_feedback is listed with its own description', async (t) => {
+  const { tools } = await start(t, SEARCH_FEEDBACK_ONLY);
+  const names = tools.map((tool) => tool.name);
+  assert.ok(names.includes('firecrawl_search_feedback'));
+  assert.equal(names.includes('firecrawl_feedback'), false);
+  const { description } = tools.find((tool) => tool.name === 'firecrawl_search_feedback');
+  assert.match(description, /good.*valuable source.*partial.*missingContent.*bad.*missingContent.*query suggestion/is);
+  assert.match(description, /50.*valuableSources.*20.*missingContent.*feedback age window.*idempotent.*daily-cap/is);
+  assert.match(description, /eligible first feedback.*can refund 1 credit.*daily cap.*response reports whether a refund was applied/is);
+  assert.doesNotMatch(description, /costs?\s+2\s+credits?/i);
+});
+
+test('firecrawl_search_feedback is not listed beside firecrawl_feedback and still answers a cached call', async (t) => {
+  const { api, tools, call } = await start(t);
+  assert.equal(tools.some((tool) => tool.name === 'firecrawl_search_feedback'), false);
+  assert.ok(tools.some((tool) => tool.name === 'firecrawl_feedback'));
+
+  const empty = await call('firecrawl_search_feedback', { rating: 'good', searchId: '' });
+  assert.equal(empty.structuredContent.success, false);
+  assert.match(empty.structuredContent.error, /^No search was rated, because searchId is empty\. `searchId` is the top-level `id` of a `firecrawl_search` result\. To rate a scrape, map or parse job, call `firecrawl_feedback` with that job's ID\.$/);
+  assert.equal(api.requests.length, 0);
+
+  const unsupported = await call('firecrawl_search_feedback', { rating: 'good', searchId: SEARCH_ID, valuableResults: [] });
+  assert.equal(unsupported.structuredContent.success, false);
+  assert.match(unsupported.structuredContent.error, /This call rated the search good with no valuableResults: list the \{source, position\} of each result that helped, or rate it partial with missingContent\.$/);
+
+  const args = { rating: 'partial', searchId: SEARCH_ID, valuableResults: [{ source: 'news', position: 2 }], missingContent: [{ topic: 'prices' }] };
+  const accepted = await call('firecrawl_search_feedback', args);
+  assert.deepEqual(accepted.structuredContent, { success: true, feedbackId: 'fb-search', creditsRefunded: 1 });
+  assert.equal(api.requests.at(-1).url, `/v2/search/${SEARCH_ID}/feedback`);
+  assert.deepEqual(
+    { rating: api.requests.at(-1).body.rating, valuableResults: api.requests.at(-1).body.valuableResults, missingContent: api.requests.at(-1).body.missingContent },
+    { rating: 'partial', valuableResults: args.valuableResults, missingContent: args.missingContent }
+  );
+});
+
+test('firecrawl_feedback rates a search with the results that helped', async (t) => {
+  const { api, validate, call } = await start(t);
+  const args = {
+    endpoint: 'search',
+    jobId: SEARCH_ID,
+    rating: 'good',
+    valuableResults: [{ source: 'web', position: 1, reason: 'official changelog' }, { source: 'news', position: 1 }],
+    missingContent: [{ topic: 'migration guide' }],
+  };
+  assert.equal(validate('firecrawl_feedback', args).valid, true);
+  const accepted = await call('firecrawl_feedback', args);
+  assert.deepEqual(accepted.structuredContent, { success: true, feedbackId: 'fb-1', creditsRefunded: 1 });
+  const { url, body } = api.requests.at(-1);
+  assert.equal(url, '/v2/feedback');
+  assert.deepEqual(
+    { endpoint: body.endpoint, jobId: body.jobId, rating: body.rating, valuableResults: body.valuableResults, missingContent: body.missingContent },
+    { endpoint: 'search', jobId: SEARCH_ID, rating: 'good', valuableResults: args.valuableResults, missingContent: args.missingContent }
+  );
+
+  // A good search rating that names no result is refused by the API; the answer says what to send.
+  const unsupported = await call('firecrawl_feedback', { endpoint: 'search', jobId: SEARCH_ID, rating: 'good', note: 'helpful' });
+  assert.equal(unsupported.structuredContent.success, false);
+  assert.match(unsupported.structuredContent.error, /^Invalid request body: Search feedback must be substantive\./);
+  assert.match(unsupported.structuredContent.error, /This call rated the search good with no valuableResults: list the \{source, position\} of each result that helped, or rate it partial with missingContent\.$/);
+
+  // The same hint never reaches a job rating.
+  const scrape = await call('firecrawl_feedback', { endpoint: 'scrape', jobId: SEARCH_ID, rating: 'good' });
+  assert.doesNotMatch(scrape.structuredContent.error, /valuableResults:/);
 });
 
 test('firecrawl_feedback says where a missing job ID comes from and what a job rating needs', async (t) => {
