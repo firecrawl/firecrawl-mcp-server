@@ -12,6 +12,7 @@ import {
 } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
 import {
+  jobCancelOutputSchema,
   jobCreateOutputSchema,
   jobExportOutputSchema,
   jobRunOutputSchema,
@@ -584,6 +585,38 @@ export function registerJobRunTools(
           method: 'POST',
           body: { format, tag, status, columns, inline },
         }
+      );
+      return structuredText(data);
+    },
+  });
+
+  server.addTool({
+    name: 'firecrawl_job_cancel',
+    annotations: {
+      title: 'Cancel a Firecrawl job',
+      readOnlyHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      destructiveHint: true,
+    },
+    canList,
+    description:
+      'Stop a Firecrawl job: cancel every queued operation so no further credits are spent on them. Operations already running finish and completed results stay available. Use when a job was started by mistake or is no longer needed.',
+    outputSchema: jobCancelOutputSchema,
+    parameters: z.object({
+      jobId: z
+        .string()
+        .min(1)
+        .describe('Opaque job_... ID to cancel.'),
+    }),
+    execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
+      const origin = requestOrigin(mcpClient, session);
+      const data = await jobsRequest(
+        api,
+        session,
+        origin,
+        `/jobs/${encodeURIComponent(args.jobId)}/cancel`,
+        { method: 'POST' }
       );
       return structuredText(data);
     },

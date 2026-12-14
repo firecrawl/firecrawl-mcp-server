@@ -37,6 +37,8 @@ const SORTS = ['relevance', 'price_low_to_high', 'price_high_to_low'] as const;
 const SEARCH_FIELDS = ['query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale', 'condition'] as const;
 const OFFERS_FIELDS = ['product_token', 'more_stores', 'next_page'] as const;
 const OFFERS_IGNORED: readonly string[] = ['country', 'language', 'location'];
+const EMPTY_STRING_FIELDS = ['query', 'filters', 'language', 'location', 'product_token', 'next_page'] as const;
+const FALSE_DEFAULT_FIELDS = ['free_shipping', 'on_sale', 'more_stores'] as const;
 
 const shoppingParameters = z.strictObject({
   query: z.string().max(300).optional().describe('What to shop for, e.g. "sony wh-1000xm5" or "standing desk". Up to 300 characters.'),
@@ -188,6 +190,12 @@ export function registerShoppingTools(
       if (isPlain(args)) {
         dropSessionFields(args);
         repair(shoppingParameters, args);
+        for (const field of EMPTY_STRING_FIELDS) {
+          if (typeof args[field] === 'string' && args[field].trim() === '') delete args[field];
+        }
+        for (const field of FALSE_DEFAULT_FIELDS) {
+          if (args[field] === false) delete args[field];
+        }
         if (!Object.keys(args).length) throw new UserError('shopping_search finds products and store offers. ' + SHOPPING_POINTER, { code: 'invalid_input', example: SEARCH_EXAMPLE });
         checkArguments('shopping_search', shoppingParameters, args, SEARCH_EXAMPLE);
         const token = str(args.product_token);
