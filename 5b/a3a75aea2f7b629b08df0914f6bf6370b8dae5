@@ -1,0 +1,81 @@
+tests/mcp-read-only-scrape.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 171-218
+tests/helpers/alexandria-metadata.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 39
+package.json
+  s_2a56bdb4351c48::t_90b723784e9eb8 38-39,42,74-78,80,82
+src/research.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 15,49-52,182-183,186,201,604-614,647,708-725,798,879-884
+tests/mcp-job-runs.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 185,207-210,356-365
+tests/contract-snapshots/hosted-search-companion.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 18
+tests/contract-snapshots/http-self-hosted.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 20
+tests/contract-snapshots/stdio-keyless.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 20
+tests/contract-snapshots/stdio-self-hosted.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 20
+tests/mcp-research-refusals.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 1-112
+tests/contract-snapshots/stdio-api-key.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 8,20,43,54
+src/alexandria.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 287
+src/tool-output.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 629-637
+src/server.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 710,1290-1300,1467
+tests/mcp-alexandria-scrape.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 69
+README.md
+  s_2a56bdb4351c48::t_90b723784e9eb8 404,1202,1218,1235,1238-1240,1331,1343
+src/shopping.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 37,40-41,60-65,193-198
+src/gov.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 11,122-125,202
+src/jobs.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 31,173-176
+tests/mcp-smoke.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 1386
+tests/contract-snapshots/hosted-account.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 9,21,44,55
+tests/contract-snapshots/hosted-search-primary.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 18
+src/job-runs.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 15,592-619
+pnpm-lock.yaml
+  ai_agent 16-17,19-20,26,28-29,32-33,35-36,38-39,41-42,44-45,50-51,54,56-57,254-256,270-271,274-275,278-279,287-288,290-291,306-309,438-439,441-442,445-447,449-450,453-454,456-457,460,462-463,466-467,470,472-473,476-477,479-480,483-484,487-491,493-494,497-498,500-501,557-560,568-570,722-723,736-738,824-825,1060-1063,1373-1374,1381-1382,1442-1443,1564-1565,1580,1582-1583,1589,1591,1593,1595,1612-1613,1617,1619-1621,1635-1636,1714,1716,1718,1721-1725,1729-1730,1732,1735,1737-1740,1743,1745,1748,1750-1751,1753,1757,1759-1760,1762,1764,1766,1768-1770,1773-1774,1776,1779,1781,1783-1786,1788,1791-1792,1796,1799-1801,1803,1805,1808,1810-1811,1874-1875,1895,1897,2042,2053,2201,2414,2416-2417,2419,2421,2703,2705,2709,2729,2748,2752,2770,2772-2773,2781,2783,2787
+tests/contract-snapshots/hosted-full.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 22,45,56
+tests/contract-snapshots/tool-definitions.json
+  s_2a56bdb4351c48::t_0933b005d14ec1 2,10,16,18,3460-3522,11567,11644-11650
+src/tool-helpers.ts
+  s_2a56bdb4351c48::t_90b723784e9eb8 2,128,308-394
+CHANGELOG.md
+  s_2a56bdb4351c48::t_90b723784e9eb8 3-12
+tests/mcp-alexandria-tools.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 32,41,78-80,87
+tests/mcp-shopping-tool.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 129,131-133,179-230,403-471
+tests/mcp-jobs-tool.test.mjs
+  s_2a56bdb4351c48::t_90b723784e9eb8 221-292
+.github/workflows/image.yml
+  s_2a56bdb4351c48::t_90b723784e9eb8 118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "5ba3a75aea2f7b629b08df0914f6bf6370b8dae5",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
