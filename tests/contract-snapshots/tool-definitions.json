@@ -9877,7 +9877,7 @@
       "additionalProperties": false
     }
   },
-  "shopping_search@708115250ad6": {
+  "shopping_search@8bce1fae5a15": {
     "annotations": {
       "title": "Search products and store offers",
       "readOnlyHint": true,
@@ -9953,6 +9953,14 @@
         "on_sale": {
           "description": "true returns only products on sale.",
           "type": "boolean"
+        },
+        "condition": {
+          "description": "Returns only new or only used products. Send it only when the user asks for new or used items; leave it out otherwise. English only, and not every query supports it: the tool then returns an error saying so, and you retry without condition.",
+          "type": "string",
+          "enum": [
+            "new",
+            "used"
+          ]
         },
         "product_token": {
           "description": "A product_token from an earlier search's results: returns every store's offer on that product. Send it alone, with more_stores or next_page.",

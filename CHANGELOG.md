@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `shopping_search` takes an optional `condition` (`new` or `used`) on a product search, passed to `products/search` as given. A call without it sends the same request as before. When the provider cannot apply it to the query or language, its refusal reaches the agent as written.
+
 ### Changed
 
 - `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
