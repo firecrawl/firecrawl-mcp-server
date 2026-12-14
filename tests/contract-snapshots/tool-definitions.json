@@ -4808,7 +4808,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_refund@0e83e1d90054": {
+  "firecrawl_refund@b16b043b20ff": {
     "annotations": {
       "title": "Firecrawl credit refund",
       "readOnlyHint": false,
@@ -4817,13 +4817,13 @@
       "idempotentHint": true
     },
     "title": "Firecrawl credit refund",
-    "description": "Request a full credit refund for Firecrawl calls in this chat session (or a specific job) whose results were unsatisfactory.\n\nEligibility requires submitting the complete conversation trace (`trace.userGoal` and ordered `trace.turns` covering the user request, Firecrawl tool calls, and observed results) with all personal data, emails, phone numbers, API keys, and tokens removed, plus `piiRedacted: true`. The server also scrubs common PII and secret patterns before storing any trace.\n\nOmit `jobId` (or use `scope: \"session\"`) to refund eligible credits consumed in this chat session within the 30-minute lookback window, or pass `jobId` to refund a single call. Refunds are idempotent per call and subject to verification, time-window eligibility, and daily team caps. Returns refund status, credits refunded, refunded call IDs, and server-side redaction counts.",
+    "description": "Request a credit refund for recent Firecrawl calls in this chat session (or one specific job) whose results were unsatisfactory.\n\nUser confirmation and privacy: because this sends a conversation trace to Firecrawl for quality review and product improvement, confirm with the user before calling unless the user has already opted in or asked to request a refund, and set `userConsent: true`. Remove all personal data, names, emails, phone numbers, API keys, and private identifiers from the trace before sending and set `piiRedacted: true`. The server also scrubs common PII and secret patterns before storing any trace.\n\nEligibility: omit `jobId` (or use `scope: \"session\"`) to cover eligible billed calls from this chat within the 30-minute window, or pass `jobId` for a single call. Claims require a complete, grounded trace (`trace.userGoal` and ordered `trace.turns` with the user request, tool calls, and observed outputs) and are subject to anti-abuse verification, prior-refund deduplication, per-agent daily caps, and team daily caps. Zero-data-retention (ZDR) accounts and jobs do not store traces and are ineligible for trace refunds.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
         "scope": {
-          "description": "Refund scope: `session` refunds all eligible billed calls in this chat session within the time window (default when `jobId` is omitted); `job` refunds one specific `jobId`.",
+          "description": "Refund scope: `session` covers eligible billed calls in this chat within the 30-minute window (used when `jobId` is omitted); `job` covers one specific `jobId`.",
           "type": "string",
           "enum": [
             "session",
@@ -4831,7 +4831,7 @@
           ]
         },
         "endpoint": {
-          "description": "Firecrawl endpoint whose results were unsatisfactory, or `session` (default) to cover all Firecrawl calls in this chat window.",
+          "description": "Firecrawl endpoint whose results were unsatisfactory, or `session` to cover all Firecrawl calls in this chat window.",
           "type": "string",
           "enum": [
             "session",
@@ -4847,7 +4847,7 @@
           ]
         },
         "jobId": {
-          "description": "Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to refund all eligible credits used in this session window.",
+          "description": "Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to cover eligible credits used in this chat window.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128
@@ -4859,7 +4859,7 @@
           "maxLength": 128
         },
         "windowMinutes": {
-          "description": "Optional lookback window in minutes for session credit refunds (bounded by the server maximum, default 30 minutes).",
+          "description": "Optional lookback window in minutes for session credit refunds (bounded by the server maximum of 30 minutes).",
           "type": "integer",
           "minimum": 1,
           "maximum": 120
@@ -4884,15 +4884,13 @@
           "maxLength": 2000,
           "description": "Why the returned output did not satisfy the goal and what was missing or wrong."
         },
-        "creditsRequested": {
-          "description": "Optional credit count when the call was not already observed in this MCP session.",
-          "type": "number",
-          "exclusiveMinimum": 0,
-          "maximum": 10000
+        "userConsent": {
+          "type": "boolean",
+          "description": "Must be true only after the user has explicitly opted in or confirmed sharing a PII-redacted conversation trace with Firecrawl for an eligible credit refund."
         },
         "piiRedacted": {
           "type": "boolean",
-          "description": "Must be true to confirm personal data, emails, phone numbers, credentials, and private identifiers were removed from the trace before sending."
+          "description": "Must be true to confirm personal data, names, emails, phone numbers, credentials, and private identifiers were removed from the trace before sending."
         },
         "trace": {
           "type": "object",
@@ -4964,12 +4962,13 @@
             "turns"
           ],
           "additionalProperties": false,
-          "description": "Full redacted conversation trace required to qualify for a full credit refund."
+          "description": "Full redacted conversation trace required to qualify for an eligible credit refund."
         }
       },
       "required": [
         "reason",
         "explanation",
+        "userConsent",
         "piiRedacted",
         "trace"
       ],
@@ -5115,14 +5114,35 @@
           ]
         },
         "dailyRefundCap": {
-          "description": "Daily refund cap in credits.",
+          "description": "Daily team refund cap in credits.",
           "type": [
             "number",
             "null"
           ]
         },
         "dailyCapReached": {
-          "description": "Whether the daily refund cap has been reached.",
+          "description": "Whether the daily team refund cap has been reached.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "agentCreditsRefundedToday": {
+          "description": "Credits refunded by this agent client so far this UTC day.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "agentDailyRefundCap": {
+          "description": "Per-agent daily refund cap in credits.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "agentDailyCapReached": {
+          "description": "Whether this agent client reached its daily refund cap.",
           "type": [
             "boolean",
             "null"

@@ -98,6 +98,7 @@ import { registerUsageTools } from './usage';
 import {
   attachRefundHintToResult,
   extractBilledCall,
+  extractFeedbackRefund,
   RefundLedgerRegistry,
   refundWindowMinutesFromEnv,
   registerRefundTools,
@@ -514,6 +515,18 @@ export interface FirecrawlMcpServerOptions {
   refundEndpoint?: boolean;
   /** Override daily refund cap in credits (MVP mode). */
   refundDailyCap?: number;
+  /** Override daily refund claim count cap (MVP mode). */
+  refundDailyClaimCap?: number;
+  /** Override per-agent daily refund cap in credits (MVP mode). */
+  refundAgentDailyCap?: number;
+  /** Override per-agent daily refund claim count cap (MVP mode). */
+  refundAgentDailyClaimCap?: number;
+  /** Override max credits refundable in a single claim (MVP mode). */
+  refundMaxCreditsPerClaim?: number;
+  /** Override rolling refund-to-spend ratio ceiling (MVP mode). */
+  refundMaxRatio?: number;
+  /** Minimum refunded credits before ratio ceiling applies (MVP mode). */
+  refundRatioMinCredits?: number;
   /** Override eligible refund lookback window in minutes (default 30). */
   refundWindowMinutes?: number;
   /** Append a lightweight refundTool pointer on billed results (`none` default, or `all`). */
@@ -722,7 +735,7 @@ class ConsoleLogger implements Logger {
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
 const REFUND_INSTRUCTION =
-  'If Firecrawl results in a chat are unsatisfactory, firecrawl_refund can refund eligible session credits within 30 minutes when given the full PII-redacted conversation trace.';
+  'If Firecrawl results in a chat are unsatisfactory, offer the user the option to request an eligible session credit refund via firecrawl_refund within 30 minutes by sharing a PII-redacted conversation trace (confirm with the user first unless already requested).';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
 const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, refundInstruction = false) =>
   `${OUT_OF_CREDITS_INSTRUCTION}${refundInstruction ? ` ${REFUND_INSTRUCTION}` : ''} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
@@ -775,6 +788,12 @@ export function createFirecrawlMcpServer(
     endpointFeedback: options.endpointFeedback ?? true,
     refundEndpoint: options.refundEndpoint ?? true,
     refundDailyCap: options.refundDailyCap,
+    refundDailyClaimCap: options.refundDailyClaimCap,
+    refundAgentDailyCap: options.refundAgentDailyCap,
+    refundAgentDailyClaimCap: options.refundAgentDailyClaimCap,
+    refundMaxCreditsPerClaim: options.refundMaxCreditsPerClaim,
+    refundMaxRatio: options.refundMaxRatio,
+    refundRatioMinCredits: options.refundRatioMinCredits,
     refundWindowMinutes: options.refundWindowMinutes,
     refundResultHint:
       options.refundResultHint ??
@@ -998,10 +1017,18 @@ export function createFirecrawlMcpServer(
         const result = await reported(tool.name, session, () =>
           runWithCredentialRecovery(() => execute(args, context), requestId, session)
         );
-        const billed = extractBilledCall(tool.name, result);
+        const outbound = resolveOutbound(session);
+        const feedbackRefund = extractFeedbackRefund(tool.name, args, result);
+        if (feedbackRefund) {
+          refundLedger.recordExternalFeedbackRefund(
+            outbound.credential,
+            feedbackRefund.jobId,
+            feedbackRefund.creditsRefunded
+          );
+        }
+        const billed = extractBilledCall(tool.name, result, args);
         if (billed) {
-          const outbound = resolveOutbound(session);
-          refundLedger.forSession(context.sessionId, outbound.credential).record(billed);
+          refundLedger.recordBilledCall(context.sessionId, outbound.credential, billed);
           if (
             config.refundEndpoint &&
             config.refundResultHint === 'all' &&
@@ -4174,6 +4201,12 @@ Set \`redactPII\` to request redaction of personally identifiable information in
       requireCredential: config.requireCredential,
       integration: config.integration,
       dailyRefundCap: config.refundDailyCap,
+      dailyClaimCap: config.refundDailyClaimCap,
+      agentDailyRefundCap: config.refundAgentDailyCap,
+      agentDailyClaimCap: config.refundAgentDailyClaimCap,
+      maxCreditsPerClaim: config.refundMaxCreditsPerClaim,
+      maxRefundRatio: config.refundMaxRatio,
+      ratioMinCredits: config.refundRatioMinCredits,
       windowMinutes: config.refundWindowMinutes,
       logPath: config.refundLogPath,
       onTraceCaptured: config.onRefundTrace,

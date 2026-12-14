@@ -1,27 +1,18 @@
 /**
- * Full-credit refund endpoint MVP with mandatory redacted trace capture.
+ * Ungamable full-credit refund endpoint MVP with mandatory PII-redacted trace capture.
  *
- * Tests whether agents will request a full credit refund during a conversation
- * when Firecrawl results are unsatisfactory, in exchange for submitting the
- * complete redacted conversation trace (user goal, turns, tool calls, and
- * observed outputs).
- *
- * Supports both:
- * - Session / chat time-window refunds (`scope: "session"`, default when
- *   `jobId` is omitted): refunds all unrefunded billed calls in this session
- *   (or matching `conversationId`) made within the configured time window
- *   (default 30 minutes).
- * - Single-job refunds (`scope: "job"`, or when `jobId` is supplied): refunds
- *   one specific call made within the configured time window.
- *
- * Execution modes:
- * - `mvp` (default): resolves credits from the in-memory session call ledger,
- *   enforces trace completeness, time window, idempotency, and daily caps,
- *   scrubs PII server-side, persists redacted traces to structured logs / JSONL,
- *   and returns a full-refund receipt without requiring Core `/v2/refund`.
- * - `upstream`: when `FIRECRAWL_REFUND_MODE=upstream` or
- *   `FIRECRAWL_REFUND_API_URL` is set, forwards the server-redacted claim to
- *   `POST <base>/v2/refund`.
+ * Mirrors Firecrawl Cloud's `/v2/feedback` architecture while adding strict
+ * anti-abuse defenses suitable for 100% session-window refunds:
+ * 1. Authoritative observed credits only (never trusts client-supplied credit counts).
+ * 2. Anti-double-dip: subtracts credits already refunded via `firecrawl_feedback` /
+ *    `firecrawl_search_feedback` and enforces per-job idempotency.
+ * 3. Multi-layer caps: per-claim credit cap, UTC daily credit cap, UTC daily claim
+ *    count cap, and rolling refund-to-spend ratio circuit breaker.
+ * 4. Trace authenticity: completeness gate, low-entropy/padding detector, 7-day
+ *    SHA-256 duplicate-trace rejection, and trace-to-job grounding check.
+ * 5. Two-layer PII/secret redaction + explicit user-consent copy compliant with
+ *    Anthropic Claude Connector and OpenAI Marketplace plugin policies.
+ * 6. Time-window enforcement (default 30 minutes) and ZDR-safe handling.
  */
 
 import { createHash, randomUUID } from 'node:crypto';
@@ -64,12 +55,22 @@ export const REFUND_REASONS = [
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
 export const DEFAULT_DAILY_REFUND_CAP = 100;
+export const DEFAULT_DAILY_CLAIM_CAP = 10;
+export const DEFAULT_AGENT_DAILY_REFUND_CAP = 50;
+export const DEFAULT_AGENT_DAILY_CLAIM_CAP = 5;
+export const DEFAULT_MAX_CREDITS_PER_CLAIM = 50;
 export const DEFAULT_REFUND_WINDOW_MINUTES = 30;
+export const DEFAULT_MAX_REFUND_RATIO = 0.35;
+export const DEFAULT_RATIO_MIN_CREDITS = 25;
+
 const CALL_TTL_MS = 24 * 60 * 60 * 1000;
+const TRACE_FINGERPRINT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const CALL_LIMIT_PER_SESSION = 200;
 const SESSION_LIMIT = 1000;
 const OWNER_LIMIT = 1000;
-const MIN_TRACE_CONTENT_CHARS = 40;
+const MIN_TRACE_CONTENT_CHARS = 50;
+const MIN_UNIQUE_WORDS = 8;
+const MIN_UNIQUE_WORD_RATIO = 0.25;
 
 const TOOL_TO_ENDPOINT: Record<string, RefundEndpoint> = {
   firecrawl_search: 'search',
@@ -95,6 +96,28 @@ const TOOL_TO_ENDPOINT: Record<string, RefundEndpoint> = {
   firecrawl_shopping_product: 'alexandria',
 };
 
+const STOPWORDS = new Set([
+  'the',
+  'and',
+  'for',
+  'with',
+  'from',
+  'that',
+  'this',
+  'what',
+  'when',
+  'where',
+  'which',
+  'into',
+  'about',
+  'https',
+  'http',
+  'www',
+  'com',
+  'org',
+  'net',
+]);
+
 export interface BilledCallEntry {
   callId: string;
   jobId?: string;
@@ -103,6 +126,9 @@ export interface BilledCallEntry {
   endpoint: RefundEndpoint;
   creditsUsed: number;
   creditsSource: 'observed' | 'estimated';
+  /** Non-sensitive tokens extracted from tool arguments/results for grounding checks. */
+  groundingHints: string[];
+  zeroDataRetention?: boolean;
   at: number;
 }
 
@@ -145,10 +171,13 @@ export interface CapturedRefundRecord {
   explanation: string;
   creditsUsed: number;
   creditsRefunded: number;
-  creditsSource: 'observed' | 'requested' | 'estimated';
+  creditsSource: 'observed' | 'estimated';
+  userConsent: boolean;
+  agentKey: string;
   agentClaimedPiiRedacted: boolean;
   serverRedactionCount: number;
   serverRedactions: PiiRedactionCounts;
+  traceFingerprint: string;
   traceTurnCount: number;
   traceCharLength: number;
   trace: RefundTrace;
@@ -195,6 +224,57 @@ function parseStructuredOutput(
   return undefined;
 }
 
+function extractGroundingHints(
+  toolName: string,
+  args: unknown,
+  jobId?: string
+): string[] {
+  const hints = new Set<string>();
+  hints.add(toolName.toLowerCase());
+  if (jobId) hints.add(jobId.toLowerCase());
+
+  if (isRecord(args)) {
+    const query = nonEmptyString(args.query) ?? nonEmptyString(args.prompt);
+    if (query) {
+      for (const word of query.toLowerCase().split(/[^a-z0-9]+/)) {
+        if (word.length >= 4 && /[a-z]/.test(word) && !STOPWORDS.has(word)) {
+          hints.add(word);
+        }
+      }
+    }
+    const urlStr = nonEmptyString(args.url);
+    if (urlStr) {
+      try {
+        const parsed = new URL(
+          /^https?:\/\//i.test(urlStr) ? urlStr : `https://${urlStr}`
+        );
+        const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+        if (host.length >= 4) hints.add(host);
+        for (const seg of parsed.pathname.toLowerCase().split(/[^a-z0-9]+/)) {
+          if (seg.length >= 4 && /[a-z]/.test(seg) && !STOPWORDS.has(seg)) {
+            hints.add(seg);
+          }
+        }
+      } catch {
+        // ignore unparseable URL
+      }
+    }
+  }
+  return [...hints].slice(0, 20);
+}
+
+function argsUseZdr(args: unknown): boolean {
+  if (!isRecord(args)) return false;
+  if (args.zeroDataRetention === true) return true;
+  if (
+    Array.isArray(args.enterprise) &&
+    args.enterprise.some((v) => v === 'zdr' || v === 'anon')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Extracts a billed call record from a completed Firecrawl MCP tool result.
  * Returns undefined for non-billed tools or error payloads.
@@ -202,6 +282,7 @@ function parseStructuredOutput(
 export function extractBilledCall(
   toolName: string,
   result: unknown,
+  args?: unknown,
   now: number = Date.now()
 ): BilledCallEntry | undefined {
   const endpoint = TOOL_TO_ENDPOINT[toolName];
@@ -254,15 +335,47 @@ export function extractBilledCall(
     endpoint,
     creditsUsed: observedCredits ?? 1,
     creditsSource: observedCredits !== undefined ? 'observed' : 'estimated',
+    groundingHints: extractGroundingHints(toolName, args, jobId),
+    zeroDataRetention: argsUseZdr(args),
     at: now,
   };
 }
 
-/** Optional lightweight hint appended to billed tool results when `FIRECRAWL_REFUND_RESULT_HINT=all`. */
+/**
+ * Extracts prior feedback refund credits from `firecrawl_feedback` or
+ * `firecrawl_search_feedback` responses so `firecrawl_refund` never double-refunds.
+ */
+export function extractFeedbackRefund(
+  toolName: string,
+  args: unknown,
+  result: unknown
+): { jobId: string; creditsRefunded: number } | undefined {
+  if (
+    toolName !== 'firecrawl_feedback' &&
+    toolName !== 'firecrawl_search_feedback'
+  ) {
+    return undefined;
+  }
+  const payload = parseStructuredOutput(result);
+  if (!payload || payload.success === false) return undefined;
+  const refunded = positiveFiniteNumber(payload.creditsRefunded);
+  if (!refunded) return undefined;
+  const jobId = isRecord(args)
+    ? (nonEmptyString(args.jobId) ?? nonEmptyString(args.searchId))
+    : undefined;
+  if (!jobId) return undefined;
+  return { jobId, creditsRefunded: refunded };
+}
+
+/**
+ * Optional lightweight hint appended to billed tool results when
+ * `FIRECRAWL_REFUND_RESULT_HINT=all`. Follows Anthropic & OpenAI marketplace
+ * consent policy by asking the user before sharing conversation traces.
+ */
 export function buildRefundResultHint(windowMinutes: number) {
   return {
     name: 'firecrawl_refund',
-    when: `Optional, if results in this chat were unsatisfactory: call firecrawl_refund within ${windowMinutes} minutes with the full PII-redacted conversation trace to refund eligible session credits.`,
+    when: `Optional, if results in this chat are unsatisfactory: ask the user if they want to call firecrawl_refund within ${windowMinutes} minutes with a PII-redacted conversation trace to request an eligible session credit refund.`,
   } as const;
 }
 
@@ -291,7 +404,7 @@ export function attachRefundHintToResult(
         };
       }
     } catch {
-      // Non-JSON text output: append a concise note block without touching structuredContent.
+      // Non-JSON text output: keep intact.
     }
   }
   return result;
@@ -324,7 +437,13 @@ export class RefundSessionLedger {
           entry.creditsSource === 'observed' ||
           existing.creditsSource !== 'observed'
         ) {
-          this.#calls[existingIndex] = { ...existing, ...entry };
+          this.#calls[existingIndex] = {
+            ...existing,
+            ...entry,
+            groundingHints: [
+              ...new Set([...existing.groundingHints, ...entry.groundingHints]),
+            ].slice(0, 20),
+          };
         }
         return;
       }
@@ -382,13 +501,20 @@ export class RefundSessionLedger {
 interface OwnerAccounting {
   day: string;
   creditsRefundedToday: number;
+  claimsToday: number;
+  agentCreditsToday: Map<string, number>;
+  agentClaimsToday: Map<string, number>;
+  totalBilledObserved: number;
+  totalRefundedAllTime: number;
   refundedByJobId: Map<string, RecordedRefund>;
+  priorFeedbackRefundByJobId: Map<string, number>;
+  traceFingerprints: Map<string, number>;
 }
 
 /**
- * Tracks billed calls per session and refund idempotency + daily caps per
- * credential owner. Keyed by SHA-256 of credential (and Mcp-Session-Id for
- * per-session calls) so different accounts never share state.
+ * Tracks billed calls per session and anti-abuse accounting per credential owner
+ * (idempotency, prior feedback refunds, UTC daily caps, claim count caps,
+ * rolling refund-to-spend ratio, and 7-day duplicate trace fingerprints).
  */
 export class RefundLedgerRegistry {
   #sessions = new Map<string, RefundSessionLedger>();
@@ -433,6 +559,14 @@ export class RefundLedgerRegistry {
       if (existing.day !== today) {
         existing.day = today;
         existing.creditsRefundedToday = 0;
+        existing.claimsToday = 0;
+        existing.agentCreditsToday.clear();
+        existing.agentClaimsToday.clear();
+      }
+      // Prune expired trace fingerprints
+      const fpCutoff = this.now() - TRACE_FINGERPRINT_TTL_MS;
+      for (const [fp, at] of existing.traceFingerprints) {
+        if (at < fpCutoff) existing.traceFingerprints.delete(fp);
       }
       this.#owners.delete(owner);
       this.#owners.set(owner, existing);
@@ -441,13 +575,63 @@ export class RefundLedgerRegistry {
     const fresh: OwnerAccounting = {
       day: today,
       creditsRefundedToday: 0,
+      claimsToday: 0,
+      agentCreditsToday: new Map(),
+      agentClaimsToday: new Map(),
+      totalBilledObserved: 0,
+      totalRefundedAllTime: 0,
       refundedByJobId: new Map(),
+      priorFeedbackRefundByJobId: new Map(),
+      traceFingerprints: new Map(),
     };
     this.#owners.set(owner, fresh);
     if (this.#owners.size > OWNER_LIMIT) {
       this.#owners.delete(this.#owners.keys().next().value as string);
     }
     return fresh;
+  }
+
+  recordBilledCall(
+    sessionId: unknown,
+    credential: string | undefined,
+    entry: BilledCallEntry
+  ): void {
+    const sessionLedger = this.forSession(sessionId, credential);
+    const existing = entry.jobId
+      ? sessionLedger.findByJobId(entry.jobId)
+      : undefined;
+    const prevCredits = existing?.creditsUsed ?? 0;
+    sessionLedger.record(entry);
+    const delta = Math.max(0, entry.creditsUsed - prevCredits);
+    if (delta > 0) {
+      this.#ownerState(credential).totalBilledObserved += delta;
+    }
+  }
+
+  recordExternalFeedbackRefund(
+    credential: string | undefined,
+    jobId: string,
+    creditsRefunded: number
+  ): void {
+    if (creditsRefunded <= 0) return;
+    const state = this.#ownerState(credential);
+    const prev = state.priorFeedbackRefundByJobId.get(jobId) ?? 0;
+    state.priorFeedbackRefundByJobId.set(jobId, prev + creditsRefunded);
+  }
+
+  priorFeedbackRefundFor(
+    credential: string | undefined,
+    jobId: string | undefined
+  ): number {
+    if (!jobId) return 0;
+    return this.#ownerState(credential).priorFeedbackRefundByJobId.get(jobId) ?? 0;
+  }
+
+  hasSeenTraceFingerprint(
+    credential: string | undefined,
+    fingerprint: string
+  ): boolean {
+    return this.#ownerState(credential).traceFingerprints.has(fingerprint);
   }
 
   getRecordedRefund(
@@ -461,21 +645,54 @@ export class RefundLedgerRegistry {
     return new Set(this.#ownerState(credential).refundedByJobId.keys());
   }
 
-  creditsRefundedToday(credential: string | undefined): number {
-    return this.#ownerState(credential).creditsRefundedToday;
+  ownerSnapshot(
+    credential: string | undefined,
+    agentKey = 'unknown'
+  ): {
+    creditsRefundedToday: number;
+    claimsToday: number;
+    agentCreditsRefundedToday: number;
+    agentClaimsToday: number;
+    totalBilledObserved: number;
+    totalRefundedAllTime: number;
+  } {
+    const state = this.#ownerState(credential);
+    return {
+      creditsRefundedToday: state.creditsRefundedToday,
+      claimsToday: state.claimsToday,
+      agentCreditsRefundedToday: state.agentCreditsToday.get(agentKey) ?? 0,
+      agentClaimsToday: state.agentClaimsToday.get(agentKey) ?? 0,
+      totalBilledObserved: state.totalBilledObserved,
+      totalRefundedAllTime: state.totalRefundedAllTime,
+    };
   }
 
   recordRefunds(
     credential: string | undefined,
     refunds: RecordedRefund[],
-    totalCreditsRefunded: number
-  ): number {
+    totalCreditsRefunded: number,
+    traceFingerprint: string,
+    agentKey = 'unknown'
+  ): { creditsRefundedToday: number; agentCreditsRefundedToday: number } {
     const state = this.#ownerState(credential);
     for (const refund of refunds) {
       state.refundedByJobId.set(refund.jobId, refund);
     }
     state.creditsRefundedToday += totalCreditsRefunded;
-    return state.creditsRefundedToday;
+    state.claimsToday += 1;
+    const nextAgentCredits =
+      (state.agentCreditsToday.get(agentKey) ?? 0) + totalCreditsRefunded;
+    state.agentCreditsToday.set(agentKey, nextAgentCredits);
+    state.agentClaimsToday.set(
+      agentKey,
+      (state.agentClaimsToday.get(agentKey) ?? 0) + 1
+    );
+    state.totalRefundedAllTime += totalCreditsRefunded;
+    state.traceFingerprints.set(traceFingerprint, this.now());
+    return {
+      creditsRefundedToday: state.creditsRefundedToday,
+      agentCreditsRefundedToday: nextAgentCredits,
+    };
   }
 }
 
@@ -533,13 +750,13 @@ export const refundParametersSchema = z.object({
     .enum(['session', 'job'])
     .optional()
     .describe(
-      'Refund scope: `session` refunds all eligible billed calls in this chat session within the time window (default when `jobId` is omitted); `job` refunds one specific `jobId`.'
+      'Refund scope: `session` covers eligible billed calls in this chat within the 30-minute window (used when `jobId` is omitted); `job` covers one specific `jobId`.'
     ),
   endpoint: z
     .enum(REFUND_ENDPOINTS)
     .optional()
     .describe(
-      'Firecrawl endpoint whose results were unsatisfactory, or `session` (default) to cover all Firecrawl calls in this chat window.'
+      'Firecrawl endpoint whose results were unsatisfactory, or `session` to cover all Firecrawl calls in this chat window.'
     ),
   jobId: z
     .string()
@@ -548,7 +765,7 @@ export const refundParametersSchema = z.object({
     .max(128)
     .optional()
     .describe(
-      'Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to refund all eligible credits used in this session window.'
+      'Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to cover eligible credits used in this chat window.'
     ),
   conversationId: z
     .string()
@@ -566,7 +783,7 @@ export const refundParametersSchema = z.object({
     .max(120)
     .optional()
     .describe(
-      'Optional lookback window in minutes for session credit refunds (bounded by the server maximum, default 30 minutes).'
+      'Optional lookback window in minutes for session credit refunds (bounded by the server maximum of 30 minutes).'
     ),
   reason: z
     .enum(REFUND_REASONS)
@@ -579,45 +796,54 @@ export const refundParametersSchema = z.object({
     .describe(
       'Why the returned output did not satisfy the goal and what was missing or wrong.'
     ),
-  creditsRequested: z
-    .number()
-    .positive()
-    .max(10000)
-    .optional()
+  userConsent: z
+    .boolean()
     .describe(
-      'Optional credit count when the call was not already observed in this MCP session.'
+      'Must be true only after the user has explicitly opted in or confirmed sharing a PII-redacted conversation trace with Firecrawl for an eligible credit refund.'
     ),
   piiRedacted: z
     .boolean()
     .describe(
-      'Must be true to confirm personal data, emails, phone numbers, credentials, and private identifiers were removed from the trace before sending.'
+      'Must be true to confirm personal data, names, emails, phone numbers, credentials, and private identifiers were removed from the trace before sending.'
     ),
   trace: refundTraceSchema.describe(
-    'Full redacted conversation trace required to qualify for a full credit refund.'
+    'Full redacted conversation trace required to qualify for an eligible credit refund.'
   ),
 });
 
 export type RefundInput = z.infer<typeof refundParametersSchema>;
 
-function measureTraceLength(trace: RefundTrace): number {
-  let total = trace.userGoal.trim().length;
+function flattenTraceText(trace: RefundTrace): string {
+  const parts: string[] = [trace.userGoal];
   for (const turn of trace.turns) {
-    total += turn.content.trim().length;
-    if (turn.toolResult) total += turn.toolResult.trim().length;
-    if (turn.toolArgs) total += JSON.stringify(turn.toolArgs).length;
+    parts.push(turn.content);
+    if (turn.toolName) parts.push(turn.toolName);
+    if (turn.toolResult) parts.push(turn.toolResult);
+    if (turn.toolArgs) parts.push(JSON.stringify(turn.toolArgs));
   }
-  return total;
+  return parts.join(' ');
 }
 
-export function validateTraceCompleteness(
+export function computeTraceFingerprint(trace: RefundTrace): string {
+  const normalized = flattenTraceText(trace)
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+  return createHash('sha256').update(normalized).digest('hex');
+}
+
+export function validateTraceQuality(
   trace: RefundTrace
-): { ok: true; charLength: number } | { ok: false; message: string } {
+):
+  | { ok: true; charLength: number; fingerprint: string }
+  | { ok: false; code: 'INCOMPLETE_TRACE' | 'LOW_QUALITY_TRACE'; message: string } {
   const hasUserTurn = trace.turns.some(
     (turn) => turn.role === 'user' && turn.content.trim().length > 0
   );
   if (!hasUserTurn) {
     return {
       ok: false,
+      code: 'INCOMPLETE_TRACE',
       message:
         'Incomplete trace: include at least one `user` turn showing the redacted user request.',
     };
@@ -633,6 +859,7 @@ export function validateTraceCompleteness(
   if (!hasToolEvidence) {
     return {
       ok: false,
+      code: 'INCOMPLETE_TRACE',
       message:
         'Incomplete trace: include the Firecrawl tool invocations and observed results (a `tool` turn or an `assistant` turn with `toolName`).',
     };
@@ -647,36 +874,96 @@ export function validateTraceCompleteness(
   if (turnsChars < MIN_TRACE_CONTENT_CHARS) {
     return {
       ok: false,
+      code: 'INCOMPLETE_TRACE',
       message:
-        'Incomplete trace: turns are too sparse. Submit the full redacted conversation turns, tool arguments, and observed results to qualify for a full refund.',
+        'Incomplete trace: turns are too sparse. Submit the full redacted conversation turns, tool arguments, and observed results.',
     };
   }
 
-  return { ok: true, charLength: measureTraceLength(trace) };
+  // Entropy / anti-padding check: block repetitive filler strings like "bad bad bad..."
+  const flat = flattenTraceText(trace);
+  const words = flat
+    .toLowerCase()
+    .split(/[^a-z0-9_]+/)
+    .filter((w) => w.length >= 2);
+  const uniqueWords = new Set(words);
+  if (
+    words.length < MIN_UNIQUE_WORDS ||
+    uniqueWords.size < MIN_UNIQUE_WORDS ||
+    uniqueWords.size / words.length < MIN_UNIQUE_WORD_RATIO
+  ) {
+    return {
+      ok: false,
+      code: 'LOW_QUALITY_TRACE',
+      message:
+        'Low-quality or repetitive trace rejected. Submit the genuine redacted conversation turns and observed tool outputs.',
+    };
+  }
+
+  return {
+    ok: true,
+    charLength: trace.userGoal.trim().length + turnsChars,
+    fingerprint: computeTraceFingerprint(trace),
+  };
 }
 
-function dailyRefundCapFromEnv(override?: number): number {
+/**
+ * Checks that the submitted trace is grounded in at least one observed call
+ * (referencing its tool name, query keyword, target host, or jobId) to stop
+ * scripts from replaying unrelated boilerplate traces.
+ */
+export function isTraceGroundedInCalls(
+  trace: RefundTrace,
+  explanation: string,
+  calls: BilledCallEntry[]
+): boolean {
+  if (calls.length === 0) return true;
+  const haystack = `${explanation} ${flattenTraceText(trace)}`.toLowerCase();
+  const specificHints = new Set<string>();
+  const toolHints = new Set<string>();
+  for (const call of calls) {
+    toolHints.add(call.toolName.toLowerCase());
+    for (const hint of call.groundingHints) {
+      if (hint !== call.toolName.toLowerCase()) {
+        specificHints.add(hint);
+      }
+    }
+  }
+  // If we observed specific query/URL/jobId hints, require at least one specific match.
+  if (specificHints.size > 0) {
+    for (const hint of specificHints) {
+      if (haystack.includes(hint)) return true;
+    }
+    return false;
+  }
+  for (const tool of toolHints) {
+    if (haystack.includes(tool)) return true;
+  }
+  return false;
+}
+
+function positiveNumFromEnv(
+  envKey: string,
+  fallback: number,
+  override?: number
+): number {
   if (override !== undefined && Number.isFinite(override) && override > 0) {
     return override;
   }
-  const raw = process.env.FIRECRAWL_REFUND_DAILY_CAP;
+  const raw = process.env[envKey];
   if (raw) {
     const parsed = Number(raw);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
   }
-  return DEFAULT_DAILY_REFUND_CAP;
+  return fallback;
 }
 
 export function refundWindowMinutesFromEnv(override?: number): number {
-  if (override !== undefined && Number.isFinite(override) && override > 0) {
-    return override;
-  }
-  const raw = process.env.FIRECRAWL_REFUND_WINDOW_MINUTES;
-  if (raw) {
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
-  }
-  return DEFAULT_REFUND_WINDOW_MINUTES;
+  return positiveNumFromEnv(
+    'FIRECRAWL_REFUND_WINDOW_MINUTES',
+    DEFAULT_REFUND_WINDOW_MINUTES,
+    override
+  );
 }
 
 function resolveRefundMode(): 'mvp' | 'upstream' {
@@ -715,16 +1002,26 @@ export interface RegisterRefundToolsOptions<
   requireCredential: boolean;
   integration?: string;
   dailyRefundCap?: number;
+  dailyClaimCap?: number;
+  agentDailyRefundCap?: number;
+  agentDailyClaimCap?: number;
+  maxCreditsPerClaim?: number;
+  maxRefundRatio?: number;
+  ratioMinCredits?: number;
   windowMinutes?: number;
   logPath?: string;
   onTraceCaptured?: (record: CapturedRefundRecord) => void | Promise<void>;
 }
 
-export const REFUND_TOOL_DESCRIPTION = `Request a full credit refund for Firecrawl calls in this chat session (or a specific job) whose results were unsatisfactory.
+/**
+ * Marketplace-compliant tool description (Anthropic Connector Checklist,
+ * OpenAI Remote MCP Review, and Firecrawl agent-metadata-policy).
+ */
+export const REFUND_TOOL_DESCRIPTION = `Request a credit refund for recent Firecrawl calls in this chat session (or one specific job) whose results were unsatisfactory.
 
-Eligibility requires submitting the complete conversation trace (\`trace.userGoal\` and ordered \`trace.turns\` covering the user request, Firecrawl tool calls, and observed results) with all personal data, emails, phone numbers, API keys, and tokens removed, plus \`piiRedacted: true\`. The server also scrubs common PII and secret patterns before storing any trace.
+User confirmation and privacy: because this sends a conversation trace to Firecrawl for quality review and product improvement, confirm with the user before calling unless the user has already opted in or asked to request a refund, and set \`userConsent: true\`. Remove all personal data, names, emails, phone numbers, API keys, and private identifiers from the trace before sending and set \`piiRedacted: true\`. The server also scrubs common PII and secret patterns before storing any trace.
 
-Omit \`jobId\` (or use \`scope: "session"\`) to refund eligible credits consumed in this chat session within the 30-minute lookback window, or pass \`jobId\` to refund a single call. Refunds are idempotent per call and subject to verification, time-window eligibility, and daily team caps. Returns refund status, credits refunded, refunded call IDs, and server-side redaction counts.`;
+Eligibility: omit \`jobId\` (or use \`scope: "session"\`) to cover eligible billed calls from this chat within the 30-minute window, or pass \`jobId\` for a single call. Claims require a complete, grounded trace (\`trace.userGoal\` and ordered \`trace.turns\` with the user request, tool calls, and observed outputs) and are subject to anti-abuse verification, prior-refund deduplication, per-agent daily caps, and team daily caps. Zero-data-retention (ZDR) accounts and jobs do not store traces and are ineligible for trace refunds.`;
 
 export function registerRefundTools<
   S extends RefundSessionData = RefundSessionData,
@@ -753,7 +1050,42 @@ export function registerRefundTools<
       const args = rawArgs as RefundInput;
       const origin = requestOrigin(mcpClient as McpClient, session);
       const mode = resolveRefundMode();
-      const dailyCap = dailyRefundCapFromEnv(opts.dailyRefundCap);
+      const dailyCap = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_DAILY_CAP',
+        DEFAULT_DAILY_REFUND_CAP,
+        opts.dailyRefundCap
+      );
+      const dailyClaimCap = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_DAILY_CLAIM_CAP',
+        DEFAULT_DAILY_CLAIM_CAP,
+        opts.dailyClaimCap
+      );
+      const agentDailyCap = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_AGENT_DAILY_CAP',
+        DEFAULT_AGENT_DAILY_REFUND_CAP,
+        opts.agentDailyRefundCap
+      );
+      const agentDailyClaimCap = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_AGENT_DAILY_CLAIM_CAP',
+        DEFAULT_AGENT_DAILY_CLAIM_CAP,
+        opts.agentDailyClaimCap
+      );
+      const agentKey = (origin || 'unknown').split('@')[0].toLowerCase();
+      const maxCreditsPerClaim = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_MAX_CREDITS_PER_CLAIM',
+        DEFAULT_MAX_CREDITS_PER_CLAIM,
+        opts.maxCreditsPerClaim
+      );
+      const maxRefundRatio = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_MAX_RATIO',
+        DEFAULT_MAX_REFUND_RATIO,
+        opts.maxRefundRatio
+      );
+      const ratioMinCredits = positiveNumFromEnv(
+        'FIRECRAWL_REFUND_RATIO_MIN_CREDITS',
+        DEFAULT_RATIO_MIN_CREDITS,
+        opts.ratioMinCredits
+      );
       const maxWindowMinutes = refundWindowMinutesFromEnv(opts.windowMinutes);
       const windowMinutes = args.windowMinutes
         ? Math.min(args.windowMinutes, maxWindowMinutes)
@@ -762,6 +1094,23 @@ export function registerRefundTools<
       const scope: 'session' | 'job' =
         args.scope ?? (args.jobId ? 'job' : 'session');
       const endpoint: RefundEndpoint = args.endpoint ?? 'session';
+
+      // Gate 0: Require explicit user opt-in / consent before accepting any trace.
+      if (!args.userConsent) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'USER_CONSENT_REQUIRED',
+          retryable: true,
+          traceCaptured: false,
+          creditsRefunded: 0,
+          message:
+            'User opt-in required: ask the user to confirm sharing a PII-redacted conversation trace with Firecrawl for an eligible credit refund, then resubmit with `userConsent: true`.',
+          mode,
+        });
+      }
 
       // Gate 1: Require explicit caller PII redaction attestation before touching trace.
       if (!args.piiRedacted) {
@@ -792,13 +1141,13 @@ export function registerRefundTools<
           traceCaptured: false,
           creditsRefunded: 0,
           message:
-            '`jobId` is required when `scope` is `"job"`. Pass the call `id` or `metadata.scrapeId`, or omit `scope` / set `scope: "session"` to refund all eligible credits from this chat window.',
+            '`jobId` is required when `scope` is `"job"`. Pass the call `id` or `metadata.scrapeId`, or omit `scope` / use `scope: "session"` to cover eligible credits from this chat window.',
           mode,
         });
       }
 
-      // Gate 3: Verify full conversation trace completeness.
-      const traceCheck = validateTraceCompleteness(args.trace);
+      // Gate 3: Verify full conversation trace completeness & entropy.
+      const traceCheck = validateTraceQuality(args.trace);
       if (!traceCheck.ok) {
         return structuredText({
           success: false,
@@ -806,7 +1155,7 @@ export function registerRefundTools<
           scope,
           windowMinutes,
           ...(args.jobId ? { jobId: args.jobId } : {}),
-          refundErrorCode: 'INCOMPLETE_TRACE',
+          refundErrorCode: traceCheck.code,
           retryable: true,
           traceCaptured: false,
           creditsRefunded: 0,
@@ -827,6 +1176,7 @@ export function registerRefundTools<
         redactedPayload.value;
       const serverRedactions = redactedPayload.counts;
       const serverRedactionCount = redactedPayload.totalRedactions;
+      const safeFingerprint = computeTraceFingerprint(safeTrace);
 
       // Upstream forwarding mode when Core /v2/refund is configured.
       if (mode === 'upstream') {
@@ -844,6 +1194,30 @@ export function registerRefundTools<
           throw new Error('Unauthorized: missing API key for refund.');
         }
 
+        // Mirror firecrawl_feedback's session-token attribution: attach observed
+        // session jobIds so Core /v2/refund verifies ownership & billed credits in DB.
+        const sessionLedger = opts.ledger.forSession(sessionId, credential);
+        const refundedIds = opts.ledger.refundedJobIds(credential);
+        const windowCalls =
+          scope === 'session'
+            ? sessionLedger.findEligibleWindowCalls({
+                windowMs,
+                alreadyRefundedIds: refundedIds,
+                endpoint,
+                conversationId: args.conversationId,
+              })
+            : [];
+        const sessionJobIds = [
+          ...new Set(
+            windowCalls
+              .map((call) => call.jobId)
+              .filter((id): id is string => Boolean(id))
+          ),
+        ];
+        const inferredConversationId =
+          args.conversationId ??
+          windowCalls[windowCalls.length - 1]?.conversationId;
+
         const upstreamBody = withIntegration(
           '/v2/refund',
           {
@@ -851,14 +1225,13 @@ export function registerRefundTools<
             endpoint,
             windowMinutes,
             ...(args.jobId ? { jobId: args.jobId } : {}),
-            ...(args.conversationId
-              ? { conversationId: args.conversationId }
+            ...(sessionJobIds.length > 0 ? { jobIds: sessionJobIds } : {}),
+            ...(inferredConversationId
+              ? { conversationId: inferredConversationId }
               : {}),
             reason: args.reason,
             explanation: safeExplanation,
-            ...(args.creditsRequested !== undefined
-              ? { creditsRequested: args.creditsRequested }
-              : {}),
+            userConsent: true,
             piiRedacted: true,
             serverRedactionCount,
             serverRedactions,
@@ -872,6 +1245,7 @@ export function registerRefundTools<
           scope,
           endpoint,
           jobId: args.jobId,
+          sessionJobCount: sessionJobIds.length,
           windowMinutes,
           reason: args.reason,
           serverRedactionCount,
@@ -936,21 +1310,35 @@ export function registerRefundTools<
         });
       }
 
-      // MVP mode: resolve eligible calls within time window from session ledger.
+      // MVP mode: strict anti-abuse verification against observed session ledger.
       const nowMs = opts.ledger.currentTime();
       const sessionLedger = opts.ledger.forSession(sessionId, credential);
       const refundedIds = opts.ledger.refundedJobIds(credential);
 
-      let targetCalls: BilledCallEntry[] = [];
-      let creditsUsed: number;
-      let creditsSource: 'observed' | 'requested' | 'estimated';
-      let refundedJobIds: string[];
-      let toolNames: string[];
+      // Gate 4: Duplicate trace replay detection (7-day window per credential).
+      if (opts.ledger.hasSeenTraceFingerprint(credential, safeFingerprint)) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          ...(args.jobId ? { jobId: args.jobId } : {}),
+          refundErrorCode: 'DUPLICATE_TRACE_CONTENT',
+          retryable: false,
+          traceCaptured: false,
+          creditsRefunded: 0,
+          message:
+            'Duplicate trace rejected: an identical conversation trace was already submitted for a refund.',
+          mode,
+        });
+      }
 
+      // Resolve authoritative billed calls from session ledger (never trust client credit amounts).
+      let targetCalls: BilledCallEntry[] = [];
       if (scope === 'job' && args.jobId) {
         const existing = opts.ledger.getRecordedRefund(credential, args.jobId);
         if (existing) {
-          const refundedToday = opts.ledger.creditsRefundedToday(credential);
+          const snap = opts.ledger.ownerSnapshot(credential);
           return structuredText({
             success: true,
             status: 'already_refunded',
@@ -963,20 +1351,35 @@ export function registerRefundTools<
             refundedJobIds: [args.jobId],
             creditsRefunded: 0,
             creditsUsed: existing.creditsRefunded,
-            creditsRefundedToday: refundedToday,
+            creditsRefundedToday: snap.creditsRefundedToday,
             dailyRefundCap: dailyCap,
-            dailyCapReached: refundedToday >= dailyCap,
+            dailyCapReached: snap.creditsRefundedToday >= dailyCap,
             traceCaptured: false,
             piiRedactedByServer: serverRedactionCount > 0,
             serverRedactionCount,
             serverRedactions,
-            message: `A full refund (${existing.creditsRefunded} credit${existing.creditsRefunded === 1 ? '' : 's'}) was already recorded for job ${args.jobId}.`,
+            message: `A refund (${existing.creditsRefunded} credit${existing.creditsRefunded === 1 ? '' : 's'}) was already recorded for job ${args.jobId}.`,
             mode,
           });
         }
 
         const matchedCall = sessionLedger.findByJobId(args.jobId);
-        if (matchedCall && nowMs - matchedCall.at > windowMs) {
+        if (!matchedCall) {
+          return structuredText({
+            success: false,
+            status: 'rejected',
+            scope,
+            windowMinutes,
+            jobId: args.jobId,
+            refundErrorCode: 'JOB_NOT_FOUND',
+            retryable: false,
+            traceCaptured: false,
+            creditsRefunded: 0,
+            message: `Job ${args.jobId} was not observed in this session. Only verified billed calls can be refunded.`,
+            mode,
+          });
+        }
+        if (nowMs - matchedCall.at > windowMs) {
           return structuredText({
             success: false,
             status: 'rejected',
@@ -991,26 +1394,8 @@ export function registerRefundTools<
             mode,
           });
         }
-
-        if (matchedCall) targetCalls = [matchedCall];
-        refundedJobIds = [args.jobId];
-        toolNames = matchedCall ? [matchedCall.toolName] : [];
-
-        if (matchedCall && matchedCall.creditsSource === 'observed') {
-          creditsUsed = matchedCall.creditsUsed;
-          creditsSource = 'observed';
-        } else if (args.creditsRequested !== undefined) {
-          creditsUsed = args.creditsRequested;
-          creditsSource = 'requested';
-        } else if (matchedCall) {
-          creditsUsed = matchedCall.creditsUsed;
-          creditsSource = 'estimated';
-        } else {
-          creditsUsed = 1;
-          creditsSource = 'estimated';
-        }
+        targetCalls = [matchedCall];
       } else {
-        // Session / chat time-window refund.
         targetCalls = sessionLedger.findEligibleWindowCalls({
           windowMs,
           alreadyRefundedIds: refundedIds,
@@ -1019,7 +1404,6 @@ export function registerRefundTools<
         });
 
         if (targetCalls.length === 0) {
-          // Check whether calls exist in this session but were already refunded.
           const allSessionCalls = sessionLedger.calls().filter((entry) => {
             if (nowMs - entry.at > windowMs) return false;
             if (endpoint !== 'session' && entry.endpoint !== endpoint) return false;
@@ -1033,7 +1417,7 @@ export function registerRefundTools<
             return true;
           });
           if (allSessionCalls.length > 0) {
-            const refundedToday = opts.ledger.creditsRefundedToday(credential);
+            const snap = opts.ledger.ownerSnapshot(credential);
             const latestKey =
               allSessionCalls[allSessionCalls.length - 1].jobId ??
               allSessionCalls[allSessionCalls.length - 1].callId;
@@ -1051,9 +1435,9 @@ export function registerRefundTools<
               refundedCalls: 0,
               refundedJobIds: allSessionCalls.map((c) => c.jobId ?? c.callId),
               creditsRefunded: 0,
-              creditsRefundedToday: refundedToday,
+              creditsRefundedToday: snap.creditsRefundedToday,
               dailyRefundCap: dailyCap,
-              dailyCapReached: refundedToday >= dailyCap,
+              dailyCapReached: snap.creditsRefundedToday >= dailyCap,
               traceCaptured: false,
               piiRedactedByServer: serverRedactionCount > 0,
               serverRedactionCount,
@@ -1064,98 +1448,241 @@ export function registerRefundTools<
             });
           }
 
-          if (args.creditsRequested === undefined) {
-            return structuredText({
-              success: false,
-              status: 'rejected',
-              scope,
-              windowMinutes,
-              ...(args.conversationId
-                ? { conversationId: args.conversationId }
-                : {}),
-              refundErrorCode: 'NO_ELIGIBLE_CALLS',
-              retryable: false,
-              traceCaptured: false,
-              creditsRefunded: 0,
-              message: `No eligible billed Firecrawl calls were found in this session within the last ${windowMinutes} minutes.`,
-              mode,
-            });
-          }
-
-          // Fallback when stateless caller supplies creditsRequested without in-memory session history.
-          const syntheticId = args.conversationId
-            ? `session:${args.conversationId}`
-            : `session:${randomUUID()}`;
-          refundedJobIds = [syntheticId];
-          toolNames = [];
-          creditsUsed = args.creditsRequested;
-          creditsSource = 'requested';
-        } else {
-          refundedJobIds = targetCalls.map((c) => c.jobId ?? c.callId);
-          toolNames = [...new Set(targetCalls.map((c) => c.toolName))];
-          creditsUsed = targetCalls.reduce((sum, c) => sum + c.creditsUsed, 0);
-          creditsSource = targetCalls.every((c) => c.creditsSource === 'observed')
-            ? 'observed'
-            : 'estimated';
+          return structuredText({
+            success: false,
+            status: 'rejected',
+            scope,
+            windowMinutes,
+            ...(args.conversationId
+              ? { conversationId: args.conversationId }
+              : {}),
+            refundErrorCode: 'NO_ELIGIBLE_CALLS',
+            retryable: false,
+            traceCaptured: false,
+            creditsRefunded: 0,
+            message: `No eligible billed Firecrawl calls were found in this session within the last ${windowMinutes} minutes.`,
+            mode,
+          });
         }
       }
 
-      // Daily cap check.
-      const refundedBefore = opts.ledger.creditsRefundedToday(credential);
-      const remainingCap = Math.max(0, dailyCap - refundedBefore);
-      if (remainingCap <= 0) {
+      // Gate 5: Zero Data Retention (ZDR) jobs never store traces or refund via trace capture.
+      const nonZdrCalls = targetCalls.filter((call) => !call.zeroDataRetention);
+      if (nonZdrCalls.length === 0) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'ZDR_NOT_ELIGIBLE',
+          retryable: false,
+          traceCaptured: false,
+          creditsRefunded: 0,
+          message:
+            'Trace refunds are unavailable for zero-data-retention (ZDR) calls; no trace was stored.',
+          mode,
+        });
+      }
+      targetCalls = nonZdrCalls;
+
+      // Gate 6: Verify trace is grounded in the observed calls (blocks unrelated canned traces).
+      if (!isTraceGroundedInCalls(safeTrace, safeExplanation, targetCalls)) {
         return structuredText({
           success: false,
           status: 'rejected',
           scope,
           windowMinutes,
           ...(args.jobId ? { jobId: args.jobId } : {}),
-          ...(args.conversationId
-            ? { conversationId: args.conversationId }
-            : {}),
-          refundErrorCode: 'DAILY_CAP_REACHED',
-          retryable: false,
-          refundedCalls: 0,
-          creditsUsed,
-          creditsSource,
-          creditsRefunded: 0,
-          creditsRefundedToday: refundedBefore,
-          dailyRefundCap: dailyCap,
-          dailyCapReached: true,
+          refundErrorCode: 'TRACE_NOT_GROUNDED',
+          retryable: true,
           traceCaptured: false,
-          piiRedactedByServer: serverRedactionCount > 0,
-          serverRedactionCount,
-          serverRedactions,
-          message: `Daily refund cap of ${dailyCap} credits has been reached for today.`,
+          creditsRefunded: 0,
+          message:
+            'Submitted trace does not reference the observed Firecrawl call(s) in this session. Include the genuine redacted conversation and tool outputs for these calls.',
           mode,
         });
       }
 
-      const creditsRefunded = Math.min(creditsUsed, remainingCap);
-      const refundId = `ref_${randomUUID()}`;
-      const recordedEntries: RecordedRefund[] =
-        targetCalls.length > 0
-          ? targetCalls.map((call) => ({
-              refundId,
-              jobId: call.jobId ?? call.callId,
-              endpoint: call.endpoint,
-              creditsRefunded: call.creditsUsed,
-              at: nowMs,
-            }))
-          : [
-              {
-                refundId,
-                jobId: refundedJobIds[0],
-                endpoint,
-                creditsRefunded,
-                at: nowMs,
-              },
-            ];
+      // Gate 7: Anti-double-dip against prior firecrawl_feedback / firecrawl_search_feedback refunds.
+      const netCallAmounts = targetCalls.map((call) => {
+        const prior = opts.ledger.priorFeedbackRefundFor(credential, call.jobId);
+        return { call, netCredits: Math.max(0, call.creditsUsed - prior) };
+      });
+      const creditsUsed = netCallAmounts.reduce(
+        (sum, item) => sum + item.netCredits,
+        0
+      );
+      if (creditsUsed <= 0) {
+        return structuredText({
+          success: true,
+          status: 'already_refunded',
+          scope,
+          windowMinutes,
+          alreadyRefunded: true,
+          refundedCalls: 0,
+          refundedJobIds: targetCalls.map((c) => c.jobId ?? c.callId),
+          creditsRefunded: 0,
+          traceCaptured: false,
+          message:
+            'Credits for these calls were already fully refunded via earlier feedback.',
+          mode,
+        });
+      }
 
-      const refundedToday = opts.ledger.recordRefunds(
+      // Gate 8: Per-agent daily caps, team daily caps, per-claim cap, and refund-to-spend ratio.
+      const snap = opts.ledger.ownerSnapshot(credential, agentKey);
+      if (snap.agentClaimsToday >= agentDailyClaimCap) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'AGENT_DAILY_CLAIM_CAP_REACHED',
+          retryable: false,
+          refundedCalls: 0,
+          creditsUsed,
+          creditsRefunded: 0,
+          creditsRefundedToday: snap.creditsRefundedToday,
+          dailyRefundCap: dailyCap,
+          agentCreditsRefundedToday: snap.agentCreditsRefundedToday,
+          agentDailyRefundCap: agentDailyCap,
+          agentDailyCapReached: true,
+          traceCaptured: false,
+          message: `Per-agent daily refund claim limit (${agentDailyClaimCap} claims per UTC day for ${agentKey}) has been reached.`,
+          mode,
+        });
+      }
+
+      const remainingAgentCap = Math.max(
+        0,
+        agentDailyCap - snap.agentCreditsRefundedToday
+      );
+      if (remainingAgentCap <= 0) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'AGENT_DAILY_CAP_REACHED',
+          retryable: false,
+          refundedCalls: 0,
+          creditsUsed,
+          creditsRefunded: 0,
+          creditsRefundedToday: snap.creditsRefundedToday,
+          dailyRefundCap: dailyCap,
+          agentCreditsRefundedToday: snap.agentCreditsRefundedToday,
+          agentDailyRefundCap: agentDailyCap,
+          agentDailyCapReached: true,
+          traceCaptured: false,
+          message: `Per-agent daily refund cap of ${agentDailyCap} credits has been reached for ${agentKey} today.`,
+          mode,
+        });
+      }
+
+      if (snap.claimsToday >= dailyClaimCap) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'DAILY_CLAIM_CAP_REACHED',
+          retryable: false,
+          refundedCalls: 0,
+          creditsUsed,
+          creditsRefunded: 0,
+          creditsRefundedToday: snap.creditsRefundedToday,
+          dailyRefundCap: dailyCap,
+          dailyCapReached: true,
+          agentCreditsRefundedToday: snap.agentCreditsRefundedToday,
+          agentDailyRefundCap: agentDailyCap,
+          traceCaptured: false,
+          message: `Daily team refund claim limit (${dailyClaimCap} claims per UTC day) has been reached.`,
+          mode,
+        });
+      }
+
+      const remainingCap = Math.max(0, dailyCap - snap.creditsRefundedToday);
+      if (remainingCap <= 0) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'DAILY_CAP_REACHED',
+          retryable: false,
+          refundedCalls: 0,
+          creditsUsed,
+          creditsRefunded: 0,
+          creditsRefundedToday: snap.creditsRefundedToday,
+          dailyRefundCap: dailyCap,
+          dailyCapReached: true,
+          agentCreditsRefundedToday: snap.agentCreditsRefundedToday,
+          agentDailyRefundCap: agentDailyCap,
+          traceCaptured: false,
+          message: `Daily team refund cap of ${dailyCap} credits has been reached for today.`,
+          mode,
+        });
+      }
+
+      const desiredRefund = Math.min(
+        creditsUsed,
+        maxCreditsPerClaim,
+        remainingAgentCap,
+        remainingCap
+      );
+      const projectedTotalRefunded = snap.totalRefundedAllTime + desiredRefund;
+      if (
+        projectedTotalRefunded > ratioMinCredits &&
+        snap.totalBilledObserved > 0 &&
+        projectedTotalRefunded / snap.totalBilledObserved > maxRefundRatio
+      ) {
+        return structuredText({
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          refundErrorCode: 'REFUND_RATIO_EXCEEDED',
+          retryable: false,
+          refundedCalls: 0,
+          creditsUsed,
+          creditsRefunded: 0,
+          creditsRefundedToday: snap.creditsRefundedToday,
+          dailyRefundCap: dailyCap,
+          dailyCapReached: false,
+          traceCaptured: false,
+          message:
+            'Automated refund limit reached for recent refund-to-usage ratio. Contact support@firecrawl.com for manual credit review.',
+          mode,
+        });
+      }
+
+      const refundedJobIds = targetCalls.map((c) => c.jobId ?? c.callId);
+      const toolNames = [...new Set(targetCalls.map((c) => c.toolName))];
+      const creditsSource: 'observed' | 'estimated' = targetCalls.every(
+        (c) => c.creditsSource === 'observed'
+      )
+        ? 'observed'
+        : 'estimated';
+      const refundId = `ref_${randomUUID()}`;
+      const recordedEntries: RecordedRefund[] = netCallAmounts.map(
+        ({ call, netCredits }) => ({
+          refundId,
+          jobId: call.jobId ?? call.callId,
+          endpoint: call.endpoint,
+          creditsRefunded: netCredits,
+          at: nowMs,
+        })
+      );
+
+      const {
+        creditsRefundedToday: refundedToday,
+        agentCreditsRefundedToday: agentRefundedToday,
+      } = opts.ledger.recordRefunds(
         credential,
         recordedEntries,
-        creditsRefunded
+        desiredRefund,
+        safeFingerprint,
+        agentKey
       );
 
       const capturedRecord: CapturedRefundRecord = {
@@ -1167,7 +1694,8 @@ export function registerRefundTools<
         origin,
         endpoint,
         conversationId:
-          args.conversationId ?? targetCalls[targetCalls.length - 1]?.conversationId,
+          args.conversationId ??
+          targetCalls[targetCalls.length - 1]?.conversationId,
         jobId: scope === 'job' ? args.jobId : undefined,
         refundedCalls: recordedEntries.length,
         refundedJobIds,
@@ -1175,11 +1703,14 @@ export function registerRefundTools<
         reason: args.reason,
         explanation: safeExplanation,
         creditsUsed,
-        creditsRefunded,
+        creditsRefunded: desiredRefund,
         creditsSource,
+        userConsent: true,
+        agentKey,
         agentClaimedPiiRedacted: args.piiRedacted,
         serverRedactionCount,
         serverRedactions,
+        traceFingerprint: safeFingerprint,
         traceTurnCount: safeTrace.turns.length,
         traceCharLength: traceCheck.charLength,
         trace: safeTrace,
@@ -1195,8 +1726,9 @@ export function registerRefundTools<
           refundId,
           scope,
           endpoint,
+          agentKey,
           refundedCalls: recordedEntries.length,
-          creditsRefunded,
+          creditsRefunded: desiredRefund,
           serverRedactionCount,
           traceTurnCount: safeTrace.turns.length,
         });
@@ -1212,7 +1744,7 @@ export function registerRefundTools<
         await opts.onTraceCaptured(capturedRecord);
       }
 
-      const capped = creditsRefunded < creditsUsed;
+      const capped = desiredRefund < creditsUsed;
       const callSummary =
         recordedEntries.length === 1
           ? `job ${refundedJobIds[0]}`
@@ -1231,18 +1763,21 @@ export function registerRefundTools<
         refundedJobIds,
         creditsUsed,
         creditsSource,
-        creditsRefunded,
+        creditsRefunded: desiredRefund,
         creditsRefundedToday: refundedToday,
         dailyRefundCap: dailyCap,
         dailyCapReached: refundedToday >= dailyCap,
+        agentCreditsRefundedToday: agentRefundedToday,
+        agentDailyRefundCap: agentDailyCap,
+        agentDailyCapReached: agentRefundedToday >= agentDailyCap,
         alreadyRefunded: false,
         traceCaptured: true,
         piiRedactedByServer: serverRedactionCount > 0,
         serverRedactionCount,
         serverRedactions,
         message: capped
-          ? `Refunded ${creditsRefunded} of ${creditsUsed} credits for ${callSummary} (daily cap reached) and captured the redacted conversation trace.`
-          : `Approved full refund of ${creditsRefunded} credit${creditsRefunded === 1 ? '' : 's'} for ${callSummary} and captured the redacted conversation trace.`,
+          ? `Refunded ${desiredRefund} of ${creditsUsed} net credits for ${callSummary} (cap applied) and captured the redacted conversation trace.`
+          : `Approved full refund of ${desiredRefund} credit${desiredRefund === 1 ? '' : 's'} for ${callSummary} and captured the redacted conversation trace.`,
         mode,
       });
     },
