@@ -991,12 +991,18 @@ export function createFirecrawlMcpServer(
         const result = await reported(tool.name, session, () =>
           runWithCredentialRecovery(() => execute(args, context), requestId, session)
         );
-        const outbound = resolveOutbound(session);
-        const billed = extractBilledCall(tool.name, result, args);
-        if (billed) {
-          refundLedger.recordBilledCall(context.sessionId, outbound.credential, billed);
+        // Refund bookkeeping only runs with the refund tool enabled, and it
+        // never fails a tool call that already succeeded.
+        if (!config.refundEndpoint) return result;
+        try {
+          const billed = extractBilledCall(tool.name, result, args);
+          if (!billed) return result;
+          refundLedger.recordBilledCall(
+            context.sessionId,
+            resolveOutbound(session).credential,
+            billed
+          );
           if (
-            config.refundEndpoint &&
             config.refundResultHint === 'all' &&
             !isKeylessMode(session) &&
             result &&
@@ -1009,6 +1015,8 @@ export function createFirecrawlMcpServer(
               refundWindowMinutesFromEnv(config.refundWindowMinutes)
             ) as typeof result;
           }
+        } catch {
+          // Bookkeeping failures must not surface as tool errors.
         }
         return result;
       },
