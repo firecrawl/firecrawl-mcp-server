@@ -142,6 +142,7 @@ test('firecrawl_refund is off by default, hidden from keyless sessions, and abid
     'conversationId',
     'endpoint',
     'jobId',
+    'jobIds',
     'reason',
     'scope',
     'userConsent',
@@ -226,6 +227,31 @@ test('a consented session claim forwards only observed job IDs, the reason, and 
   assert.equal(repeat.structuredContent.status, 'already_refunded');
   assert.equal(repeat.structuredContent.creditsRefunded, 0);
   assert.equal(received.length, 1);
+});
+
+test('explicit jobIds from earlier results are claimed even when this server process never observed them', async (t) => {
+  const received = [];
+  const apiUrl = await startMockApi(t, mockApiWithRefund(received));
+  const client = await connectHttpMcp(t, {
+    apiUrl,
+    refundEndpoint: true,
+    unstable_hooks: AUTH,
+  });
+  // A fresh process (for example `codex exec resume`) has an empty ledger, so
+  // the agent names the jobs from the results it still has in context.
+  const earlierJobId = '03c467a7-9549-7329-b6cb-6313796f817c';
+  await client.callTool({
+    name: 'firecrawl_search',
+    arguments: { query: 'WidgetCorp enterprise pricing 2026', limit: 2 },
+  });
+  const res = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobIds: [earlierJobId, SEARCH_JOB_ID], reason: 'stale_data', userConsent: true },
+  });
+  assert.equal(res.structuredContent.success, true);
+  assert.equal(received.length, 1);
+  assert.deepEqual(received[0].body.jobIds, [earlierJobId, SEARCH_JOB_ID]);
+  assert.equal(received[0].body.scope, 'session');
 });
 
 test('nothing leaves the session without consent, without observed calls, or for ZDR calls', async (t) => {

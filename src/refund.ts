@@ -419,7 +419,15 @@ export const refundParametersSchema = z.object({
     .max(128)
     .optional()
     .describe(
-      'Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to cover Firecrawl calls observed in this 30-minute session window.'
+      'Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call.'
+    ),
+  jobIds: z
+    .array(z.string().trim().min(1).max(128))
+    .min(1)
+    .max(50)
+    .optional()
+    .describe(
+      'Job IDs of the Firecrawl calls to refund, taken from their results (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`). Pass them when the calls were made earlier in this conversation; calls observed in this session window are included automatically.'
     ),
   conversationId: z
     .string()
@@ -503,7 +511,7 @@ export const REFUND_TOOL_DESCRIPTION = `Request a credit refund for recent Firec
 
 User opt-in: always ask the user in the current turn before calling, even if they agreed earlier in the conversation, and call only after they say yes in that turn, with \`userConsent: true\`. The claim sends only Firecrawl's own job IDs from this session and a failure \`reason\` code. Do not include chat history, prior turns, conversation summaries, task descriptions, user files, personal data, or credentials; there are no fields for them.
 
-Eligibility: omit \`jobId\` (or use \`scope: "session"\`) to cover billed Firecrawl calls observed in this session within the 30-minute window, or pass \`jobId\` for a single call. Firecrawl verifies each job against its own records, deduplicates against prior refunds, and applies per-agent daily caps, team daily caps, and a refund-to-spend ceiling. Zero-data-retention (ZDR) accounts and jobs are ineligible.`;
+Eligibility: pass \`jobIds\` from the results of the Firecrawl calls to refund (their \`id\` or \`metadata.scrapeId\`); calls observed in this session within the 30-minute window are included automatically, so \`jobIds\` can be omitted when every call was made in this session. Pass \`jobId\` for a single call. Firecrawl verifies each job against its own records, deduplicates against prior refunds, and applies per-agent daily caps, team daily caps, and a refund-to-spend ceiling. Zero-data-retention (ZDR) accounts and jobs are ineligible.`;
 
 const UPSTREAM_STRING_FIELDS = [
   'status',
@@ -652,7 +660,8 @@ export function registerRefundTools<
           endpoint,
           conversationId: args.conversationId,
         });
-        if (windowCalls.length === 0) {
+        const explicitIds = [...new Set(args.jobIds ?? [])];
+        if (windowCalls.length === 0 && explicitIds.length === 0) {
           return rejected(
             'NO_ELIGIBLE_CALLS',
             `No billed Firecrawl calls were observed in this session within the last ${windowMinutes} minutes.`,
@@ -660,17 +669,26 @@ export function registerRefundTools<
           );
         }
         const nonZdrCalls = windowCalls.filter((call) => !call.zeroDataRetention);
-        if (nonZdrCalls.length === 0) {
+        const explicitNonZdr = explicitIds.filter(
+          (id) => !sessionLedger.findByJobId(id)?.zeroDataRetention
+        );
+        if (nonZdrCalls.length === 0 && explicitNonZdr.length === 0) {
           return rejected(
             'ZDR_NOT_ELIGIBLE',
             'Refund claims are unavailable for zero-data-retention (ZDR) calls; nothing was sent.',
             false
           );
         }
-        const unrefunded = nonZdrCalls.filter(
-          (call) => !(call.jobId && refundedIds.has(call.jobId))
-        );
-        if (unrefunded.length === 0) {
+        const candidateIds = [
+          ...new Set([
+            ...explicitNonZdr,
+            ...nonZdrCalls
+              .map((call) => call.jobId)
+              .filter((id): id is string => Boolean(id)),
+          ]),
+        ];
+        jobIds = candidateIds.filter((id) => !refundedIds.has(id));
+        if (jobIds.length === 0 && candidateIds.length > 0) {
           return structuredText({
             success: true,
             status: 'already_refunded',
@@ -678,22 +696,13 @@ export function registerRefundTools<
             windowMinutes,
             alreadyRefunded: true,
             refundedCalls: 0,
-            refundedJobIds: nonZdrCalls
-              .map((call) => call.jobId)
-              .filter((id): id is string => Boolean(id)),
+            refundedJobIds: candidateIds,
             creditsRefunded: 0,
             claimRecorded: false,
             message:
-              'All Firecrawl calls in this session window have already been refunded.',
+              'All Firecrawl calls in this claim have already been refunded.',
           });
         }
-        jobIds = [
-          ...new Set(
-            unrefunded
-              .map((call) => call.jobId)
-              .filter((id): id is string => Boolean(id))
-          ),
-        ];
         if (jobIds.length === 0) {
           return rejected(
             'NO_ELIGIBLE_CALLS',
@@ -701,7 +710,7 @@ export function registerRefundTools<
             false
           );
         }
-        conversationId ??= [...unrefunded]
+        conversationId ??= [...nonZdrCalls]
           .reverse()
           .find((call) => call.conversationId)?.conversationId;
       }
