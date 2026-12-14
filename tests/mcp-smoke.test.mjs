@@ -1461,6 +1461,11 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
     byName.get('firecrawl_feedback').description,
     /costs?\s+2\s+credits?/i
   );
+  // The Alexandria session guidance, callRatings included, comes before the search paragraph.
+  assert.match(
+    byName.get('firecrawl_feedback').description,
+    /^Submit concise quality feedback[^\n]*\n\nFor an Alexandria session, set endpoint to `alexandria`[^\n]*callRatings \[\{ref, rating\}\] rate individual calls by feedbackRef[^\n]*\n\nFor a search, set endpoint to `search`/
+  );
   // The paper index is ~90% biomedical. Naming that coverage is what keeps
   // agents from routing biomedical questions to the `research` website filter.
   assert.match(
