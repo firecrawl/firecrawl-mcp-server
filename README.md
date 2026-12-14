@@ -1328,7 +1328,7 @@ The response also carries `mode`, `count`, `next_cursor`, `providers` (each prov
 
 | Input | What it does |
 | --- | --- |
-| `query` (what to shop for), or `filters` (a filter token from an earlier search) | `products/search`: one page of about 40 products with title, store, price, previous price, rating, review count, delivery, a thumbnail and a `product_token`, narrowed by `min_price`, `max_price`, `sort` (`relevance`, `price_low_to_high`, `price_high_to_low`), `free_shipping` and `on_sale`, for a `country` (default `us`), `language` and `location` |
+| `query` (what to shop for), or `filters` (a filter token from an earlier search) | `products/search`: one page of about 40 products with title, store, price, previous price, rating, review count, delivery, a thumbnail and a `product_token`, narrowed by `min_price`, `max_price`, `sort` (`relevance`, `price_low_to_high`, `price_high_to_low`), `free_shipping`, `on_sale` and `condition` (`new` or `used`; English only, and not every query supports it), for a `country` (default `us`), `language` and `location` |
 | `product_token` (from a search result) | `products/offers`: the product's price range, rating and every store's offer (store name and link, price, shipping, tax, total and stock notes); `more_stores` reads up to 13 stores, and `next_page` takes `stores_next_page_token` for more |
 
 A `product_token` call takes only `more_stores` and `next_page`; the search inputs go in a separate call.
