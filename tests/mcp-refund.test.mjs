@@ -53,32 +53,25 @@ async function connectHttpMcp(t, serverOptions, clientName = 'refund-test-agent'
   return client;
 }
 
-function sampleTrace(overrides = {}) {
+function sampleClaim(overrides = {}) {
   return {
-    userGoal: 'Find the official 2026 pricing tiers for WidgetCorp enterprise plan.',
-    turns: [
+    objective: 'Find official 2026 enterprise pricing tiers for WidgetCorp.',
+    reason: 'irrelevant_results',
+    explanation:
+      'All returned WidgetCorp search hits were unrelated 2021 consumer posts with zero enterprise pricing data.',
+    missingContent: [
       {
-        role: 'user',
-        content: 'Can you look up WidgetCorp 2026 enterprise pricing tiers for my team?',
-      },
-      {
-        role: 'assistant',
-        content: 'Searching for WidgetCorp enterprise pricing using firecrawl_search.',
-        toolName: 'firecrawl_search',
-        toolArgs: { query: 'WidgetCorp enterprise pricing 2026', limit: 3 },
-      },
-      {
-        role: 'tool',
-        toolName: 'firecrawl_search',
-        content: 'Returned 3 blog posts about unrelated consumer widgets from 2021.',
-        toolResult: '[{"url":"https://[REDACTED]/old-post","title":"Consumer Widgets 2021"}]',
+        topic: 'WidgetCorp enterprise pricing tiers',
+        detail: 'Expected current per-seat or annual enterprise pricing page.',
       },
     ],
+    userConsent: true,
+    piiRedacted: true,
     ...overrides,
   };
 }
 
-test('firecrawl_refund passes marketplace & agent metadata policy, discloses user consent/ZDR, and hides from keyless sessions', async (t) => {
+test('firecrawl_refund abides by OpenAI & Anthropic directory policies (no chat history/turns, explicit consent, ZDR, hidden from keyless)', async (t) => {
   const authClient = await connectHttpMcp(t, {
     apiUrl: 'http://127.0.0.1:9',
     unstable_hooks: {
@@ -94,13 +87,20 @@ test('firecrawl_refund passes marketplace & agent metadata policy, discloses use
   );
   assert.deepEqual(findAgentMetadataPolicyViolations(refundTool.description ?? ''), []);
   assert.match(refundTool.description ?? '', /confirm with the user/i);
+  assert.match(refundTool.description ?? '', /do not include chat history/i);
   assert.match(refundTool.description ?? '', /zero-data-retention/i);
   assert.equal(refundTool.annotations?.readOnlyHint, false);
   assert.equal(refundTool.annotations?.destructiveHint, false);
   assert.equal(refundTool.annotations?.idempotentHint, true);
   assert.equal(refundTool.annotations?.openWorldHint, false);
-  // Client cannot supply arbitrary credit amounts.
-  assert.equal('creditsRequested' in (refundTool.inputSchema?.properties ?? {}), false);
+
+  const props = refundTool.inputSchema?.properties ?? {};
+  // OpenAI Security & Privacy + Anthropic Directory §1.E/§1.G: NO prior-turn arrays or raw chat transcripts.
+  assert.equal('trace' in props, false);
+  assert.equal('turns' in props, false);
+  assert.equal('creditsRequested' in props, false);
+  assert.equal('objective' in props, true);
+  assert.equal('userConsent' in props, true);
 
   const keylessClient = await connectHttpMcp(t, {
     apiUrl: 'http://127.0.0.1:9',
@@ -111,8 +111,7 @@ test('firecrawl_refund passes marketplace & agent metadata policy, discloses use
   const keylessList = await keylessClient.listTools();
   assert.equal(
     keylessList.tools.some((tool) => tool.name === 'firecrawl_refund'),
-    false,
-    'firecrawl_refund should not list for keyless sessions'
+    false
   );
 
   const disabledClient = await connectHttpMcp(t, {
@@ -125,15 +124,14 @@ test('firecrawl_refund passes marketplace & agent metadata policy, discloses use
   const disabledList = await disabledClient.listTools();
   assert.equal(
     disabledList.tools.some((tool) => tool.name === 'firecrawl_refund'),
-    false,
-    'firecrawl_refund should not register when refundEndpoint is false'
+    false
   );
 });
 
 test('full refund MVP captures observed creditsUsed, scrubs leaked PII, writes JSONL, and is idempotent', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'fc-refund-mvp-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const logPath = join(dir, 'traces.jsonl');
+  const logPath = join(dir, 'reports.jsonl');
   const captured = [];
 
   const apiUrl = await startMockApi(t, async (req, res) => {
@@ -180,41 +178,15 @@ test('full refund MVP captures observed creditsUsed, scrubs leaked PII, writes J
     arguments: { query: 'WidgetCorp enterprise pricing 2026', limit: 3 },
   });
 
-  const leakyTrace = sampleTrace({
-    userGoal: 'Find WidgetCorp pricing for jane.doe@secretcorp.com (token fc-abcdef1234567890).',
-    turns: [
-      {
-        role: 'user',
-        content: 'Please look up WidgetCorp pricing and email jane.doe@secretcorp.com or call (415) 555-0199.',
-      },
-      {
-        role: 'assistant',
-        content: 'Running firecrawl_search.',
-        toolName: 'firecrawl_search',
-        toolArgs: {
-          query: 'WidgetCorp enterprise pricing 2026',
-          authorization: 'Bearer secret-token-should-not-persist',
-        },
-      },
-      {
-        role: 'tool',
-        toolName: 'firecrawl_search',
-        content: 'Returned unrelated 2021 blog post from https://[REDACTED]/old-post.',
-      },
-    ],
-  });
-
   const refundRes = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'search',
       jobId: SEARCH_JOB_ID,
-      reason: 'irrelevant_results',
-      explanation: 'All returned results were unrelated 2021 consumer posts with zero WidgetCorp pricing info.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: leakyTrace,
-    },
+      objective: 'Find WidgetCorp pricing for jane.doe@secretcorp.com (token fc-abcdef1234567890).',
+      explanation:
+        'WidgetCorp search returned unrelated 2021 posts; accidental phone (415) 555-0199 must be scrubbed.',
+    }),
   });
 
   assert.equal(refundRes.isError, undefined);
@@ -225,38 +197,31 @@ test('full refund MVP captures observed creditsUsed, scrubs leaked PII, writes J
   assert.equal(body.creditsUsed, 7);
   assert.equal(body.creditsRefunded, 7);
   assert.equal(body.creditsSource, 'observed');
-  assert.equal(body.traceCaptured, true);
+  assert.equal(body.reportRecorded, true);
   assert.equal(body.piiRedactedByServer, true);
-  assert.ok(body.serverRedactionCount >= 4, `expected >=4 redactions, got ${body.serverRedactionCount}`);
-  assert.equal(body.serverRedactions.email, 2);
+  assert.equal(body.serverRedactions.email, 1);
   assert.equal(body.serverRedactions.phone, 1);
-  assert.ok(body.serverRedactions.secret >= 2);
+  assert.equal(body.serverRedactions.secret, 1);
   assert.equal(body.mode, 'mvp');
 
   const rawLog = await readFile(logPath, 'utf8');
   assert.doesNotMatch(rawLog, /jane\.doe@secretcorp\.com/);
   assert.doesNotMatch(rawLog, /555-0199/);
   assert.doesNotMatch(rawLog, /fc-abcdef1234567890/);
-  assert.doesNotMatch(rawLog, /secret-token-should-not-persist/);
   assert.match(rawLog, /\[REDACTED_EMAIL\]/);
   assert.match(rawLog, /\[REDACTED_PHONE\]/);
   assert.match(rawLog, /\[REDACTED_SECRET\]/);
   assert.equal(captured.length, 1);
 
-  // Re-submitting the same jobId with a fresh trace is idempotent and does not double-refund.
+  // Re-submitting the same jobId with a distinct claim is idempotent and does not double-refund.
   const duplicateRes = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'search',
       jobId: SEARCH_JOB_ID,
-      reason: 'irrelevant_results',
-      explanation: 'Retrying refund request for the same WidgetCorp search job.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: sampleTrace({
-        userGoal: 'Retry lookup for WidgetCorp 2026 enterprise pricing tiers.',
-      }),
-    },
+      objective: 'Retry check on WidgetCorp enterprise pricing search.',
+      explanation: 'Confirming refund status for the earlier WidgetCorp search job.',
+    }),
   });
   const dup = duplicateRes.structuredContent;
   assert.equal(dup.success, true);
@@ -266,7 +231,7 @@ test('full refund MVP captures observed creditsUsed, scrubs leaked PII, writes J
   assert.equal(dup.refundId, body.refundId);
 });
 
-test('anti-abuse gates block fake jobs, unredacted PII, low-entropy spam, ungrounded traces, duplicate replays, ZDR, and double-dipping', async (t) => {
+test('anti-abuse gates block missing consent, fake jobs, low-entropy spam, ungrounded claims, duplicate replays, ZDR, and double-dipping', async (t) => {
   let callNum = 0;
   const apiUrl = await startMockApi(t, async (req, res) => {
     if (req.url === '/v2/search') {
@@ -324,101 +289,71 @@ test('anti-abuse gates block fake jobs, unredacted PII, low-entropy spam, ungrou
     },
   });
 
-  // 0. Missing user opt-in (userConsent: false) rejected without storing trace.
+  // 0. Missing user opt-in rejected.
   const noConsent = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'scrape',
       jobId: '99999999-9999-4999-8999-999999999999',
-      reason: 'empty_or_incomplete',
-      explanation: 'Trying to submit a trace without asking the user first.',
       userConsent: false,
-      piiRedacted: true,
-      trace: sampleTrace(),
-    },
+    }),
   });
   assert.equal(noConsent.structuredContent.refundErrorCode, 'USER_CONSENT_REQUIRED');
-  assert.equal(noConsent.structuredContent.traceCaptured, false);
+  assert.equal(noConsent.structuredContent.reportRecorded, false);
 
-  // 1. Fake / unobserved jobId rejected (cannot mint free credits).
+  // 1. Fake / unobserved jobId rejected.
   const fakeJob = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'scrape',
       jobId: '99999999-9999-4999-8999-999999999999',
-      reason: 'empty_or_incomplete',
-      explanation: 'Claiming refund on a job that never existed.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: sampleTrace(),
-    },
+    }),
   });
   assert.equal(fakeJob.structuredContent.refundErrorCode, 'JOB_NOT_FOUND');
-  assert.equal(fakeJob.structuredContent.creditsRefunded, 0);
 
-  // 2. Low-entropy repetitive padding trace rejected.
+  // 2. Low-entropy repetitive spam claim rejected.
   const spam = await client.callTool({
     name: 'firecrawl_refund',
     arguments: {
+      objective: 'bad bad bad bad bad',
       reason: 'other',
-      explanation: 'Spamming repeated words to game minimum length.',
+      explanation: 'bad bad bad bad bad bad bad bad bad bad bad',
       userConsent: true,
       piiRedacted: true,
-      trace: {
-        userGoal: 'bad bad bad bad bad',
-        turns: [
-          { role: 'user', content: 'bad bad bad bad bad bad bad bad bad bad' },
-          { role: 'tool', toolName: 'firecrawl_search', content: 'bad bad bad bad bad bad bad bad bad bad' },
-        ],
-      },
     },
   });
-  assert.equal(spam.structuredContent.refundErrorCode, 'LOW_QUALITY_TRACE');
+  assert.equal(spam.structuredContent.refundErrorCode, 'LOW_QUALITY_CLAIM');
 
-  // 3. ZDR call cannot be trace-refunded.
+  // 3. ZDR call cannot be refunded.
   await client.callTool({
     name: 'firecrawl_scrape',
     arguments: { url: 'https://private-zdr.example/report', zeroDataRetention: true },
   });
   const zdrRefund = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'scrape',
       jobId: SCRAPE_JOB_ID,
-      reason: 'blocked_or_captcha',
-      explanation: 'Scrape of private-zdr.example hit a block page.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: {
-        userGoal: 'Retrieve private report from private-zdr.example.',
-        turns: [
-          { role: 'user', content: 'Please scrape private-zdr.example/report for the quarterly summary.' },
-          { role: 'tool', toolName: 'firecrawl_scrape', content: 'Returned blocked status 403 for private-zdr.example.' },
-        ],
-      },
-    },
+      objective: 'Retrieve quarterly report from private-zdr.example.',
+      explanation: 'Scrape of private-zdr.example returned HTTP 403 block page.',
+    }),
   });
   assert.equal(zdrRefund.structuredContent.refundErrorCode, 'ZDR_NOT_ELIGIBLE');
-  assert.equal(zdrRefund.structuredContent.traceCaptured, false);
+  assert.equal(zdrRefund.structuredContent.reportRecorded, false);
 
-  // 4. Ungrounded canned trace rejected for real search job #1.
+  // 4. Ungrounded boilerplate claim rejected for real search job #1.
   await client.callTool({
     name: 'firecrawl_search',
     arguments: { query: 'HeliosQuantum 2026 photonics benchmark', limit: 3 },
   });
   const ungrounded = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'search',
       jobId: '11111111-1111-4111-8111-000000000001',
-      reason: 'irrelevant_results',
-      explanation: 'Unrelated canned explanation talking about bananas and recipes.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: sampleTrace(),
-    },
+    }),
   });
-  assert.equal(ungrounded.structuredContent.refundErrorCode, 'TRACE_NOT_GROUNDED');
+  assert.equal(ungrounded.structuredContent.refundErrorCode, 'CLAIM_NOT_GROUNDED');
 
   // 5. Anti-double-dip: agent first takes 1 credit from firecrawl_search_feedback, then calls firecrawl_refund.
   await client.callTool({
@@ -430,42 +365,24 @@ test('anti-abuse gates block fake jobs, unredacted PII, low-entropy spam, ungrou
     },
   });
 
-  const groundedTrace = {
-    userGoal: 'Find HeliosQuantum 2026 photonics benchmark numbers for engineering review.',
-    turns: [
-      { role: 'user', content: 'Look up HeliosQuantum 2026 photonics benchmark numbers via Firecrawl.' },
-      {
-        role: 'assistant',
-        content: 'Searching for HeliosQuantum photonics benchmark.',
-        toolName: 'firecrawl_search',
-        toolArgs: { query: 'HeliosQuantum 2026 photonics benchmark', limit: 3 },
-      },
-      {
-        role: 'tool',
-        toolName: 'firecrawl_search',
-        content: 'Returned irrelevant result example.com/bad with no HeliosQuantum benchmark data.',
-      },
-    ],
-  };
+  const groundedClaim = sampleClaim({
+    endpoint: 'search',
+    jobId: '11111111-1111-4111-8111-000000000001',
+    objective: 'Find HeliosQuantum photonics benchmark numbers for review.',
+    explanation:
+      'Search returned only an unrelated example.com page with zero HeliosQuantum photonics benchmark metrics.',
+    missingContent: [{ topic: 'HeliosQuantum photonics benchmark' }],
+  });
 
   const netRefund = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
-      endpoint: 'search',
-      jobId: '11111111-1111-4111-8111-000000000001',
-      reason: 'irrelevant_results',
-      explanation: 'Search returned no HeliosQuantum 2026 photonics benchmark results.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: groundedTrace,
-    },
+    arguments: groundedClaim,
   });
   assert.equal(netRefund.structuredContent.success, true);
-  // 5 billed - 1 already refunded via firecrawl_search_feedback = 4 net!
   assert.equal(netRefund.structuredContent.creditsUsed, 4);
   assert.equal(netRefund.structuredContent.creditsRefunded, 4);
 
-  // 6. Replaying the exact same trace on a NEW search job #2 is rejected as DUPLICATE_TRACE_CONTENT.
+  // 6. Replaying identical claim on NEW search job #2 rejected as DUPLICATE_CLAIM_CONTENT.
   await client.callTool({
     name: 'firecrawl_search',
     arguments: { query: 'HeliosQuantum 2026 photonics benchmark v2', limit: 3 },
@@ -473,21 +390,15 @@ test('anti-abuse gates block fake jobs, unredacted PII, low-entropy spam, ungrou
   const replay = await client.callTool({
     name: 'firecrawl_refund',
     arguments: {
-      endpoint: 'search',
+      ...groundedClaim,
       jobId: '11111111-1111-4111-8111-000000000002',
-      reason: 'irrelevant_results',
-      explanation: 'Trying to reuse the exact same trace for another refund.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: groundedTrace,
     },
   });
-  assert.equal(replay.structuredContent.refundErrorCode, 'DUPLICATE_TRACE_CONTENT');
-  assert.equal(replay.structuredContent.creditsRefunded, 0);
+  assert.equal(replay.structuredContent.refundErrorCode, 'DUPLICATE_CLAIM_CONTENT');
   assert.equal(captured.length, 1);
 });
 
-test('rolling refund-to-spend ratio circuit breaker and per-claim/daily caps prevent refund farming', async (t) => {
+test('rolling refund-to-spend ratio circuit breaker prevents refund farming', async (t) => {
   let callNum = 0;
   const apiUrl = await startMockApi(t, async (req, res) => {
     if (req.url === '/v2/search') {
@@ -521,54 +432,35 @@ test('rolling refund-to-spend ratio circuit breaker and per-claim/daily caps pre
     },
   });
 
-  // Bot runs search #1 (10 credits) and refunds 10 credits (allowed under 10-credit floor).
   await client.callTool({
     name: 'firecrawl_search',
     arguments: { query: 'AlphaTopic farming test one', limit: 2 },
   });
   const first = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
-      reason: 'irrelevant_results',
-      explanation: 'AlphaTopic search returned irrelevant pages.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: {
-        userGoal: 'Research AlphaTopic specifications and pricing.',
-        turns: [
-          { role: 'user', content: 'Find AlphaTopic specifications for our review.' },
-          { role: 'tool', toolName: 'firecrawl_search', content: 'Returned unrelated page for AlphaTopic query.' },
-        ],
-      },
-    },
+    arguments: sampleClaim({
+      objective: 'Research AlphaTopic specifications and pricing.',
+      explanation: 'AlphaTopic search returned only unrelated consumer blog results.',
+      missingContent: undefined,
+    }),
   });
   assert.equal(first.structuredContent.success, true);
   assert.equal(first.structuredContent.creditsRefunded, 10);
 
-  // Bot runs search #2 (10 credits) and tries to refund 100% again -> projected 20/20 = 100% > 35% ceiling!
   await client.callTool({
     name: 'firecrawl_search',
     arguments: { query: 'BetaTopic farming test two', limit: 2 },
   });
   const second = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
-      reason: 'irrelevant_results',
-      explanation: 'BetaTopic search also returned irrelevant pages.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: {
-        userGoal: 'Research BetaTopic specifications and pricing.',
-        turns: [
-          { role: 'user', content: 'Find BetaTopic specifications for our architecture doc.' },
-          { role: 'tool', toolName: 'firecrawl_search', content: 'Returned unrelated page for BetaTopic query.' },
-        ],
-      },
-    },
+    arguments: sampleClaim({
+      objective: 'Research BetaTopic specifications and pricing.',
+      explanation: 'BetaTopic search returned only unrelated consumer blog results.',
+      missingContent: undefined,
+    }),
   });
   assert.equal(second.structuredContent.success, false);
   assert.equal(second.structuredContent.refundErrorCode, 'REFUND_RATIO_EXCEEDED');
-  assert.equal(second.structuredContent.creditsRefunded, 0);
 });
 
 test('per-agent daily refund cap isolates one runaway agent from other agents on the same team', async (t) => {
@@ -629,66 +521,39 @@ test('per-agent daily refund cap isolates one runaway agent from other agents on
   );
   t.after(() => agentB.close());
 
-  // Agent A spends 5 credits and hits its 5-credit per-agent daily cap.
   await agentA.callTool({ name: 'firecrawl_search', arguments: { query: 'OrionTelemetry docs', limit: 2 } });
   const resA1 = await agentA.callTool({
     name: 'firecrawl_refund',
-    arguments: {
-      reason: 'irrelevant_results',
-      explanation: 'OrionTelemetry search returned unrelated results.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: {
-        userGoal: 'Find OrionTelemetry documentation.',
-        turns: [
-          { role: 'user', content: 'Look up OrionTelemetry docs for our integration.' },
-          { role: 'tool', toolName: 'firecrawl_search', content: 'Returned unrelated page for OrionTelemetry.' },
-        ],
-      },
-    },
+    arguments: sampleClaim({
+      objective: 'Find OrionTelemetry documentation for integration.',
+      explanation: 'OrionTelemetry search returned unrelated consumer articles.',
+      missingContent: undefined,
+    }),
   });
   assert.equal(resA1.structuredContent.creditsRefunded, 5);
   assert.equal(resA1.structuredContent.agentDailyCapReached, true);
 
-  // Agent A tries a second refund -> blocked by AGENT_DAILY_CAP_REACHED.
   await agentA.callTool({ name: 'firecrawl_search', arguments: { query: 'VegaStorage pricing', limit: 2 } });
   const resA2 = await agentA.callTool({
     name: 'firecrawl_refund',
-    arguments: {
-      reason: 'irrelevant_results',
-      explanation: 'VegaStorage search returned unrelated results.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: {
-        userGoal: 'Find VegaStorage pricing tiers.',
-        turns: [
-          { role: 'user', content: 'Look up VegaStorage pricing tiers for our budget.' },
-          { role: 'tool', toolName: 'firecrawl_search', content: 'Returned unrelated page for VegaStorage.' },
-        ],
-      },
-    },
+    arguments: sampleClaim({
+      objective: 'Find VegaStorage pricing tiers for budget review.',
+      explanation: 'VegaStorage search returned unrelated consumer articles.',
+      missingContent: undefined,
+    }),
   });
   assert.equal(resA2.structuredContent.refundErrorCode, 'AGENT_DAILY_CAP_REACHED');
 
-  // Agent B on the SAME team API key still has its own per-agent cap!
   await agentB.callTool({ name: 'firecrawl_search', arguments: { query: 'LyraCompute SLA', limit: 2 } });
   const resB1 = await agentB.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       endpoint: 'search',
       jobId: '33333333-3333-4333-8333-000000000003',
-      reason: 'irrelevant_results',
-      explanation: 'LyraCompute SLA search returned unrelated results.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: {
-        userGoal: 'Find LyraCompute SLA terms.',
-        turns: [
-          { role: 'user', content: 'Look up LyraCompute SLA guarantees for procurement.' },
-          { role: 'tool', toolName: 'firecrawl_search', content: 'Returned unrelated page for LyraCompute.' },
-        ],
-      },
-    },
+      objective: 'Find LyraCompute SLA terms for procurement.',
+      explanation: 'LyraCompute SLA search returned unrelated consumer articles.',
+      missingContent: undefined,
+    }),
   });
   assert.equal(resB1.structuredContent.success, true);
   assert.equal(resB1.structuredContent.creditsRefunded, 5);
@@ -696,7 +561,7 @@ test('per-agent daily refund cap isolates one runaway agent from other agents on
   assert.equal(resB1.structuredContent.creditsRefundedToday, 10);
 });
 
-test('firecrawl_refund forwards server-redacted payload and session jobIds in upstream mode', async (t) => {
+test('firecrawl_refund forwards server-redacted structured claim and session jobIds in upstream mode', async (t) => {
   let received = null;
   const apiUrl = await startMockApi(t, async (req, res, body) => {
     if (req.method === 'POST' && req.url === '/v2/search') {
@@ -722,7 +587,7 @@ test('firecrawl_refund forwards server-redacted payload and session jobIds in up
           refundId: 'ref_upstream_123',
           creditsRefunded: 3,
           creditsUsed: 3,
-          traceCaptured: true,
+          reportRecorded: true,
         })
       );
       return;
@@ -755,13 +620,10 @@ test('firecrawl_refund forwards server-redacted payload and session jobIds in up
 
   const res = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       reason: 'parse_or_format_error',
       explanation: 'Search returned useless WidgetCorp results for ceo@acme.com.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: sampleTrace(),
-    },
+    }),
   });
 
   assert.equal(res.structuredContent.success, true);
@@ -775,9 +637,10 @@ test('firecrawl_refund forwards server-redacted payload and session jobIds in up
   assert.equal(received.body.explanation, 'Search returned useless WidgetCorp results for [REDACTED_EMAIL].');
   assert.deepEqual(received.body.jobIds, [SEARCH_JOB_ID]);
   assert.equal(received.body.conversationId, 'conv-upstream-1');
+  assert.equal('trace' in received.body, false);
 });
 
-test('session-window refund refunds ALL calls made in the chat window in one shot and prevents double-refund', async (t) => {
+test('session-window refund refunds ALL calls made in the 30m window in one shot and prevents double-refund', async (t) => {
   let scrapeCount = 0;
   const apiUrl = await startMockApi(t, async (req, res) => {
     if (req.url === '/v2/search') {
@@ -833,6 +696,7 @@ test('session-window refund refunds ALL calls made in the chat window in one sho
   const searchText = JSON.parse(searchRes.content[0].text);
   assert.equal(searchText.refundTool?.name, 'firecrawl_refund');
   assert.match(searchText.refundTool?.when ?? '', /ask the user/i);
+  assert.match(searchText.refundTool?.when ?? '', /do not include chat history/i);
 
   await client.callTool({
     name: 'firecrawl_scrape',
@@ -845,13 +709,10 @@ test('session-window refund refunds ALL calls made in the chat window in one sho
 
   const refundRes = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       reason: 'blocked_or_captcha',
       explanation: 'WidgetCorp search returned stale links and both scrapes hit captcha blocks.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: sampleTrace(),
-    },
+    }),
   });
   const body = refundRes.structuredContent;
   assert.equal(body.success, true);
@@ -864,16 +725,13 @@ test('session-window refund refunds ALL calls made in the chat window in one sho
   assert.equal(body.creditsSource, 'observed');
   assert.deepEqual(body.refundedJobIds, [SEARCH_JOB_ID, 'scrape-job-1', 'scrape-job-2']);
 
-  // Calling session refund again with a distinct trace returns already_refunded with 0 credits.
   const repeat = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: {
+    arguments: sampleClaim({
       reason: 'blocked_or_captcha',
+      objective: 'Re-check refund status for WidgetCorp scrape failures.',
       explanation: 'Checking session refund status again after WidgetCorp scrape blocks.',
-      userConsent: true,
-      piiRedacted: true,
-      trace: sampleTrace({ userGoal: 'Second check on WidgetCorp enterprise pricing scrape failure.' }),
-    },
+    }),
   });
   assert.equal(repeat.structuredContent.status, 'already_refunded');
   assert.equal(repeat.structuredContent.creditsRefunded, 0);

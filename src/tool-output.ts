@@ -261,8 +261,8 @@ export const refundOutputSchema = z
     agentDailyRefundCap: num('Per-agent daily refund cap in credits.'),
     agentDailyCapReached: bool('Whether this agent client reached its daily refund cap.'),
     alreadyRefunded: bool('Whether a refund was already recorded for this job.'),
-    traceCaptured: bool('Whether the redacted conversation trace was stored.'),
-    piiRedactedByServer: bool('Whether the server scrubbed additional PII or secrets from the submitted trace.'),
+    reportRecorded: bool('Whether the structured Firecrawl failure report was recorded.'),
+    piiRedactedByServer: bool('Whether the server scrubbed additional PII or secrets from the submitted claim.'),
     serverRedactionCount: num('Total PII or secret values scrubbed server-side.'),
     serverRedactions: z
       .object({
@@ -277,7 +277,7 @@ export const refundOutputSchema = z
       .describe('Per-category counts of PII or secrets scrubbed server-side.'),
     mode: str('Execution mode that handled the refund: `mvp` or `upstream`.'),
   })
-  .describe('Result of requesting a full credit refund with a redacted conversation trace.');
+  .describe('Result of requesting a credit refund with a structured Firecrawl failure report.');
 
 export const crawlOutputSchema = z
   .object({

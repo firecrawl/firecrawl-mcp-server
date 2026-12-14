@@ -4808,7 +4808,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_refund@b16b043b20ff": {
+  "firecrawl_refund@e4b2c23a7470": {
     "annotations": {
       "title": "Firecrawl credit refund",
       "readOnlyHint": false,
@@ -4817,13 +4817,13 @@
       "idempotentHint": true
     },
     "title": "Firecrawl credit refund",
-    "description": "Request a credit refund for recent Firecrawl calls in this chat session (or one specific job) whose results were unsatisfactory.\n\nUser confirmation and privacy: because this sends a conversation trace to Firecrawl for quality review and product improvement, confirm with the user before calling unless the user has already opted in or asked to request a refund, and set `userConsent: true`. Remove all personal data, names, emails, phone numbers, API keys, and private identifiers from the trace before sending and set `piiRedacted: true`. The server also scrubs common PII and secret patterns before storing any trace.\n\nEligibility: omit `jobId` (or use `scope: \"session\"`) to cover eligible billed calls from this chat within the 30-minute window, or pass `jobId` for a single call. Claims require a complete, grounded trace (`trace.userGoal` and ordered `trace.turns` with the user request, tool calls, and observed outputs) and are subject to anti-abuse verification, prior-refund deduplication, per-agent daily caps, and team daily caps. Zero-data-retention (ZDR) accounts and jobs do not store traces and are ineligible for trace refunds.",
+    "description": "Request a credit refund for recent Firecrawl calls in this session (or one specific job) whose returned output was unsatisfactory.\n\nUser opt-in and minimal data: confirm with the user before calling unless the user has already opted in or asked for a refund, and set `userConsent: true`. Send only a brief one-sentence `objective`, a failure `reason`, and a concise `explanation` of why Firecrawl's output failed (plus optional `missingContent` and `expectedUrls`). Do not include chat history, prior turns, conversation summaries, user files, personal data, payment/health/government identifiers, or credentials; set `piiRedacted: true`.\n\nEligibility: omit `jobId` (or use `scope: \"session\"`) to cover eligible billed Firecrawl calls within the 30-minute window, or pass `jobId` for a single call. Refunds are matched against Firecrawl's own server-side job records, deduplicated against prior refunds, and subject to per-agent daily caps, team daily caps, and anti-abuse verification. Zero-data-retention (ZDR) accounts and jobs are ineligible.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
         "scope": {
-          "description": "Refund scope: `session` covers eligible billed calls in this chat within the 30-minute window (used when `jobId` is omitted); `job` covers one specific `jobId`.",
+          "description": "Refund scope: `session` covers eligible billed Firecrawl calls in this session within the 30-minute window (used when `jobId` is omitted); `job` covers one specific `jobId`.",
           "type": "string",
           "enum": [
             "session",
@@ -4831,7 +4831,7 @@
           ]
         },
         "endpoint": {
-          "description": "Firecrawl endpoint whose results were unsatisfactory, or `session` to cover all Firecrawl calls in this chat window.",
+          "description": "Firecrawl endpoint whose results were unsatisfactory, or `session` to cover recent Firecrawl calls in this session window.",
           "type": "string",
           "enum": [
             "session",
@@ -4847,13 +4847,13 @@
           ]
         },
         "jobId": {
-          "description": "Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to cover eligible credits used in this chat window.",
+          "description": "Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to cover eligible Firecrawl calls in this 30-minute session window.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128
         },
         "conversationId": {
-          "description": "Optional conversationId returned by earlier Firecrawl calls in this chat.",
+          "description": "Optional conversationId returned by earlier Firecrawl calls.",
           "type": "string",
           "minLength": 1,
           "maxLength": 128
@@ -4863,6 +4863,12 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 120
+        },
+        "objective": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300,
+          "description": "Brief one-sentence task goal for the Firecrawl call(s) (e.g. \"Find 2026 enterprise pricing tiers for Acme Cloud\"). Do not include chat history or personal/restricted data."
         },
         "reason": {
           "type": "string",
@@ -4876,101 +4882,65 @@
             "wrong_capability",
             "other"
           ],
-          "description": "Primary failure category for the unsatisfactory results."
+          "description": "Primary failure category for the unsatisfactory Firecrawl output."
         },
         "explanation": {
           "type": "string",
-          "minLength": 10,
-          "maxLength": 2000,
-          "description": "Why the returned output did not satisfy the goal and what was missing or wrong."
+          "minLength": 15,
+          "maxLength": 1000,
+          "description": "Concise explanation of why the Firecrawl output failed to satisfy the objective (e.g. captcha block, 404, stale/unrelated hits). Do not paste conversation transcripts, prior turns, or personal/restricted data."
+        },
+        "missingContent": {
+          "description": "Optional list of specific items expected from Firecrawl that were missing or broken.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "topic": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120,
+                "description": "Short label for one piece of expected content missing from Firecrawl results."
+              },
+              "detail": {
+                "description": "Optional concise note on what was expected versus returned.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 400
+              }
+            },
+            "required": [
+              "topic"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "expectedUrls": {
+          "description": "Optional public URLs or hostnames expected in the Firecrawl result.",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 512
+          }
         },
         "userConsent": {
           "type": "boolean",
-          "description": "Must be true only after the user has explicitly opted in or confirmed sharing a PII-redacted conversation trace with Firecrawl for an eligible credit refund."
+          "description": "Must be true only after the user has explicitly opted in or confirmed submitting this structured failure report to Firecrawl for an eligible credit refund."
         },
         "piiRedacted": {
           "type": "boolean",
-          "description": "Must be true to confirm personal data, names, emails, phone numbers, credentials, and private identifiers were removed from the trace before sending."
-        },
-        "trace": {
-          "type": "object",
-          "properties": {
-            "userGoal": {
-              "type": "string",
-              "minLength": 5,
-              "maxLength": 2000,
-              "description": "The user task behind this conversation, with PII removed."
-            },
-            "turns": {
-              "minItems": 2,
-              "maxItems": 200,
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "role": {
-                    "type": "string",
-                    "enum": [
-                      "user",
-                      "assistant",
-                      "tool"
-                    ],
-                    "description": "Speaker role for this turn in the conversation."
-                  },
-                  "content": {
-                    "type": "string",
-                    "maxLength": 16000,
-                    "description": "Redacted message text or summary of the step."
-                  },
-                  "toolName": {
-                    "description": "Name of the tool invoked or returning output in this turn.",
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 128
-                  },
-                  "toolArgs": {
-                    "description": "Redacted arguments passed to the tool call.",
-                    "type": "object",
-                    "propertyNames": {
-                      "type": "string"
-                    },
-                    "additionalProperties": true
-                  },
-                  "toolResult": {
-                    "description": "Redacted tool response or excerpt showing the bad output.",
-                    "type": "string",
-                    "maxLength": 16000
-                  }
-                },
-                "required": [
-                  "role",
-                  "content"
-                ],
-                "additionalProperties": false
-              },
-              "description": "Ordered redacted conversation turns from the user request through the unsatisfactory Firecrawl tool calls and observed results."
-            },
-            "model": {
-              "description": "Optional model name if known.",
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 128
-            }
-          },
-          "required": [
-            "userGoal",
-            "turns"
-          ],
-          "additionalProperties": false,
-          "description": "Full redacted conversation trace required to qualify for an eligible credit refund."
+          "description": "Must be true to confirm no personal data, payment/health/government identifiers, credentials, chat history, or user files are included."
         }
       },
       "required": [
+        "objective",
         "reason",
         "explanation",
         "userConsent",
-        "piiRedacted",
-        "trace"
+        "piiRedacted"
       ],
       "additionalProperties": false
     },
@@ -5155,15 +5125,15 @@
             "null"
           ]
         },
-        "traceCaptured": {
-          "description": "Whether the redacted conversation trace was stored.",
+        "reportRecorded": {
+          "description": "Whether the structured Firecrawl failure report was recorded.",
           "type": [
             "boolean",
             "null"
           ]
         },
         "piiRedactedByServer": {
-          "description": "Whether the server scrubbed additional PII or secrets from the submitted trace.",
+          "description": "Whether the server scrubbed additional PII or secrets from the submitted claim.",
           "type": [
             "boolean",
             "null"
@@ -5233,7 +5203,7 @@
           ]
         }
       },
-      "description": "Result of requesting a full credit refund with a redacted conversation trace.",
+      "description": "Result of requesting a credit refund with a structured Firecrawl failure report.",
       "additionalProperties": false
     }
   },
