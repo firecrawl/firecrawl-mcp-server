@@ -42,6 +42,7 @@
         "firecrawl_job_run@0b6bd0063fcf",
         "firecrawl_job_status@1e7ddcdd469e",
         "firecrawl_job_export@1b79b60395af",
+        "firecrawl_job_cancel@fe3ee8249d4e",
         "firecrawl_research_search_papers@a8002448b154",
         "firecrawl_research_inspect_paper@fd92f04c5c95",
         "firecrawl_research_related_papers@035d0773873c",
