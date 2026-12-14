@@ -229,6 +229,53 @@ export const feedbackOutputSchema = z
   })
   .describe('Result of submitting feedback.');
 
+export const refundOutputSchema = z
+  .object({
+    success,
+    error: z
+      .union([z.string(), z.record(z.string(), z.unknown())])
+      .optional()
+      .describe('Error message or structured error object when the request failed.'),
+    status: str('Refund outcome: `approved`, `already_refunded`, or `rejected`.'),
+    httpStatus: num('Upstream HTTP status when a remote refund request failed.'),
+    refundErrorCode: str('Machine-readable reason the refund claim was rejected.'),
+    retryable: bool('Whether fixing the input and retrying the refund claim can succeed.'),
+    message: str('Human-readable summary of the refund decision.'),
+    refundId: str('Identifier of the recorded refund claim.'),
+    scope: str('Refund scope applied: `session` (all eligible calls in the time window) or `job` (one call).'),
+    windowMinutes: num('Time window in minutes applied to eligible session calls.'),
+    conversationId: str('Conversation identifier associated with the refund claim, when supplied.'),
+    jobId: str('Job ID or call ref associated with a single-job refund claim.'),
+    refundedCalls: num('Number of billed calls refunded by this claim.'),
+    refundedJobIds: z
+      .array(z.string())
+      .optional()
+      .describe('Job IDs or call IDs covered by this refund claim.'),
+    creditsRefunded: num('Full credits refunded for this claim.'),
+    creditsUsed: num('Observed or claimed credits consumed by the refunded call.'),
+    creditsSource: str('How `creditsUsed` was determined: `observed`, `requested`, or `estimated`.'),
+    creditsRefundedToday: num('Credits refunded under this credential so far this UTC day.'),
+    dailyRefundCap: num('Daily refund cap in credits.'),
+    dailyCapReached: bool('Whether the daily refund cap has been reached.'),
+    alreadyRefunded: bool('Whether a refund was already recorded for this job.'),
+    traceCaptured: bool('Whether the redacted conversation trace was stored.'),
+    piiRedactedByServer: bool('Whether the server scrubbed additional PII or secrets from the submitted trace.'),
+    serverRedactionCount: num('Total PII or secret values scrubbed server-side.'),
+    serverRedactions: z
+      .object({
+        email: num('Email addresses scrubbed server-side.'),
+        phone: num('Phone numbers scrubbed server-side.'),
+        ssn: num('US SSNs scrubbed server-side.'),
+        creditCard: num('Payment card numbers scrubbed server-side.'),
+        secret: num('API keys, tokens, or sensitive fields scrubbed server-side.'),
+        ip: num('IPv4 addresses scrubbed server-side.'),
+      })
+      .optional()
+      .describe('Per-category counts of PII or secrets scrubbed server-side.'),
+    mode: str('Execution mode that handled the refund: `mvp` or `upstream`.'),
+  })
+  .describe('Result of requesting a full credit refund with a redacted conversation trace.');
+
 export const crawlOutputSchema = z
   .object({
     success,

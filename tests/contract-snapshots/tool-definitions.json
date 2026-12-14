@@ -4808,6 +4808,415 @@
       "additionalProperties": false
     }
   },
+  "firecrawl_refund@0e83e1d90054": {
+    "annotations": {
+      "title": "Firecrawl credit refund",
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "title": "Firecrawl credit refund",
+    "description": "Request a full credit refund for Firecrawl calls in this chat session (or a specific job) whose results were unsatisfactory.\n\nEligibility requires submitting the complete conversation trace (`trace.userGoal` and ordered `trace.turns` covering the user request, Firecrawl tool calls, and observed results) with all personal data, emails, phone numbers, API keys, and tokens removed, plus `piiRedacted: true`. The server also scrubs common PII and secret patterns before storing any trace.\n\nOmit `jobId` (or use `scope: \"session\"`) to refund eligible credits consumed in this chat session within the 30-minute lookback window, or pass `jobId` to refund a single call. Refunds are idempotent per call and subject to verification, time-window eligibility, and daily team caps. Returns refund status, credits refunded, refunded call IDs, and server-side redaction counts.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "description": "Refund scope: `session` refunds all eligible billed calls in this chat session within the time window (default when `jobId` is omitted); `job` refunds one specific `jobId`.",
+          "type": "string",
+          "enum": [
+            "session",
+            "job"
+          ]
+        },
+        "endpoint": {
+          "description": "Firecrawl endpoint whose results were unsatisfactory, or `session` (default) to cover all Firecrawl calls in this chat window.",
+          "type": "string",
+          "enum": [
+            "session",
+            "search",
+            "scrape",
+            "crawl",
+            "map",
+            "parse",
+            "agent",
+            "alexandria",
+            "interact",
+            "extract"
+          ]
+        },
+        "jobId": {
+          "description": "Optional job ID (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`) when refunding one specific call. Omit to refund all eligible credits used in this session window.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "conversationId": {
+          "description": "Optional conversationId returned by earlier Firecrawl calls in this chat.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "windowMinutes": {
+          "description": "Optional lookback window in minutes for session credit refunds (bounded by the server maximum, default 30 minutes).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 120
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "irrelevant_results",
+            "empty_or_incomplete",
+            "stale_data",
+            "parse_or_format_error",
+            "blocked_or_captcha",
+            "execution_error",
+            "wrong_capability",
+            "other"
+          ],
+          "description": "Primary failure category for the unsatisfactory results."
+        },
+        "explanation": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 2000,
+          "description": "Why the returned output did not satisfy the goal and what was missing or wrong."
+        },
+        "creditsRequested": {
+          "description": "Optional credit count when the call was not already observed in this MCP session.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 10000
+        },
+        "piiRedacted": {
+          "type": "boolean",
+          "description": "Must be true to confirm personal data, emails, phone numbers, credentials, and private identifiers were removed from the trace before sending."
+        },
+        "trace": {
+          "type": "object",
+          "properties": {
+            "userGoal": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 2000,
+              "description": "The user task behind this conversation, with PII removed."
+            },
+            "turns": {
+              "minItems": 2,
+              "maxItems": 200,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "user",
+                      "assistant",
+                      "tool"
+                    ],
+                    "description": "Speaker role for this turn in the conversation."
+                  },
+                  "content": {
+                    "type": "string",
+                    "maxLength": 16000,
+                    "description": "Redacted message text or summary of the step."
+                  },
+                  "toolName": {
+                    "description": "Name of the tool invoked or returning output in this turn.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "toolArgs": {
+                    "description": "Redacted arguments passed to the tool call.",
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  },
+                  "toolResult": {
+                    "description": "Redacted tool response or excerpt showing the bad output.",
+                    "type": "string",
+                    "maxLength": 16000
+                  }
+                },
+                "required": [
+                  "role",
+                  "content"
+                ],
+                "additionalProperties": false
+              },
+              "description": "Ordered redacted conversation turns from the user request through the unsatisfactory Firecrawl tool calls and observed results."
+            },
+            "model": {
+              "description": "Optional model name if known.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [
+            "userGoal",
+            "turns"
+          ],
+          "additionalProperties": false,
+          "description": "Full redacted conversation trace required to qualify for a full credit refund."
+        }
+      },
+      "required": [
+        "reason",
+        "explanation",
+        "piiRedacted",
+        "trace"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_refund",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error message or structured error object when the request failed.",
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          ]
+        },
+        "status": {
+          "description": "Refund outcome: `approved`, `already_refunded`, or `rejected`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "httpStatus": {
+          "description": "Upstream HTTP status when a remote refund request failed.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "refundErrorCode": {
+          "description": "Machine-readable reason the refund claim was rejected.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "description": "Whether fixing the input and retrying the refund claim can succeed.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "Human-readable summary of the refund decision.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refundId": {
+          "description": "Identifier of the recorded refund claim.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "description": "Refund scope applied: `session` (all eligible calls in the time window) or `job` (one call).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "windowMinutes": {
+          "description": "Time window in minutes applied to eligible session calls.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "conversationId": {
+          "description": "Conversation identifier associated with the refund claim, when supplied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "jobId": {
+          "description": "Job ID or call ref associated with a single-job refund claim.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refundedCalls": {
+          "description": "Number of billed calls refunded by this claim.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "refundedJobIds": {
+          "description": "Job IDs or call IDs covered by this refund claim.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "creditsRefunded": {
+          "description": "Full credits refunded for this claim.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "creditsUsed": {
+          "description": "Observed or claimed credits consumed by the refunded call.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "creditsSource": {
+          "description": "How `creditsUsed` was determined: `observed`, `requested`, or `estimated`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "creditsRefundedToday": {
+          "description": "Credits refunded under this credential so far this UTC day.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dailyRefundCap": {
+          "description": "Daily refund cap in credits.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dailyCapReached": {
+          "description": "Whether the daily refund cap has been reached.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "alreadyRefunded": {
+          "description": "Whether a refund was already recorded for this job.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "traceCaptured": {
+          "description": "Whether the redacted conversation trace was stored.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "piiRedactedByServer": {
+          "description": "Whether the server scrubbed additional PII or secrets from the submitted trace.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "serverRedactionCount": {
+          "description": "Total PII or secret values scrubbed server-side.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "serverRedactions": {
+          "description": "Per-category counts of PII or secrets scrubbed server-side.",
+          "type": "object",
+          "properties": {
+            "email": {
+              "description": "Email addresses scrubbed server-side.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "phone": {
+              "description": "Phone numbers scrubbed server-side.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ssn": {
+              "description": "US SSNs scrubbed server-side.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "creditCard": {
+              "description": "Payment card numbers scrubbed server-side.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "secret": {
+              "description": "API keys, tokens, or sensitive fields scrubbed server-side.",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "ip": {
+              "description": "IPv4 addresses scrubbed server-side.",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "mode": {
+          "description": "Execution mode that handled the refund: `mvp` or `upstream`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "Result of requesting a full credit refund with a redacted conversation trace.",
+      "additionalProperties": false
+    }
+  },
   "firecrawl_research_inspect_paper@fd92f04c5c95": {
     "annotations": {
       "title": "Firecrawl inspect research paper",
