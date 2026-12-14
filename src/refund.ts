@@ -68,11 +68,9 @@ const TOOL_TO_ENDPOINT: Record<string, RefundEndpoint> = {
   firecrawl_research_read_paper: 'search',
   firecrawl_scrape: 'scrape',
   firecrawl_crawl: 'crawl',
-  firecrawl_check_crawl_status: 'crawl',
   firecrawl_map: 'map',
   firecrawl_parse: 'parse',
   firecrawl_agent: 'agent',
-  firecrawl_agent_status: 'agent',
   firecrawl_interact: 'interact',
   firecrawl_extract: 'extract',
   alexandria_library_read: 'alexandria',
@@ -165,6 +163,7 @@ export function extractBilledCall(
 
   const metadata = isRecord(payload.metadata) ? payload.metadata : undefined;
   const data = isRecord(payload.data) ? payload.data : undefined;
+  const dataMetadata = isRecord(data?.metadata) ? data.metadata : undefined;
   const accounting = isRecord(payload.accounting)
     ? payload.accounting
     : undefined;
@@ -176,6 +175,7 @@ export function extractBilledCall(
   const jobId =
     nonEmptyString(payload.id) ??
     nonEmptyString(metadata?.scrapeId) ??
+    nonEmptyString(dataMetadata?.scrapeId) ??
     nonEmptyString(payload.scrapeId) ??
     nonEmptyString(data?.id) ??
     nonEmptyString(payload.feedbackRef) ??
@@ -338,8 +338,22 @@ export class RefundSessionLedger {
 export class RefundLedgerRegistry {
   #sessions = new Map<string, RefundSessionLedger>();
   #refunded = new Map<string, Set<string>>();
+  readonly #isolateAnonymous: boolean;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  /**
+   * `isolateAnonymous`: the process serves many clients (HTTP), so a call
+   * without an MCP session id gets a throwaway ledger rather than one shared
+   * by every client on the credential. A stdio process serves one client and
+   * keeps a ledger for it.
+   */
+  constructor(
+    options: { isolateAnonymous?: boolean; now?: () => number } = {}
+  ) {
+    this.#isolateAnonymous = options.isolateAnonymous ?? false;
+    this.now = options.now ?? Date.now;
+  }
+
+  private readonly now: () => number;
 
   currentTime(): number {
     return this.now();
@@ -351,15 +365,17 @@ export class RefundLedgerRegistry {
       .digest('hex');
   }
 
+  /** The ledger for one MCP session, or for the process's single client over stdio. */
   forSession(
     sessionId: unknown,
     credential: string | undefined
   ): RefundSessionLedger {
     const owner = this.#ownerHash(credential);
-    const key =
-      typeof sessionId === 'string' && sessionId !== ''
-        ? `${owner}:${sessionId}`
-        : owner;
+    const anonymous = typeof sessionId !== 'string' || sessionId === '';
+    if (anonymous && this.#isolateAnonymous) {
+      return new RefundSessionLedger(this.now);
+    }
+    const key = anonymous ? owner : `${owner}:${sessionId}`;
     const existing = this.#sessions.get(key);
     const ledger = existing ?? new RefundSessionLedger(this.now);
     this.#sessions.delete(key);
@@ -664,8 +680,8 @@ export function registerRefundTools<
         if (windowCalls.length === 0 && explicitIds.length === 0) {
           return rejected(
             'NO_ELIGIBLE_CALLS',
-            `No billed Firecrawl calls were observed in this session within the last ${windowMinutes} minutes.`,
-            false
+            `No billed Firecrawl calls were observed in this session within the last ${windowMinutes} minutes. Pass \`jobIds\` from the results of the calls to refund.`,
+            true
           );
         }
         const nonZdrCalls = windowCalls.filter((call) => !call.zeroDataRetention);
@@ -795,24 +811,48 @@ export function registerRefundTools<
         });
       }
 
+      const upstreamStatus = nonEmptyString(parsed.status);
+      const approvedUpstream =
+        parsed.success === true &&
+        (upstreamStatus === 'approved' || upstreamStatus === 'already_refunded');
+      if (!approvedUpstream) {
+        return structuredText({
+          ...picked,
+          success: false,
+          status: 'rejected',
+          scope,
+          windowMinutes,
+          httpStatus: response.status,
+          ...(args.jobId ? { jobId: args.jobId } : {}),
+          refundErrorCode:
+            nonEmptyString(parsed.refundErrorCode) ?? 'UPSTREAM_INVALID_RESPONSE',
+          error: String(
+            parsed.error ?? 'Firecrawl did not confirm the refund claim.'
+          ),
+          retryable: true,
+          claimRecorded: false,
+          creditsRefunded: 0,
+        });
+      }
+
       const refundedJobIds = Array.isArray(picked.refundedJobIds)
         ? (picked.refundedJobIds as string[])
         : [];
-      if (parsed.success !== false && refundedJobIds.length > 0) {
+      if (upstreamStatus === 'approved' && refundedJobIds.length > 0) {
         opts.ledger.markRefunded(credential, refundedJobIds);
       }
 
       return structuredText({
         ...picked,
-        success: parsed.success !== false,
-        status: nonEmptyString(parsed.status) ?? 'approved',
+        success: true,
+        status: upstreamStatus,
         scope,
         windowMinutes,
         ...(args.jobId ? { jobId: args.jobId } : {}),
         claimRecorded:
           typeof parsed.claimRecorded === 'boolean'
             ? parsed.claimRecorded
-            : parsed.success !== false,
+            : upstreamStatus === 'approved',
       });
     },
   });

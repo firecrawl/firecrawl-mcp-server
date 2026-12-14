@@ -5,7 +5,7 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 import { createFirecrawlMcpServer } from '../dist/server.js';
 import { findAgentMetadataPolicyViolations } from '../scripts/agent-metadata-policy.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
-import { getFreePort } from './helpers/exchange-mcp.mjs';
+import { getFreePort, startStdio } from './helpers/exchange-mcp.mjs';
 
 const SEARCH_JOB_ID = '01a245e5-7327-7107-94a9-41f1574d6f5a';
 const SCRAPE_JOB_ID = '02b356f6-8438-8218-a5ba-5202685e706b';
@@ -32,7 +32,7 @@ async function startMockApi(t, handler) {
   return `http://127.0.0.1:${port}`;
 }
 
-async function connectHttpMcp(t, serverOptions, clientName = 'refund-test-agent') {
+async function connectHttpMcp(t, serverOptions) {
   const port = await getFreePort();
   const instance = createFirecrawlMcpServer({
     transport: 'httpStream',
@@ -45,12 +45,28 @@ async function connectHttpMcp(t, serverOptions, clientName = 'refund-test-agent'
   });
   t.after(() => instance.stop());
 
-  const client = new Client({ name: clientName, version: '1.0.0' });
+  const client = new Client({ name: 'refund-test-agent', version: '1.0.0' });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`))
   );
   t.after(() => client.close());
   return client;
+}
+
+/**
+ * The real stdio entrypoint against a mock API: one client per process, so
+ * the refund ledger keys on the process and session claims need no job IDs.
+ */
+async function startStdioRefund(t, apiUrl, extraEnv = {}) {
+  const { client } = await startStdio(t, {
+    FIRECRAWL_API_KEY: 'fc-test-key',
+    FIRECRAWL_API_URL: apiUrl,
+    FIRECRAWL_REFUND_ENABLED: 'true',
+    ...extraEnv,
+  });
+  return {
+    callTool: ({ name, arguments: args }) => client.request('tools/call', { name, arguments: args }),
+  };
 }
 
 function json(res, status, body) {
@@ -166,12 +182,7 @@ test('firecrawl_refund is off by default, hidden from keyless sessions, and abid
 test('a consented session claim forwards only observed job IDs, the reason, and consent to POST /v2/refund', async (t) => {
   const received = [];
   const apiUrl = await startMockApi(t, mockApiWithRefund(received));
-  const client = await connectHttpMcp(t, {
-    apiUrl,
-    refundEndpoint: true,
-    refundResultHint: 'all',
-    unstable_hooks: AUTH,
-  });
+  const client = await startStdioRefund(t, apiUrl, { FIRECRAWL_REFUND_RESULT_HINT: 'all' });
 
   const searchRes = await client.callTool({
     name: 'firecrawl_search',
@@ -257,11 +268,7 @@ test('explicit jobIds from earlier results are claimed even when this server pro
 test('nothing leaves the session without consent, without observed calls, or for ZDR calls', async (t) => {
   const received = [];
   const apiUrl = await startMockApi(t, mockApiWithRefund(received));
-  const client = await connectHttpMcp(t, {
-    apiUrl,
-    refundEndpoint: true,
-    unstable_hooks: AUTH,
-  });
+  const client = await startStdioRefund(t, apiUrl);
 
   const noCalls = await client.callTool({
     name: 'firecrawl_refund',
@@ -300,8 +307,55 @@ test('nothing leaves the session without consent, without observed calls, or for
   assert.equal(received.length, 0, 'no claim may reach /v2/refund from these gates');
 });
 
-test('an upstream rejection is surfaced with its code and nothing is marked refunded', async (t) => {
-  const apiUrl = await startMockApi(t, async (req, res) => {
+test('a stateless HTTP session shares no ledger across clients on one credential, so a claim must name its job IDs', async (t) => {
+  const received = [];
+  const apiUrl = await startMockApi(t, mockApiWithRefund(received));
+  const client = await connectHttpMcp(t, {
+    apiUrl,
+    refundEndpoint: true,
+    unstable_hooks: AUTH,
+  });
+  await client.callTool({
+    name: 'firecrawl_search',
+    arguments: { query: 'WidgetCorp enterprise pricing 2026', limit: 2 },
+  });
+  const other = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { reason: 'irrelevant_results', userConsent: true },
+  });
+  assert.equal(other.structuredContent.refundErrorCode, 'NO_ELIGIBLE_CALLS');
+  assert.match(other.structuredContent.message, /Pass `jobIds`/);
+  assert.equal(received.length, 0);
+
+  const named = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobIds: [SEARCH_JOB_ID], reason: 'irrelevant_results', userConsent: true },
+  });
+  assert.equal(named.structuredContent.success, true);
+  assert.deepEqual(received[0].body.jobIds, [SEARCH_JOB_ID]);
+});
+
+test('the entrypoint registers firecrawl_refund only with FIRECRAWL_REFUND_ENABLED=true', async (t) => {
+  const env = {
+    FIRECRAWL_API_KEY: 'fc-entrypoint-key',
+    FIRECRAWL_API_URL: 'http://127.0.0.1:9',
+    FIRECRAWL_REFUND_ENABLED: '',
+  };
+  const off = await startStdio(t, env);
+  const offTools = (await off.client.request('tools/list')).tools.map((tool) => tool.name);
+  assert.equal(offTools.includes('firecrawl_refund'), false);
+  assert.doesNotMatch(off.init.instructions ?? '', /firecrawl_refund/);
+
+  const on = await startStdio(t, { ...env, FIRECRAWL_REFUND_ENABLED: 'true', FIRECRAWL_REFUND_WINDOW_MINUTES: '20' });
+  const onTools = (await on.client.request('tools/list')).tools.map((tool) => tool.name);
+  assert.equal(onTools.includes('firecrawl_refund'), true);
+  assert.match(on.init.instructions ?? '', /firecrawl_refund within 20 minutes/);
+  assert.match(on.init.instructions ?? '', /ask the user in that same turn/);
+});
+
+test('an upstream rejection is surfaced with its code and nothing is marked refunded, so a retry reaches /v2/refund again', async (t) => {
+  const refundCalls = [];
+  const apiUrl = await startMockApi(t, async (req, res, body) => {
     if (req.url === '/v2/search') {
       return json(res, 200, {
         success: true,
@@ -311,14 +365,31 @@ test('an upstream rejection is surfaced with its code and nothing is marked refu
       });
     }
     if (req.method === 'POST' && req.url === '/v2/refund') {
-      return json(res, 429, {
-        success: false,
-        status: 'rejected',
-        refundErrorCode: 'AGENT_DAILY_CAP_REACHED',
-        error: 'Per-agent daily refund cap of 50 credits has been reached for today.',
-        retryable: false,
-        creditsRefundedToday: 50,
-        dailyRefundCap: 100,
+      refundCalls.push(body);
+      if (refundCalls.length === 1) {
+        return json(res, 429, {
+          success: false,
+          status: 'rejected',
+          refundErrorCode: 'AGENT_DAILY_CAP_REACHED',
+          error: 'Per-agent daily refund cap of 50 credits has been reached for today.',
+          retryable: false,
+          creditsRefundedToday: 50,
+          dailyRefundCap: 100,
+        });
+      }
+      if (refundCalls.length === 2) {
+        // A 2xx that does not confirm a refund is not an approval either.
+        return json(res, 200, { error: 'upstream hiccup' });
+      }
+      return json(res, 200, {
+        success: true,
+        status: 'approved',
+        refundId: 'ref_after_retry',
+        refundedCalls: 1,
+        refundedJobIds: [SEARCH_JOB_ID],
+        creditsRefunded: 3,
+        creditsUsed: 3,
+        claimRecorded: true,
       });
     }
     json(res, 404, { success: false, error: 'not found' });
@@ -334,7 +405,7 @@ test('an upstream rejection is surfaced with its code and nothing is marked refu
   });
   const res = await client.callTool({
     name: 'firecrawl_refund',
-    arguments: { reason: 'empty_or_incomplete', userConsent: true },
+    arguments: { jobIds: [SEARCH_JOB_ID], reason: 'empty_or_incomplete', userConsent: true },
   });
   const body = res.structuredContent;
   assert.equal(body.success, false);
@@ -344,4 +415,22 @@ test('an upstream rejection is surfaced with its code and nothing is marked refu
   assert.equal(body.retryable, false);
   assert.equal(body.creditsRefunded, 0);
   assert.equal(body.creditsRefundedToday, 50);
+
+  const unconfirmed = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobIds: [SEARCH_JOB_ID], reason: 'empty_or_incomplete', userConsent: true },
+  });
+  assert.equal(unconfirmed.structuredContent.success, false);
+  assert.equal(unconfirmed.structuredContent.refundErrorCode, 'UPSTREAM_INVALID_RESPONSE');
+  assert.equal(unconfirmed.structuredContent.claimRecorded, false);
+
+  const retry = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobIds: [SEARCH_JOB_ID], reason: 'empty_or_incomplete', userConsent: true },
+  });
+  assert.equal(retry.structuredContent.success, true);
+  assert.equal(retry.structuredContent.status, 'approved');
+  assert.equal(retry.structuredContent.refundId, 'ref_after_retry');
+  assert.equal(refundCalls.length, 3);
+  assert.deepEqual(refundCalls[2].jobIds, [SEARCH_JOB_ID]);
 });

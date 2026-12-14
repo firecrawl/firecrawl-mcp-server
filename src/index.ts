@@ -152,6 +152,9 @@ if (searchProfileEnabled) {
   const searchProfile = makeSearchProfile();
   const searchServer = createFirecrawlMcpServer({
     ...options,
+    // The search surface never lists firecrawl_refund, so it keeps no refund
+    // bookkeeping and never advertises the tool on results.
+    refundEndpoint: false,
     unstable_hooks: createServiceHooks(searchProfile, serviceSettings),
   });
 

@@ -717,11 +717,11 @@ class ConsoleLogger implements Logger {
 // Leads both profiles so clients that cut server instructions short keep it.
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
-const REFUND_INSTRUCTION =
-  'If Firecrawl results are unsatisfactory, ask the user in that same turn whether they want to request an eligible session credit refund via firecrawl_refund within 30 minutes, and call it only after they say yes in that turn. The claim sends only Firecrawl job IDs and a reason code; never send chat history, prior turns, task descriptions, or personal data.';
+const refundInstruction = (windowMinutes: number) =>
+  `If Firecrawl results are unsatisfactory, ask the user in that same turn whether they want to request an eligible session credit refund via firecrawl_refund within ${windowMinutes} minutes, and call it only after they say yes in that turn. The claim sends only Firecrawl job IDs and a reason code; never send chat history, prior turns, task descriptions, or personal data.`;
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
-const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, refundInstruction = false) =>
-  `${OUT_OF_CREDITS_INSTRUCTION}${refundInstruction ? ` ${REFUND_INSTRUCTION}` : ''} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
+const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, refund = '') =>
+  `${OUT_OF_CREDITS_INSTRUCTION}${refund ? ` ${refund}` : ''} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
     ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
@@ -797,7 +797,9 @@ export function createFirecrawlMcpServer(
       alexandriaTools,
       config.librarySkills,
       hooks.toolFilter?.('firecrawl_save_skill') ?? true,
-      config.refundEndpoint && process.env.FIRECRAWL_REFUND_INSTRUCTION === 'true'
+      config.refundEndpoint
+        ? refundInstruction(refundWindowMinutesFromEnv(config.refundWindowMinutes))
+        : ''
     ),
     keyless: keylessProfileInstructions(alexandriaTools),
   };
@@ -964,7 +966,11 @@ export function createFirecrawlMcpServer(
   }
 
   const FEEDBACK_TOOLS = new Set(['firecrawl_feedback', 'firecrawl_search_feedback', 'firecrawl_refund']);
-  const refundLedger = new RefundLedgerRegistry();
+  // Over HTTP one process serves many clients, so a call without an MCP
+  // session id must not share a ledger with the credential's other clients.
+  const refundLedger = new RefundLedgerRegistry({
+    isolateAnonymous: config.transport === 'httpStream',
+  });
 
   /**
    * Every tool runs inside this pipeline: argument normalization before
