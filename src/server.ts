@@ -1286,6 +1286,17 @@ export function createFirecrawlMcpServer(
     const parsers = buildParsersArray(out);
     if (parsers) out.parsers = parsers;
 
+    const profile = out.profile as { name?: unknown } | undefined;
+    if (
+      profile &&
+      typeof profile === 'object' &&
+      !Array.isArray(profile) &&
+      typeof profile.name === 'string' &&
+      profile.name.trim() === ''
+    ) {
+      delete out.profile;
+    }
+
     delete out.jsonOptions;
     delete out.queryOptions;
     delete out.screenshotOptions;

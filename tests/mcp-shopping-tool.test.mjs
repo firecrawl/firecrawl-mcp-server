@@ -400,3 +400,73 @@ test('a refusal from the provider reaches the agent with its code and retryable'
   const extras = events.find((event) => event.status === 'error').error.extras;
   assert.deepEqual([extras.code, extras.retryable], ['provider_unavailable', true]);
 });
+
+test('empty strict-mode default placeholders are stripped without breaking real mutual-exclusivity checks', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+
+  const searchResult = await client.callTool({
+    name: 'shopping_search',
+    arguments: {
+      query: 'standing desk',
+      filters: '',
+      language: '',
+      location: '   ',
+      product_token: '',
+      more_stores: false,
+      next_page: '',
+      free_shipping: false,
+      on_sale: false,
+    },
+  });
+  assert.notEqual(searchResult.isError, true, JSON.stringify(searchResult));
+  assert.deepEqual(api.calls[0], {
+    provider: 'firecrawl-shopping',
+    capability: 'products/search',
+    options: { query: 'standing desk' },
+  });
+
+  const offersResult = await client.callTool({
+    name: 'shopping_search',
+    arguments: {
+      product_token: TOKEN,
+      query: '',
+      filters: '',
+      language: '',
+      location: '',
+      free_shipping: false,
+      on_sale: false,
+      more_stores: false,
+      next_page: '',
+    },
+  });
+  assert.notEqual(offersResult.isError, true, JSON.stringify(offersResult));
+  assert.deepEqual(api.calls[1], {
+    provider: 'firecrawl-shopping',
+    capability: 'products/offers',
+    options: { product_token: TOKEN },
+  });
+
+  const withMoreStores = await client.callTool({
+    name: 'shopping_search',
+    arguments: { query: 'standing desk', product_token: '', more_stores: true, next_page: '' },
+  });
+  assert.equal(withMoreStores.isError, true);
+  assert.match(withMoreStores.content[0].text, /more_stores needs product_token/);
+
+  const withNextPage = await client.callTool({
+    name: 'shopping_search',
+    arguments: { query: 'standing desk', product_token: '', more_stores: false, next_page: 'c3RvcmVzLW5leHQtcGFnZQ' },
+  });
+  assert.equal(withNextPage.isError, true);
+  assert.match(withNextPage.content[0].text, /next_page needs product_token/);
+
+  const allEmpty = await client.callTool({
+    name: 'shopping_search',
+    arguments: { query: '', filters: '', product_token: '', more_stores: false, next_page: '' },
+  });
+  assert.equal(allEmpty.isError, true);
+  assert.match(allEmpty.content[0].text, /Give query \(what to shop for\) or filters from an earlier search/);
+
+  assert.equal(api.calls.length, 2);
+});
