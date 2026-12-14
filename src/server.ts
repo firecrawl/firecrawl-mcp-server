@@ -3278,10 +3278,12 @@ Returns submission status, feedback ID, and accounting fields.
               ctx.addIssue({ code: 'custom', path: issue.path, message: missing ? ALEXANDRIA_FEEDBACK_REQUIRED[field] : issue.message });
             }
           }
-        } else if (!value.jobId?.trim()) {
+        } else if (!value.jobId?.trim() && value.endpoint !== 'search') {
           // The Alexandria-only fields are accepted here and left out of the
           // job feedback body (rationale stands in for a missing note), since
           // agents carry objective over from the search and scrape calls.
+          // A search rating without an ID is answered by the tool, as
+          // firecrawl_search_feedback answers an empty searchId.
           ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
         }
       }),
@@ -3326,6 +3328,14 @@ Returns submission status, feedback ID, and accounting fields.
           pageNumbers?: number[];
           metadata?: Record<string, unknown>;
         };
+
+        if (endpoint === 'search' && !jobId?.trim()) {
+          return structuredText({
+            success: false,
+            error: 'No search was rated, because jobId is empty. `jobId` is the top-level `id` of a `firecrawl_search` result.',
+            retryable: false,
+          });
+        }
 
         const apiBase = resolveApiBaseUrl();
         const headers: Record<string, string> = {

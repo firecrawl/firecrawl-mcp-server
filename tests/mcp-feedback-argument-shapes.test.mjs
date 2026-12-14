@@ -179,6 +179,22 @@ test('firecrawl_feedback rates a search with the results that helped', async (t)
   assert.match(unsupported.structuredContent.error, /^Invalid request body: Search feedback must be substantive\./);
   assert.match(unsupported.structuredContent.error, /This call rated the search good with no valuableResults: list the \{source, position\} of each result that helped, or rate it partial with missingContent\.$/);
 
+  // A search rating with an empty or missing ID is answered, not refused, as
+  // firecrawl_search_feedback answers an empty searchId; nothing is sent.
+  const sent = api.requests.length;
+  for (const empty of [{ jobId: '' }, { jobId: '  ' }, {}]) {
+    const rating = { endpoint: 'search', rating: 'good', valuableResults: [{ source: 'web', position: 1 }], ...empty };
+    assert.equal(validate('firecrawl_feedback', rating).valid, true, JSON.stringify(rating));
+    const answered = await call('firecrawl_feedback', rating);
+    assert.notEqual(answered.isError, true, JSON.stringify(answered));
+    assert.deepEqual(answered.structuredContent, {
+      success: false,
+      error: 'No search was rated, because jobId is empty. `jobId` is the top-level `id` of a `firecrawl_search` result.',
+      retryable: false,
+    });
+  }
+  assert.equal(api.requests.length, sent);
+
   // The same hint never reaches a job rating.
   const scrape = await call('firecrawl_feedback', { endpoint: 'scrape', jobId: SEARCH_ID, rating: 'good' });
   assert.doesNotMatch(scrape.structuredContent.error, /valuableResults:/);
