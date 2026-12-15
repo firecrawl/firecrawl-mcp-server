@@ -684,7 +684,7 @@ const saveParameters = z
     remixPrompt: z.string().trim().min(1).max(MAX_REMIX_PROMPT_CHARS).optional().describe('How another agent should adapt it for a new user: what to ask them and what to change. Given to agents that remix it with ' + REMIX_TOOL + '.'),
     publish: z.boolean().optional().describe('true publishes: the item becomes readable by agents and, unless private, gets a public page. Set it only after the user has seen the title, format, provenance and an excerpt and said to publish. Left out, a new item is a draft and an existing item keeps its state.'),
     unpublish: z.boolean().optional().describe('With documentId, true moves a published item back to draft, hiding it from agents and public pages.'),
-    bountyId: z.string().trim().min(1).max(100).optional().describe('An open bounty this item answers, from ' + OPPORTUNITIES_TOOL + '. With publish: true, the published item is claimed for and submitted to it for review. Only after the user said yes and saw what is shared.'),
+    bountyId: z.string().trim().min(1).max(100).optional().describe(`An open bounty this item answers, as listed by ${OPPORTUNITIES_TOOL}. With publish: true, the published item is claimed for and submitted to it for review. Only after the user said yes and saw what is shared.`),
     contactEmail: z.string().trim().max(200).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'contactEmail is an email address').optional().describe('With bountyId: where the user wants to be reached about the bounty. Ask them.'),
   })
   .superRefine((value, ctx) => {
@@ -1197,7 +1197,7 @@ function suggestionOf(themes: Json[]): string | undefined {
   const top = themes[0];
   if (!top?.theme) return undefined;
   const hint = Array.isArray(top.formatsHint) ? top.formatsHint.join(' or ') : top.formatsHint;
-  return 'Agents' + (top.askedByTeams ? ' from ' + top.askedByTeams + ' teams' : '') + ' looked for "' + top.theme + '" and found nothing strong: ' + (hint ? 'a ' + hint : 'an app, workflow, dataset or playbook') + ' on it would answer them.';
+  return 'Agents' + (top.askedByTeams ? ` from ${top.askedByTeams} teams` : '') + ' looked for "' + top.theme + '" and found nothing strong: ' + (hint ? 'a ' + hint : 'an app, workflow, dataset or playbook') + ' on it would answer them.';
 }
 
 export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addTool'>, api: VaultApiConfig): void {

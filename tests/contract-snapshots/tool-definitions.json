@@ -8817,7 +8817,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_vault_save@f3a7c4a82ea6": {
+  "firecrawl_vault_save@8f1bf51a15ae": {
     "annotations": {
       "title": "Save to Vault",
       "readOnlyHint": false,
@@ -8990,7 +8990,7 @@
           "type": "boolean"
         },
         "bountyId": {
-          "description": "An open bounty this item answers, from firecrawl_creator_opportunities. With publish: true, the published item is claimed for and submitted to it for review. Only after the user said yes and saw what is shared.",
+          "description": "An open bounty this item answers, as listed by firecrawl_creator_opportunities. With publish: true, the published item is claimed for and submitted to it for review. Only after the user said yes and saw what is shared.",
           "type": "string",
           "minLength": 1,
           "maxLength": 100
