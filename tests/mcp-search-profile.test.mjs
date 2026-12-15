@@ -218,6 +218,7 @@ async function startFakeBackend(options = {}) {
       res.end(
         JSON.stringify({
           success: true,
+          ...(options.govWarning ? { warning: options.govWarning } : {}),
           data: {
             [options.govGroup ?? 'gov']: [
               {
@@ -225,7 +226,7 @@ async function startFakeBackend(options = {}) {
                 position: 1,
                 title: '21 CFR Part 101 -- Food Labeling',
                 url: 'https://www.ecfr.gov/current/title-21/part-101',
-                jurisdiction: 'us',
+                ...(options.govNoJurisdiction ? {} : { jurisdiction: 'us' }),
                 cites: ['us:usc:21:343'],
                 citedAs: ['us:cfr:21:101'],
                 lang: 'en',
@@ -893,7 +894,7 @@ test('search firecrawl_gov_search queries the Government Index', async (t) => {
 
   assert.equal(
     message.result.content[0].text,
-    '## 1. 21 CFR Part 101 -- Food Labeling\nhttps://www.ecfr.gov/current/title-21/part-101\nThe matched snippet.'
+    '## 1. 21 CFR Part 101 -- Food Labeling\nhttps://www.ecfr.gov/current/title-21/part-101\nJurisdiction: us\nThe matched snippet.'
   );
   assert.deepEqual(message.result.structuredContent.results, [
     {
@@ -909,6 +910,46 @@ test('search firecrawl_gov_search queries the Government Index', async (t) => {
     },
   ]);
   assert.equal(backend.requests.some((request) => request.url === '/v2/search'), false);
+});
+
+async function callGovSearch(t, backendOptions) {
+  const backend = await startFakeBackend(backendOptions);
+  t.after(() => backend.close());
+  const { searchPort } = await startHostedServer(t, {
+    FIRECRAWL_API_URL: backend.url,
+  });
+  const res = await jsonRpc(searchPort, SEARCH_ENDPOINT, {
+    id: 46,
+    method: 'tools/call',
+    params: {
+      arguments: { query: 'food labeling requirements', k: 1 },
+      name: 'firecrawl_gov_search',
+    },
+    headers: { 'x-api-key': 'fc-search-key' },
+  });
+  assert.equal(res.status, 200);
+  const message = parseSseJson(await res.text());
+  assert.notEqual(message.result?.isError, true, JSON.stringify(message));
+  return message.result;
+}
+
+test('search firecrawl_gov_search prints the API warning after the results', async (t) => {
+  const warning =
+    'No jurisdiction was given, so results can come from any jurisdiction.';
+  const result = await callGovSearch(t, { govWarning: warning });
+  assert.equal(
+    result.content[0].text,
+    `## 1. 21 CFR Part 101 -- Food Labeling\nhttps://www.ecfr.gov/current/title-21/part-101\nJurisdiction: us\nThe matched snippet.\n\nwarning: ${warning}`
+  );
+  assert.deepEqual(Object.keys(result.structuredContent), ['results']);
+});
+
+test('search firecrawl_gov_search renders a result without jurisdiction or warning as before', async (t) => {
+  const result = await callGovSearch(t, { govNoJurisdiction: true });
+  assert.equal(
+    result.content[0].text,
+    '## 1. 21 CFR Part 101 -- Food Labeling\nhttps://www.ecfr.gov/current/title-21/part-101\nThe matched snippet.'
+  );
 });
 
 test('search surface requires authentication for tools/list', async (t) => {
