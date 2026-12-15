@@ -52,6 +52,7 @@ const bodyHash = (markdown) => createHash('sha256').update(markdown.replace(/\s+
 
 export async function startFakeVaultApi(options = {}) {
   const publishing = options.publishing !== false;
+  const shareBase = 'https://' + (options.shareHost ?? 'alexandria.firecrawl.dev') + '/@';
   const vaults = (options.vaults ?? [SAMPLE_VAULT]).map((vault) => ({
     // Fields the API returns that no tool result may repeat.
     id: 'internal-' + vault.slug,
@@ -79,7 +80,7 @@ export async function startFakeVaultApi(options = {}) {
 
   function view(vault, { held, ...stored }, single) {
     if (!publishing) {
-      const { slug, visibility, format, provenance, sources, createdVia, ...legacy } = stored;
+      const { slug, visibility, format, provenance, sources, createdVia, builtWith, builtAt, remixPrompt, ...legacy } = stored;
       return { ...legacy, status: 'live' };
     }
     const isPrivate = stored.firecrawlOnly;
@@ -92,7 +93,7 @@ export async function startFakeVaultApi(options = {}) {
           : null,
       shareUrl:
         statusOf({ ...stored, held }) === 'live' && !isPrivate && vault.status === 'active'
-          ? 'https://www.firecrawl.dev/@' + vault.slug + '/' + stored.slug
+          ? shareBase + vault.slug + '/' + stored.slug
           : null,
     };
     if (!single) {
@@ -268,7 +269,7 @@ export async function startFakeVaultApi(options = {}) {
 
     if (segments.length === 4 && req.method === 'POST' && segments[3] === 'remix') {
       const shared = stored.find((entry) => entry.slug === segments[2] && entry.visibility === 'published' && !entry.held && !entry.firecrawlOnly);
-      if (!shared || vault.status !== 'active') return refuse(404, 'not_found', 'Content item not found.');
+      if (!shared || !publishing || vault.status !== 'active') return refuse(404, 'not_found', 'Content item not found.');
       return json(200, {
         success: true,
         item: {
@@ -281,7 +282,7 @@ export async function startFakeVaultApi(options = {}) {
           remixPrompt: shared.remixPrompt,
           builtWith: shared.builtWith,
           builtAt: shared.builtAt,
-          shareUrl: 'https://www.firecrawl.dev/@' + vault.slug + '/' + shared.slug,
+          shareUrl: shareBase + vault.slug + '/' + shared.slug,
           creator: { slug: vault.slug, name: vault.displayName },
         },
       });

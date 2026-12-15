@@ -220,6 +220,20 @@ export function originForClient(
   userAgent?: string | null,
   signals: ClientSignals = {}
 ): string {
+  const { base } = clientToken(client, userAgent, signals);
+  return serverVersion ? `${base}@${serverVersion}` : base;
+}
+
+/**
+ * The origin token of `originForClient` without the server version, and the
+ * agent harness the winning signal names: null for a referring website, a
+ * runtime User-Agent or the server itself.
+ */
+function clientToken(
+  client: ClientImplementation | null | undefined,
+  userAgent: string | null | undefined,
+  signals: ClientSignals
+): { base: string; harness: string | null } {
   const declared = slugOf(signals.declaredOrigin);
   const slug = slugOf(client?.name);
   const product = userAgentProduct(userAgent);
@@ -229,37 +243,13 @@ export function originForClient(
     signals.oauthClientName
   );
   const referrer = referrerSlug(signals.referrer);
-  const base = !isOwnSlug(declared)
-    ? `mcp-${declared}`
-    : !isOwnSlug(slug)
-      ? `mcp-${slug}`
-      : product && !RUNTIME_PRODUCTS.has(product)
-        ? `mcp-ua-${product}`
-        : remembered
-          ? `mcp-${remembered}`
-          : oauthClient
-            ? `mcp-oauth-${oauthClient}`
-            : referrer
-              ? `mcp-ref-${referrer}`
-              : product
-                ? `mcp-ua-${product}`
-                : ORIGIN_SERVER;
-  return serverVersion ? `${base}@${serverVersion}` : base;
-}
-
-/**
- * The agent harness an origin names (`mcp-claude-code@3.43.1` reads as
- * `claude-code`), or null when it names no client: the server itself, a
- * runtime User-Agent or only a referring website.
- */
-export function harnessFromOrigin(origin: string): string | null {
-  const base = origin.replace(/@[^@]*$/, '').replace(/^mcp-/, '');
-  if (base === ORIGIN_SERVER.replace(/^mcp-/, '') || base.startsWith('ref-')) return null;
-  if (base.startsWith('ua-')) {
-    const product = base.slice(3);
-    return RUNTIME_PRODUCTS.has(product) ? null : product || null;
-  }
-  return base.replace(/^oauth-/, '') || null;
+  if (!isOwnSlug(declared)) return { base: `mcp-${declared}`, harness: declared };
+  if (!isOwnSlug(slug)) return { base: `mcp-${slug}`, harness: slug };
+  if (product && !RUNTIME_PRODUCTS.has(product)) return { base: `mcp-ua-${product}`, harness: product };
+  if (remembered) return { base: `mcp-${remembered}`, harness: remembered };
+  if (oauthClient) return { base: `mcp-oauth-${oauthClient}`, harness: oauthClient };
+  if (referrer) return { base: `mcp-ref-${referrer}`, harness: null };
+  return { base: product ? `mcp-ua-${product}` : ORIGIN_SERVER, harness: null };
 }
 
 /** The header form of an origin, for the requests that reach the API without a body. */
@@ -303,12 +293,25 @@ export function requestOrigin(
   client: McpClient,
   session?: OriginSession | undefined
 ): string {
+  const { callClient, userAgent, signals } = requestSignals(client, session);
+  return originForClient(callClient, serverVersion, userAgent, signals);
+}
+
+/** The agent harness a tool call's client names, from the same signals as its origin; null when none names one. */
+export function requestHarness(
+  client: McpClient,
+  session?: OriginSession | undefined
+): string | null {
+  const { callClient, userAgent, signals } = requestSignals(client, session);
+  return clientToken(callClient, userAgent, signals).harness;
+}
+
+function requestSignals(client: McpClient, session: OriginSession | undefined) {
   const perRequest = client?.perRequest === true;
-  return originForClient(
-    perRequest ? null : (client?.version ?? null),
-    serverVersion,
-    session?.clientUserAgent,
-    {
+  return {
+    callClient: perRequest ? null : (client?.version ?? null),
+    userAgent: session?.clientUserAgent,
+    signals: {
       declaredOrigin: session?.clientOrigin,
       initializeClient: perRequest
         ? (client?.version ?? session?.initializeClient)
@@ -316,6 +319,6 @@ export function requestOrigin(
       oauthClientId: session?.oauthClientId,
       oauthClientName: session?.oauthClientName,
       referrer: session?.clientReferrer,
-    }
-  );
+    } satisfies ClientSignals,
+  };
 }

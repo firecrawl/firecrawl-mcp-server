@@ -2301,13 +2301,14 @@ Returns result groups in \`data\` and an operation \`id\`.
       const byteBudget = searchByteBudget(session?.clientUserAgent);
       const searchResult = (response: unknown, authenticated = false) => {
         const shown = annotateResultPositions(withoutDiscoveredToolPrices(response));
-        const fitted = byteBudget ? fitSearchResponse(shown, byteBudget) : shown;
-        const creatorHint = authenticated
-          ? creatorSearchHint(fitted, {
-              remix: !isLocalKeylessStartup() && hasCredential(session) && (hooks.toolFilter?.(REMIX_TOOL) ?? true),
-              feedback: config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true),
-            })
-          : undefined;
+        const hintTools = {
+          remix: authenticated && !isLocalKeylessStartup() && hasCredential(session) && (hooks.toolFilter?.(REMIX_TOOL) ?? true),
+          feedback: config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true),
+        };
+        // The hint is added after fitting, so the budget leaves room for it.
+        const hintRoom = (creatorSearchHint(shown, hintTools)?.length ?? 0) * 2;
+        const fitted = byteBudget ? fitSearchResponse(shown, byteBudget - hintRoom) : shown;
+        const creatorHint = creatorSearchHint(fitted, hintTools);
         return structuredCompact(creatorHint ? { ...(fitted as object), creatorHint } : fitted);
       };
       const exchangeSource = hasAlexandria(searchBody.sources);
