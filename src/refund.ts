@@ -114,10 +114,12 @@ function parseStructuredOutput(
   result: unknown
 ): Record<string, unknown> | undefined {
   if (!isRecord(result)) return undefined;
-  if (result.isError === true) return undefined;
   if (isRecord(result.structuredContent)) {
+    // A failed task still carries its structured billed payload; a plain
+    // refusal carries success: false and is dropped by the caller.
     return result.structuredContent;
   }
+  if (result.isError === true) return undefined;
   const content = result.content;
   if (Array.isArray(content)) {
     const firstText = content.find(
@@ -654,8 +656,8 @@ export function registerRefundTools<
         ? Math.min(args.windowMinutes, maxWindowMinutes)
         : maxWindowMinutes;
       const windowMs = windowMinutes * 60 * 1000;
-      const scope: 'session' | 'job' =
-        args.scope ?? (args.jobId ? 'job' : 'session');
+      // A jobId names one call and wins over a contradictory scope.
+      const scope: 'session' | 'job' = args.jobId ? 'job' : (args.scope ?? 'session');
       const endpoint: RefundEndpoint = args.endpoint ?? 'session';
 
       const rejected = (
@@ -783,9 +785,13 @@ export function registerRefundTools<
             false
           );
         }
-        conversationId ??= [...nonZdrCalls]
-          .reverse()
-          .find((call) => call.conversationId)?.conversationId;
+        // Only a claim built from this session's own calls inherits their
+        // conversation; explicit job IDs may come from anywhere.
+        if (explicitIds.length === 0) {
+          conversationId ??= [...nonZdrCalls]
+            .reverse()
+            .find((call) => call.conversationId)?.conversationId;
+        }
       }
 
       const apiBase = (
