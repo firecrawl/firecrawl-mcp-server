@@ -77,8 +77,7 @@ const TOOL_TO_ENDPOINT: Record<string, RefundEndpoint> = {
   people_company_search: 'alexandria',
   people_company_enrich: 'alexandria',
   jobs_search: 'alexandria',
-  firecrawl_shopping_search: 'alexandria',
-  firecrawl_shopping_product: 'alexandria',
+  shopping_search: 'alexandria',
 };
 
 export interface BilledCallEntry {

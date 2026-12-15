@@ -58,8 +58,17 @@ async function connectHttpMcp(t, serverOptions) {
  * The real stdio entrypoint against a mock API: one client per process, so
  * the refund ledger keys on the process and session claims need no job IDs.
  */
+/** Transport-selection variables cleared so a stdio child never starts HTTP. */
+const STDIO_ENV = {
+  CLOUD_SERVICE: '',
+  HTTP_STREAMABLE_SERVER: '',
+  SSE_LOCAL: '',
+  FASTMCP_ENDPOINT: '',
+};
+
 async function startStdioRefund(t, apiUrl, extraEnv = {}) {
   const { client } = await startStdio(t, {
+    ...STDIO_ENV,
     FIRECRAWL_API_KEY: 'fc-test-key',
     FIRECRAWL_API_URL: apiUrl,
     FIRECRAWL_REFUND_ENABLED: 'true',
@@ -386,6 +395,7 @@ test('a stateless HTTP session shares no ledger across clients on one credential
 
 test('the entrypoint registers firecrawl_refund only with FIRECRAWL_REFUND_ENABLED=true', async (t) => {
   const env = {
+    ...STDIO_ENV,
     FIRECRAWL_API_KEY: 'fc-entrypoint-key',
     FIRECRAWL_API_URL: 'http://127.0.0.1:9',
     FIRECRAWL_REFUND_ENABLED: '',
