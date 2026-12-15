@@ -318,4 +318,14 @@ test('vault status shows agent opens and remixes apart from search impressions, 
   assert.doesNotMatch(plain.message, /opened/);
   const unavailable = await start(t, { insights: { engagement: { status: 'unavailable', searchImpressions: 0, agentOpens: 0, remixes: 0, feedback: feedback(0, 0, 0, 0), items: [] } } });
   assert.equal(ok(await unavailable.call('firecrawl_vault_status')).engagement, undefined);
+  const notImplemented = await start(t, {
+    analytics: { days: 30, totalReads: 5, uniqueTeams: 2, readsByDay: [], topItems: [], clientBreakdown: [] },
+    respond: ({ method, path }) =>
+      method === 'GET' && path === BASE + '/ada-example/analytics/insights'
+        ? { status: 501, body: { success: false, error: { code: 'not_implemented', message: 'Not implemented.' } } }
+        : undefined,
+  });
+  const fallback501 = ok(await notImplemented.call('firecrawl_vault_status'));
+  assert.equal(fallback501.engagement, undefined);
+  assert.deepEqual(fallback501.usage, { days: 30, reads: 5, teams: 2 });
 });
