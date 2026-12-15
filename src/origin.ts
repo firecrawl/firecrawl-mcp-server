@@ -247,6 +247,21 @@ export function originForClient(
   return serverVersion ? `${base}@${serverVersion}` : base;
 }
 
+/**
+ * The agent harness an origin names (`mcp-claude-code@3.43.1` reads as
+ * `claude-code`), or null when it names no client: the server itself, a
+ * runtime User-Agent or only a referring website.
+ */
+export function harnessFromOrigin(origin: string): string | null {
+  const base = origin.replace(/@[^@]*$/, '').replace(/^mcp-/, '');
+  if (base === ORIGIN_SERVER.replace(/^mcp-/, '') || base.startsWith('ref-')) return null;
+  if (base.startsWith('ua-')) {
+    const product = base.slice(3);
+    return RUNTIME_PRODUCTS.has(product) ? null : product || null;
+  }
+  return base.replace(/^oauth-/, '') || null;
+}
+
 /** The header form of an origin, for the requests that reach the API without a body. */
 export function originHeaders(origin: string): Record<string, string> {
   return { 'X-Origin': origin };

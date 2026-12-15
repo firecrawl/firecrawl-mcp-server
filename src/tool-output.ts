@@ -188,6 +188,11 @@ export const searchOutputSchema = z
   })
   .describe('Ranked search results grouped by source.');
 
+/** The full surface's search output, which also carries the hint for creator rows. */
+export const fullSearchOutputSchema = searchOutputSchema
+  .extend({ creatorHint: str('Present when data.web holds rows with category "creator": how to remix and rate them.') })
+  .describe('Ranked search results grouped by source.');
+
 export const findToolsOutputSchema = z
   .object({
     success,

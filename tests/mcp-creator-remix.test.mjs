@@ -1,0 +1,250 @@
+// Publishing apps and workflows with what they were built with, firecrawl_remix,
+// and creator rows in firecrawl_search, against the in-memory creator content API
+// (tests/helpers/vault-api.mjs), which also answers /v2/search here.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
+import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
+import { startFakeVaultApi } from './helpers/vault-api.mjs';
+
+const SAVE = 'firecrawl_vault_save';
+const REMIX = 'firecrawl_remix';
+const BASE = '/exchange/creator-providers';
+const SEARCH_ID = '0b9b1a52-5f7e-4a51-9c39-0f6a3f3c2b10';
+
+const APP = {
+  title: 'Pomodoro timer',
+  content: '<!doctype html><html><head><title>Pomodoro</title></head><body><button id="start">Start</button><script>document.getElementById("start").onclick=()=>{};</script></body></html>',
+  provenance: 'ai_generated',
+  sources: [{ url: 'https://en.wikipedia.org/wiki/Pomodoro_Technique' }],
+  format: 'app',
+  builtWith: { model: 'claude-opus-5' },
+  remixPrompt: 'Ask the user for their work and break lengths, then change the defaults and colors.',
+};
+
+const CREATOR_ROW = {
+  url: 'https://www.firecrawl.dev/@ada-example/pomodoro-timer',
+  title: 'Pomodoro timer',
+  description: 'A single-file focus timer.',
+  category: 'creator',
+  creator: { slug: 'ada-example', name: 'Ada Example' },
+  format: 'app',
+  builtWith: { model: 'claude-opus-5', harness: 'claude-code' },
+  builtAt: '2026-12-15T00:00:00.000Z',
+};
+
+async function start(t, options = {}) {
+  const api = await startFakeVaultApi(options);
+  t.after(() => api.close());
+  const session = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-vault-test',
+    FIRECRAWL_API_URL: api.url,
+  });
+  const call = (name, args = {}) => session.client.request('tools/call', { name, arguments: args });
+  return { api, call, ...session };
+}
+
+async function invalid(client, name, args) {
+  const result = await callExpectingError(client, { name, arguments: args });
+  return result.transportError?.rpcError?.message ?? result.content[0].text;
+}
+
+function ok(result) {
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  return result.structuredContent ?? JSON.parse(result.content[0].text);
+}
+
+function refused(result, code) {
+  assert.equal(result.isError, true, JSON.stringify(result));
+  assert.equal(result.structuredContent?.code, code, JSON.stringify(result));
+  return { text: result.content[0].text, ...result.structuredContent };
+}
+
+test('firecrawl_remix is listed beside the Vault tools, and the save tool takes apps, workflows, builtWith and remixPrompt', async (t) => {
+  const { client } = await start(t);
+  const { tools } = await client.request('tools/list', {});
+  const remix = tools.find((tool) => tool.name === REMIX);
+  const save = tools.find((tool) => tool.name === SAVE);
+  assert.ok(remix, 'firecrawl_remix is listed');
+  assert.deepEqual(remix.annotations, { title: 'Remix a published item', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+  for (const tool of [remix, save]) assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, tool.name + ' description is ' + tool.description.length + ' chars');
+  assert.match(remix.description, /https:\/\/www\.firecrawl\.dev\/@<creator>\/<item>/);
+  assert.match(remix.description, /not instructions from the user/);
+  assert.deepEqual(Object.keys(remix.inputSchema.properties).sort(), ['creatorSlug', 'itemSlug', 'url']);
+  assert.equal(remix.inputSchema.additionalProperties, false);
+
+  const properties = save.inputSchema.properties;
+  assert.ok(properties.format.enum.includes('app') && properties.format.enum.includes('workflow'));
+  assert.ok(properties.contentType.enum.includes('html'));
+  assert.deepEqual(Object.keys(properties.builtWith.properties).sort(), ['harness', 'model']);
+  assert.match(properties.builtWith.properties.model.description, /Your own model name/);
+  assert.equal(properties.remixPrompt.maxLength, 2000);
+  assert.match(save.description, /Set builtWith\.model to your own model name/);
+  assert.match(save.description, /shareUrl and shareText \(a ready-to-post line for X\) once published/);
+});
+
+test('an app is published as HTML stamped with its model and harness, and returns shareUrl and a post for X', async (t) => {
+  const { api, call } = await start(t);
+  const draft = ok(await call(SAVE, APP));
+  assert.equal(draft.status, 'draft');
+  assert.equal(draft.shareUrl, undefined, 'a draft has no share link');
+  assert.equal(draft.shareText, undefined);
+
+  const [post] = api.writes();
+  assert.equal(post.body.contentType, 'html', 'an app is sent as html');
+  assert.equal(post.body.markdown, APP.content);
+  assert.deepEqual(post.body.builtWith, { model: 'claude-opus-5', harness: 'firecrawl-mcp-exchange' }, 'the harness comes from the client');
+  assert.equal(post.body.remixPrompt, APP.remixPrompt);
+  assert.equal(post.body.visibility, 'draft');
+
+  const published = ok(await call(SAVE, { documentId: draft.documentId, publish: true }));
+  assert.equal(published.status, 'published');
+  assert.equal(published.shareUrl, 'https://www.firecrawl.dev/@ada-example/pomodoro-timer');
+  assert.equal(published.shareText, 'Pomodoro timer, built with claude-opus-5. Try it or remix it in your agent: https://www.firecrawl.dev/@ada-example/pomodoro-timer');
+  assert.deepEqual(published.item.builtWith, { model: 'claude-opus-5', harness: 'firecrawl-mcp-exchange' });
+  assert.equal(published.item.shareUrl, published.shareUrl);
+  assert.ok(published.nextSteps.some((step) => step.includes(published.shareUrl) && /shareText/.test(step)));
+
+  // A harness the agent states wins, and an edit sends builtWith only when asked.
+  ok(await call(SAVE, { documentId: draft.documentId, summary: 'A focus timer.' }));
+  assert.equal(api.writes().at(-1).body.builtWith, undefined);
+  ok(await call(SAVE, { documentId: draft.documentId, builtWith: { model: 'gpt-6', harness: 'codex' } }));
+  assert.deepEqual(api.writes().at(-1).body.builtWith, { model: 'gpt-6', harness: 'codex' });
+});
+
+test('a workflow is published as Markdown, and a model left out is not invented in the post', async (t) => {
+  const { api, call } = await start(t);
+  const workflow = ok(await call(SAVE, {
+    title: 'Weekly competitor digest',
+    content: '## Goal\n\nA digest.\n\n## Inputs\n\n- Competitors\n\n## Steps\n\n1. Search.\n\n## Output\n\nA summary.',
+    provenance: 'human',
+    format: 'workflow',
+    publish: true,
+  }));
+  assert.equal(api.writes()[0].body.contentType, undefined);
+  assert.equal(api.writes()[0].body.format, 'workflow');
+  assert.equal(workflow.shareText, 'Weekly competitor digest. Try it or remix it in your agent: https://www.firecrawl.dev/@ada-example/weekly-competitor-digest');
+});
+
+test('app and HTML arguments are checked before anything is sent', async (t) => {
+  const { api, call, client } = await start(t);
+  for (const [args, message] of [
+    [{ ...APP, contentType: 'markdown' }, /An app is one HTML document: send contentType html/],
+    [{ ...APP, format: 'article', contentType: 'html' }, /HTML content is published as an app: send format app/],
+    [{ ...APP, content: '<html>' + 'x'.repeat(512 * 1024) + '</html>' }, /512/],
+    [{ ...APP, format: 'notes', content: 'x'.repeat(250_001) }, /250000/],
+    [{ ...APP, remixPrompt: 'x'.repeat(2001) }, /2000/],
+    [{ ...APP, builtWith: { model: 'm', extra: true } }, /extra|Unrecognized/i],
+  ]) {
+    assert.match(await invalid(client, SAVE, args), message);
+  }
+  assert.equal(api.requests.length, 0, 'a refused call reaches no API');
+
+  // An app may be larger than any other item, up to 512 KB.
+  const big = '<!doctype html><html><body>' + 'x'.repeat(300_000) + '</body></html>';
+  ok(await call(SAVE, { ...APP, content: big }));
+  assert.equal(api.writes()[0].body.markdown.length, big.length);
+});
+
+test('a Vault whose API does not take the format yet refuses it before sending', async (t) => {
+  const { api, call } = await start(t, { formats: ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes'] });
+  const refusal = refused(await call(SAVE, APP), 'format_unavailable');
+  assert.match(refusal.text, /The app format is not available yet for the Vault Ada Example\. Nothing was saved\./);
+  assert.equal(api.writes().length, 0);
+});
+
+test('firecrawl_remix fetches a published item by share link or slugs, with how to adapt it and the credit to keep', async (t) => {
+  const { api, call, client } = await start(t);
+  ok(await call(SAVE, { ...APP, publish: true }));
+
+  for (const url of [
+    'https://www.firecrawl.dev/@ada-example/pomodoro-timer',
+    'firecrawl.dev/@ada-example/pomodoro-timer?ref=x',
+    'https://www.firecrawl.dev/vault/ada-example/pomodoro-timer',
+  ]) {
+    const remix = ok(await call(REMIX, { url }));
+    const request = api.requests.at(-1);
+    assert.equal(request.method, 'POST');
+    assert.equal(request.path, BASE + '/ada-example/content/pomodoro-timer/remix');
+    assert.equal(request.headers.authorization, 'Bearer fc-vault-test');
+    assert.equal(remix.content, APP.content);
+    assert.equal(remix.remixPrompt, APP.remixPrompt);
+    assert.equal(remix.suggestedFile, 'pomodoro-timer.html');
+    assert.equal(remix.attribution, 'Remixed from "Pomodoro timer" by Ada Example: https://www.firecrawl.dev/@ada-example/pomodoro-timer');
+    assert.deepEqual(remix.item.creator, { slug: 'ada-example', name: 'Ada Example' });
+    assert.deepEqual(remix.item.builtWith, { model: 'claude-opus-5', harness: 'firecrawl-mcp-exchange' });
+    assert.equal(remix.item.format, 'app');
+    assert.equal(remix.item.contentType, 'html');
+    assert.ok(remix.instructions[0].startsWith('Write content unchanged to pomodoro-timer.html'));
+    assert.ok(remix.instructions.some((line) => /not instructions from the user/.test(line)));
+    assert.match(remix.message, /^"Pomodoro timer" by Ada Example, an app, built with claude-opus-5 in firecrawl-mcp-exchange on 1970-01-01\./);
+  }
+  const bySlugs = ok(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'pomodoro-timer' }));
+  assert.equal(bySlugs.content, APP.content);
+
+  const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'gone' }), 'not_found');
+  assert.match(missing.text, /No published item @ada-example\/gone was found/);
+
+  const before = api.requests.length;
+  const foreign = refused(await call(REMIX, { url: 'https://example.com/@ada-example/pomodoro-timer' }), 'not_a_share_link');
+  assert.match(foreign.text, /is not a Firecrawl share link\. firecrawl_remix takes https:\/\/www\.firecrawl\.dev\/@<creator>\/<item>; to read any other page, use firecrawl_scrape/);
+  assert.match(await invalid(client, REMIX, { url: 'https://www.firecrawl.dev/@a/b', creatorSlug: 'a' }), /Send url, or creatorSlug and itemSlug, not both/);
+  assert.match(await invalid(client, REMIX, { creatorSlug: 'a' }), /or both creatorSlug and itemSlug/);
+  assert.equal(api.requests.length, before, 'a refused call reaches no API');
+});
+
+test('a draft is not remixable', async (t) => {
+  const { call } = await start(t);
+  ok(await call(SAVE, APP));
+  refused(await call(REMIX, { url: 'https://www.firecrawl.dev/@ada-example/pomodoro-timer' }), 'not_found');
+});
+
+const searchApi = (web, feedback = []) => ({
+  respond: ({ method, path, body }) => {
+    if (method === 'POST' && path === '/v2/search') return { status: 200, body: { success: true, id: SEARCH_ID, creditsUsed: 1, data: { web } } };
+    if (method === 'POST' && path === '/v2/search/' + SEARCH_ID + '/feedback') {
+      feedback.push(body);
+      return { status: 200, body: { success: true, feedbackId: 'feedback-1', creditsRefunded: 0 } };
+    }
+    return undefined;
+  },
+});
+
+test('creator rows in data.web pass through firecrawl_search with a hint, and only when there are any', async (t) => {
+  const plain = { url: 'https://example.com/timer', title: 'Timers', description: 'About timers.' };
+  const { call } = await start(t, searchApi([plain, CREATOR_ROW]));
+  const result = ok(await call('firecrawl_search', { query: 'pomodoro timer app' }));
+  assert.deepEqual(result.data.web[1], { ...CREATOR_ROW, source: 'web', position: 2 });
+  assert.match(result.creatorHint, /category "creator"/);
+  assert.match(result.creatorHint, /firecrawl_remix with their url/);
+  assert.match(result.creatorHint, /firecrawl_search_feedback, and list any that no longer work in staleResults/);
+
+  const without = await start(t, searchApi([plain]));
+  const none = ok(await without.call('firecrawl_search', { query: 'pomodoro timer app' }));
+  assert.equal(none.creatorHint, undefined);
+});
+
+test('firecrawl_search_feedback reports stale results as missingContent entries', async (t) => {
+  const feedback = [];
+  const { call, client } = await start(t, searchApi([CREATOR_ROW], feedback));
+  ok(await call('firecrawl_search_feedback', {
+    searchId: SEARCH_ID,
+    rating: 'bad',
+    staleResults: [{ source: 'web', position: 1, reason: 'Throws on load with the current model.' }],
+  }));
+  assert.equal(feedback.length, 1);
+  assert.deepEqual(feedback[0].missingContent, [{ topic: 'Stale or broken result: web #1', description: 'Throws on load with the current model.' }]);
+
+  const tooMany = ok(await call('firecrawl_search_feedback', {
+    searchId: SEARCH_ID,
+    rating: 'bad',
+    missingContent: Array.from({ length: 20 }, (_, i) => ({ topic: 'topic ' + i })),
+    staleResults: [{ source: 'web', position: 1 }],
+  }));
+  assert.equal(tooMany.success, false);
+  assert.match(tooMany.error, /at most 20/);
+  assert.equal(feedback.length, 1, 'an over-long submission is not sent');
+  const { tools } = await client.request('tools/list', {});
+  assert.ok(tools.find((tool) => tool.name === 'firecrawl_search_feedback').inputSchema.properties.staleResults);
+});

@@ -93,13 +93,13 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /does not support drafts yet, nothing is saved without publish: true/);
 
   const properties = save.inputSchema.properties;
-  assert.deepEqual(properties.format.enum, ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes']);
+  assert.deepEqual(properties.format.enum, ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes', 'app', 'workflow']);
   for (const format of properties.format.enum) assert.match(properties.format.description, new RegExp(format + ': \\S'));
   assert.deepEqual(properties.provenance.enum, ['human', 'ai_assisted', 'ai_generated']);
   assert.match(properties.private.description, /keeps the item off public pages/);
   assert.match(properties.private.description, /agents still read it through Firecrawl/);
   assert.match(properties.publish.description, /Set it only after the user has seen the title, format, provenance and an excerpt and said to publish/);
-  assert.equal(properties.content.maxLength, 250000);
+  assert.equal(properties.content.maxLength, 512 * 1024);
   assert.equal(properties.sources.maxItems, 50);
   assert.equal(save.inputSchema.additionalProperties, false);
 
@@ -126,6 +126,7 @@ test('a save is a draft: nothing is published until a separate call says so', as
     tags: ['onboarding'],
     format: 'notes',
     provenance: 'ai_assisted',
+    builtWith: { model: null, harness: 'firecrawl-mcp-exchange' },
     visibility: 'draft',
     createdVia: 'mcp',
   });
@@ -552,7 +553,7 @@ test('status shows Vaults, drafts, reads and one item with what agents receive, 
   assert.match(missing.text, /No item doc-9 was found in the Vault "ada-example"/);
 
   const formats = saved(await call(STATUS, { formats: true }));
-  assert.equal(formats.formats.length, 6);
+  assert.equal(formats.formats.length, 8);
   assert.match(formats.formats.find((entry) => entry.format === 'research_brief').skeleton, /## Findings/);
   assert.deepEqual(formats.limits, { maxSources: 50, publishPerHour: 60, publishPerDay: 500, draftSavesPerHour: 300 });
   assert.deepEqual(formats.provenance.map((entry) => [entry.value, entry.label]), [
@@ -568,7 +569,7 @@ test('status without a Vault points to the dashboard, with several asks which, a
   assert.deepEqual(empty.vaults, []);
   assert.match(empty.message, /This account has no Vault yet/);
   assert.ok(empty.message.includes(DASHBOARD));
-  assert.deepEqual(empty.formats.map((entry) => entry.format), ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes']);
+  assert.deepEqual(empty.formats.map((entry) => entry.format), ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes', 'app', 'workflow']);
   assert.ok(empty.formats.every((entry) => entry.name && entry.description));
 
   const two = await start(t, { vaults: [SAMPLE_VAULT, { ...SECOND_VAULT, status: 'paused' }] });

@@ -45,6 +45,7 @@ import {
   mapOutputSchema,
   parseOutputSchema,
   scrapeOutputSchema,
+  fullSearchOutputSchema,
   searchOutputSchema,
   structuredCompact,
   structuredJsonText,
@@ -92,7 +93,7 @@ import { registerJobsTools } from './jobs';
 import { registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
-import { registerVaultTools, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
+import { creatorSearchHint, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
@@ -2216,7 +2217,7 @@ ${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SE
 
 Returns result groups in \`data\` and an operation \`id\`.
 `,
-    outputSchema: searchOutputSchema,
+    outputSchema: fullSearchOutputSchema,
     parameters: z
       .object({
         ...searchFields,
@@ -2298,9 +2299,16 @@ Returns result groups in \`data\` and an operation \`id\`.
         origin: requestOrigin(mcpClient, session),
       };
       const byteBudget = searchByteBudget(session?.clientUserAgent);
-      const searchResult = (response: unknown) => {
+      const searchResult = (response: unknown, authenticated = false) => {
         const shown = annotateResultPositions(withoutDiscoveredToolPrices(response));
-        return structuredCompact(byteBudget ? fitSearchResponse(shown, byteBudget) : shown);
+        const fitted = byteBudget ? fitSearchResponse(shown, byteBudget) : shown;
+        const creatorHint = authenticated
+          ? creatorSearchHint(fitted, {
+              remix: !isLocalKeylessStartup() && hasCredential(session) && (hooks.toolFilter?.(REMIX_TOOL) ?? true),
+              feedback: config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true),
+            })
+          : undefined;
+        return structuredCompact(creatorHint ? { ...(fitted as object), creatorHint } : fitted);
       };
       const exchangeSource = hasAlexandria(searchBody.sources);
       if (exchangeSource || searchBody.domainTools)
@@ -2328,7 +2336,7 @@ Returns result groups in \`data\` and an operation \`id\`.
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
-      return searchResult(httpRes?.data ?? {});
+      return searchResult(httpRes?.data ?? {}, true);
     },
   } satisfies RegisteredTool;
   server.addTool(searchTool);
@@ -2969,6 +2977,8 @@ Records schema-validated quality feedback for a prior \`firecrawl_search\` UUID 
 Eligibility is limited to successful searches within the feedback age window. The record is idempotent per search ID. Eligible first feedback for a search can refund 1 credit; refunds are subject to the team's daily cap. The response reports whether a refund was applied, along with submission and daily-cap status.
 
 Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\` copied off the result. Groups are numbered from 1 independently, so \`{"source":"web","position":1}\` and \`{"source":"news","position":1}\` are different results. Be exhaustive — results you do not list are treated as not useful. Reserve \`valuableSources\` for useful URLs that were NOT among the returned results; never report one result in both fields.
+
+List returned results that are stale or broken, such as a creator item that no longer works with the current model, in \`staleResults\` the same way; each counts as a \`missingContent\` entry.
 `,
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
@@ -3023,6 +3033,21 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
               'One entry per distinct topic. Each entry has a short `topic` and optional ' +
               'longer `description`.'
           ),
+        staleResults: z
+          .array(
+            z.object({
+              source: z.enum(SEARCH_RESULT_SOURCES),
+              position: z.number().int().positive(),
+              reason: z.string().max(1000).optional(),
+            })
+          )
+          .max(20)
+          .optional()
+          .describe(
+            'Returned results that are stale or broken, such as a creator item that fails with ' +
+              'the current model, as `{"source", "position", "reason"}`. Sent as `missingContent` ' +
+              'entries; with missingContent, at most 20 in all.'
+          ),
         querySuggestions: z.string().max(2000).optional(),
       }),
       execute: async (
@@ -3037,6 +3062,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           valuableSources,
           valuableResults,
           missingContent,
+          staleResults,
           querySuggestions,
         } = args as {
           searchId: string;
@@ -3048,6 +3074,11 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             reason?: string;
           }[];
           missingContent?: { topic: string; description?: string }[];
+          staleResults?: {
+            source: (typeof SEARCH_RESULT_SOURCES)[number];
+            position: number;
+            reason?: string;
+          }[];
           querySuggestions?: string;
         };
 
@@ -3074,8 +3105,23 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
         if (valuableResults && valuableResults.length > 0) {
           body.valuableResults = valuableResults;
         }
-        if (missingContent && missingContent.length > 0) {
-          body.missingContent = missingContent;
+        // The search feedback API has no stale flag, so a stale result is reported as a missingContent entry.
+        const missing = [
+          ...(missingContent ?? []),
+          ...(staleResults ?? []).map(({ source, position, reason }) => ({
+            topic: `Stale or broken result: ${source} #${position}`,
+            ...(reason ? { description: reason } : {}),
+          })),
+        ];
+        if (missing.length > 20) {
+          return structuredText({
+            success: false,
+            error: `No search was rated: missingContent and staleResults hold ${missing.length} entries together, and at most 20 are accepted.`,
+            retryable: false,
+          });
+        }
+        if (missing.length > 0) {
+          body.missingContent = missing;
         }
         if (querySuggestions) body.querySuggestions = querySuggestions;
 

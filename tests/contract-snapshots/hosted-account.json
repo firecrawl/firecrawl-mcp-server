@@ -16,11 +16,11 @@
     "tools": [
       "firecrawl_scrape@67c68957a85b",
       "firecrawl_map@ae737748a26d",
-      "firecrawl_search@3cb9133c3740",
+      "firecrawl_search@44a982cce96b",
       "alexandria_library_search@075f67209680",
       "alexandria_library_read@b3f6f7c22bdf",
       "firecrawl_save_skill@233ef6fb6655",
-      "firecrawl_search_feedback@8fa661022cdb",
+      "firecrawl_search_feedback@a4b753fb08a4",
       "firecrawl_feedback@d2913ab9f6f0",
       "firecrawl_crawl@9a4097541562",
       "firecrawl_check_crawl_status@0bb816a2b782",
@@ -53,8 +53,9 @@
       "people_company_enrich@fa1668a63c21",
       "jobs_search@4cb483aa0442",
       "shopping_search@8bce1fae5a15",
-      "firecrawl_vault_save@f507c83d3d27",
-      "firecrawl_vault_status@e9721fdceec6",
+      "firecrawl_vault_save@8a983e2caf49",
+      "firecrawl_vault_status@53b50d03ad71",
+      "firecrawl_remix@246c000c1026",
       "firecrawl_credit_usage@f487e70dc483"
     ]
   },

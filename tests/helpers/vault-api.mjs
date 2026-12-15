@@ -2,14 +2,16 @@
 // /exchange/creator-providers. With publishing on (the default) it answers the
 // direct-publishing contract: drafts, formats, provenance, sources, item slugs,
 // publish and unpublish, a paged list, duplicate detection and an agent preview.
-// A refusal carries its fields flat on error, beside the code.
+// A refusal carries its fields flat on error, beside the code. Items carry builtWith,
+// builtAt, remixPrompt and a shareUrl once published, and any published item can be
+// fetched through the remix route.
 // With publishing off it answers as an API from before drafts existed: every
 // stored item is live at once and the new fields are ignored.
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 
 const BASE = '/exchange/creator-providers';
-const FORMATS = ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes'];
+const FORMATS = ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes', 'app', 'workflow'];
 
 export const SAMPLE_VAULT = {
   slug: 'ada-example',
@@ -61,7 +63,7 @@ export async function startFakeVaultApi(options = {}) {
   const requests = [];
   let nextId = 1;
   const capabilities = publishing
-    ? { publishing: { drafts: true, formats: FORMATS, provenance: true, itemPages: true }, sourceKinds: ['youtube', 'rss'] }
+    ? { publishing: { drafts: true, formats: options.formats ?? FORMATS, provenance: true, itemPages: true }, sourceKinds: ['youtube', 'rss'] }
     : undefined;
 
   const vaultPolicy = (vault) => ({
@@ -87,6 +89,10 @@ export async function startFakeVaultApi(options = {}) {
       publicUrl:
         statusOf({ ...stored, held }) === 'live' && !isPrivate && vault.status === 'active'
           ? 'https://firecrawl.example/vault/' + vault.slug + '/' + stored.slug
+          : null,
+      shareUrl:
+        statusOf({ ...stored, held }) === 'live' && !isPrivate && vault.status === 'active'
+          ? 'https://www.firecrawl.dev/@' + vault.slug + '/' + stored.slug
           : null,
     };
     if (!single) {
@@ -249,12 +255,36 @@ export async function startFakeVaultApi(options = {}) {
         provenance,
         sources,
         createdVia: body.createdVia ?? 'api',
+        builtWith: body.builtWith ?? { model: null, harness: null },
+        builtAt: now,
+        remixPrompt: body.remixPrompt ?? null,
         held: options.holdsForReview === true,
         hash: bodyHash(body.markdown),
       };
       stored.push(item);
       const { hash, ...shown } = item;
       return json(item.held && item.visibility === 'published' ? 202 : 201, result(vault, shown, { created: true }));
+    }
+
+    if (segments.length === 4 && req.method === 'POST' && segments[3] === 'remix') {
+      const shared = stored.find((entry) => entry.slug === segments[2] && entry.visibility === 'published' && !entry.held && !entry.firecrawlOnly);
+      if (!shared || vault.status !== 'active') return refuse(404, 'not_found', 'Content item not found.');
+      return json(200, {
+        success: true,
+        item: {
+          documentId: shared.documentId,
+          title: shared.title,
+          format: shared.format,
+          contentType: shared.contentType,
+          content: shared.markdown,
+          summary: shared.summary,
+          remixPrompt: shared.remixPrompt,
+          builtWith: shared.builtWith,
+          builtAt: shared.builtAt,
+          shareUrl: 'https://www.firecrawl.dev/@' + vault.slug + '/' + shared.slug,
+          creator: { slug: vault.slug, name: vault.displayName },
+        },
+      });
     }
 
     const item = stored.find((entry) => entry.documentId === segments[2]);
@@ -264,7 +294,7 @@ export async function startFakeVaultApi(options = {}) {
     if (segments.length === 3 && req.method === 'GET') return json(200, { item: view(vault, shown, true) });
     if (segments.length === 3 && req.method === 'PATCH') {
       if (body.slug !== undefined && item.publishedAt) return refuse(409, 'slug_locked', 'The slug of a published item cannot change.', { slug: item.slug });
-      for (const key of ['title', 'markdown', 'summary', 'tags', 'contentType', 'firecrawlOnly', 'url', 'format', 'provenance', 'sources', 'slug']) {
+      for (const key of ['title', 'markdown', 'summary', 'tags', 'contentType', 'firecrawlOnly', 'url', 'format', 'provenance', 'sources', 'slug', 'builtWith', 'remixPrompt']) {
         if (body[key] !== undefined) item[key] = body[key];
       }
       if (body.markdown !== undefined) item.hash = bodyHash(body.markdown);
