@@ -46,7 +46,6 @@ import {
   parseOutputSchema,
   scrapeOutputSchema,
   fullSearchOutputSchema,
-  searchOutputSchema,
   structuredCompact,
   structuredJsonText,
   structuredText,
