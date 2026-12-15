@@ -60,12 +60,18 @@ async function connectHttpMcp(t, serverOptions) {
  * The real stdio entrypoint against a mock API: one client per process, so
  * the refund ledger keys on the process and session claims need no job IDs.
  */
-/** Transport-selection variables cleared so a stdio child never starts HTTP. */
+/**
+ * Transport-selection variables cleared so a stdio child never starts HTTP,
+ * and refund settings cleared so the tests see the defaults they assume.
+ */
 const STDIO_ENV = {
   CLOUD_SERVICE: '',
   HTTP_STREAMABLE_SERVER: '',
   SSE_LOCAL: '',
   FASTMCP_ENDPOINT: '',
+  FIRECRAWL_REFUND_WINDOW_MINUTES: '',
+  FIRECRAWL_REFUND_RESULT_HINT: '',
+  FIRECRAWL_REFUND_API_URL: '',
 };
 
 async function startStdioRefund(t, apiUrl, extraEnv = {}) {
@@ -366,6 +372,17 @@ test('a batched alexandria_library_read yields one ledger entry per returned cap
     entries.map((e) => [e.jobId, e.creditsUsed, e.creditsSource]),
     [['ref-a', 2, 'observed'], ['ref-b', 1, 'estimated']]
   );
+});
+
+test('firecrawl_scrape with an alexandria body is recorded as an alexandria call', () => {
+  const entry = extractBilledCall(
+    'firecrawl_scrape',
+    { structuredContent: { success: true, data: { alexandria: [{ feedbackRef: 'ref-legacy', data: {} }] } } },
+    { alexandria: { provider: 'fred', capability: 'series/observations' } }
+  );
+  assert.equal(entry.endpoint, 'alexandria');
+  assert.equal(entry.jobId, 'ref-legacy');
+  assert.equal(extractBilledCall('firecrawl_scrape', { structuredContent: { success: true, data: { metadata: { scrapeId: SCRAPE_JOB_ID } } } }, { url: 'https://example.com' }).endpoint, 'scrape');
 });
 
 test('a retained alexandria_library_read lists its calls at the top level and each is recorded', () => {

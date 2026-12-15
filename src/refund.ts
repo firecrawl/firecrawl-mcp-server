@@ -159,8 +159,14 @@ export function extractBilledCall(
   args?: unknown,
   now: number = Date.now()
 ): BilledCallEntry | undefined {
-  const endpoint = TOOL_TO_ENDPOINT[toolName];
-  if (!endpoint) return undefined;
+  const mapped = TOOL_TO_ENDPOINT[toolName];
+  if (!mapped) return undefined;
+  // firecrawl_scrape with an `alexandria` body runs provider capabilities,
+  // not a page retrieval, and is refunded as an Alexandria call.
+  const endpoint: RefundEndpoint =
+    toolName === 'firecrawl_scrape' && isRecord(args) && args.alexandria !== undefined
+      ? 'alexandria'
+      : mapped;
   const payload = parseStructuredOutput(result);
   if (!payload || payload.success === false) return undefined;
 
