@@ -52,6 +52,8 @@ export const REFUND_REASONS = [
 export type RefundReason = (typeof REFUND_REASONS)[number];
 
 export const DEFAULT_REFUND_WINDOW_MINUTES = 30;
+/** The server's eligibility window; a larger local window would only select calls it rejects. */
+export const MAX_REFUND_WINDOW_MINUTES = 30;
 
 const CALL_TTL_MS = 24 * 60 * 60 * 1000;
 const CALL_LIMIT_PER_SESSION = 200;
@@ -353,11 +355,9 @@ export class RefundSessionLedger {
       ) {
         return false;
       }
-      if (
-        opts.conversationId &&
-        entry.conversationId &&
-        entry.conversationId !== opts.conversationId
-      ) {
+      // A claim scoped to a conversation takes only calls Firecrawl tagged
+      // with that conversation; untagged calls cannot be attributed to it.
+      if (opts.conversationId && entry.conversationId !== opts.conversationId) {
         return false;
       }
       return true;
@@ -529,10 +529,13 @@ function positiveNumFromEnv(
 }
 
 export function refundWindowMinutesFromEnv(override?: number): number {
-  return positiveNumFromEnv(
-    'FIRECRAWL_REFUND_WINDOW_MINUTES',
-    DEFAULT_REFUND_WINDOW_MINUTES,
-    override
+  return Math.min(
+    MAX_REFUND_WINDOW_MINUTES,
+    positiveNumFromEnv(
+      'FIRECRAWL_REFUND_WINDOW_MINUTES',
+      DEFAULT_REFUND_WINDOW_MINUTES,
+      override
+    )
   );
 }
 
