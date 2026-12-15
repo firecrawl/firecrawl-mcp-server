@@ -16,8 +16,8 @@ importers:
         specifier: 2.5.0
         version: 2.5.0
       firecrawl:
-        specifier: 4.59.0
-        version: 4.59.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
+        specifier: 4.60.0
+        version: 4.60.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
       hono:
         specifier: ^4.13.16
         version: 4.13.16
@@ -821,8 +821,8 @@ packages:
     resolution: {integrity: sha512-78/PXT1wlLLDgTzDs7sjq9hzz0vXD+zn+7wypEe4fXQxCmdmqfGsEPQxmiCSQI3ajFV91bVSsvNtrJRiW6nGng==}
     engines: {node: '>=10'}
 
-  firecrawl@4.59.0:
-    resolution: {integrity: sha512-qkcj8EE/RunOnRPw9l/sWdQbn6OJRtXydPkqyQ12LEQ0KA4sroiaisTCaDX8JzPwXC/Xz9H+DumJuUxr3GMkKw==}
+  firecrawl@4.60.0:
+    resolution: {integrity: sha512-hb5nr4mCaB+yF++iS3DPlJv7RgQ8w/XpeoaXcebkMfVnJy8Fnql0CWSgHmNloTKDIkWyr7RA8I2ve/KSWXcosw==}
     engines: {node: '>=18.0.0'}
 
   fix-dts-default-cjs-exports@1.0.1:
@@ -2198,7 +2198,7 @@ snapshots:
       locate-path: 6.0.0
       path-exists: 4.0.0
 
-  firecrawl@4.59.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0):
+  firecrawl@4.60.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0):
     dependencies:
       axios: 1.20.0(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
       zod: 3.25.76
