@@ -107,6 +107,16 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' &
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 const compact = <T extends object>(record: T): T =>
   Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T;
+function httpUrlOf(value: unknown): string | undefined {
+  const raw = str(value);
+  if (!raw) return undefined;
+  try {
+    const { protocol } = new URL(raw);
+    return protocol === 'http:' || protocol === 'https:' ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // ---------- API ----------
 
@@ -321,6 +331,7 @@ type VaultRef = {
   name: string;
   status?: string;
   verified: boolean;
+  avatarUrl?: string;
   itemCount?: number;
   /** Set when the API announces direct publishing for this Vault. */
   publishing?: Publishing;
@@ -353,6 +364,7 @@ async function listVaults(request: VaultRequest): Promise<VaultRef[]> {
         name: str(provider.displayName) ?? (provider.slug as string),
         status: str(provider.status),
         verified: provider.verificationStatus === 'verified',
+        avatarUrl: httpUrlOf(provider.avatarUrl),
         itemCount: num(provider.itemCount),
         publishing: publishingOf(provider, response),
       })
@@ -366,6 +378,7 @@ const vaultSummary = (vault: VaultRef) =>
     name: vault.name,
     status: vault.status,
     verified: vault.verified,
+    avatarUrl: vault.avatarUrl,
     itemCount: vault.itemCount,
     drafts: vault.publishing?.drafts === true,
   });
@@ -418,6 +431,17 @@ function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
 // ---------- Items ----------
 
 const isPrivate = (item: Json) => item.firecrawlOnly === true || item.sourceKind === 'private_doc';
+const DIRECT_SOURCE_KINDS = new Set(['upload', 'private_doc']);
+
+function bodyAvailabilityOf(item: Json): string | undefined {
+  const explicit = str(item.bodyAvailability);
+  if (explicit) return explicit;
+  const sourceKind = str(item.sourceKind);
+  if (!sourceKind) return undefined;
+  return DIRECT_SOURCE_KINDS.has(sourceKind) && str(item.createdVia) !== undefined && !isPrivate(item) && item.publicDisplay !== 'link_only'
+    ? 'full'
+    : 'summary';
+}
 
 /**
  * Where an item stands. The item's status decides: live is published, draft is a draft, and
@@ -456,6 +480,7 @@ function itemSummary(item: Json, status?: unknown) {
     sources: Array.isArray(item.sources) ? item.sources.length : undefined,
     private: isPrivate(item) || undefined,
     createdVia: str(item.createdVia),
+    bodyAvailability: bodyAvailabilityOf(item),
     summary: str(item.summary),
     builtWith: builtWithOf(item.builtWith),
     builtAt: str(item.builtAt),
@@ -843,6 +868,18 @@ function canonicalShareUrl(url: string | undefined): string | undefined {
 
 const FILE_EXTENSIONS: Record<string, string> = { html: 'html', csv: 'csv', json: 'json', txt: 'txt' };
 
+const GENERIC_REMIX_404 =
+  /^(?:not found\.?|(?:content )?item not found\.?|resource not found\.?|creator provider(?:\s+"[^"]*")?\s+not found\.?|no published item\b[^:]*found[^:]*\.?|the vault request failed \(http 404\)\.?|cannot post\b.*|route\s+post\b.*not found\.?)$/i;
+
+function remixNotFoundMessage(error: VaultApiError, target: { creatorSlug: string; itemSlug: string }): string {
+  const detail = error.message.trim();
+  if (detail && detail.length <= 500 && !/^\s*<(?:!doctype|html)\b/i.test(detail) && !GENERIC_REMIX_404.test(detail)) {
+    const sentence = /[.!?]$/.test(detail) ? detail : detail + '.';
+    return /nothing was fetched\.?$/i.test(sentence) ? sentence : sentence + ' Nothing was fetched.';
+  }
+  return 'No published item @' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
+}
+
 function remixInstructions(format: string | undefined, file: string): string[] {
   const steps =
     format === 'app'
@@ -1199,8 +1236,9 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const request = vaultClient(api, session, requestOrigin(mcpClient as any, session));
       const response = await request('POST', '/' + encodeURIComponent(target.creatorSlug) + '/content/' + encodeURIComponent(target.itemSlug) + '/remix').catch((error: unknown) => {
         if (error instanceof VaultApiError && error.status === 404) {
-          const message = 'No published item @' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
-          throw new UserError(message, { success: false, code: 'not_found', message, error: { code: error.code ?? 'not_found', status: 404 } });
+          const code = error.code ?? 'not_found';
+          const message = remixNotFoundMessage(error, target);
+          throw new UserError(message, { success: false, code, message, error: { code, status: 404 } });
         }
         throw refusal(error, { action: 'read' });
       });

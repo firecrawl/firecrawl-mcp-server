@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
-import { startFakeVaultApi } from './helpers/vault-api.mjs';
+import { SAMPLE_VAULT, startFakeVaultApi } from './helpers/vault-api.mjs';
 
 const SAVE = 'firecrawl_vault_save';
 const REMIX = 'firecrawl_remix';
@@ -328,4 +328,206 @@ test('vault status shows agent opens and remixes apart from search impressions, 
   const fallback501 = ok(await notImplemented.call('firecrawl_vault_status'));
   assert.equal(fallback501.engagement, undefined);
   assert.deepEqual(fallback501.usage, { days: 30, reads: 5, teams: 2 });
+});
+
+test('firecrawl_remix preserves specific HTTP 404 reasons while keeping fallback wording for generic not-found responses', async (t) => {
+  const responses = new Map([
+    [
+      'synced-post',
+      {
+        status: 404,
+        body: {
+          success: false,
+          error: {
+            code: 'not_found',
+            message: 'No remixable item "synced-post" found for "ada-example": only items published directly in the Vault can be remixed.',
+          },
+        },
+      },
+    ],
+    [
+      'disabled-remix',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_found', message: 'Remixing is not available here.' } },
+      },
+    ],
+    [
+      'custom-code',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_remixable', message: 'This item is summary-only' } },
+      },
+    ],
+    [
+      'missing-live',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_found', message: 'No published item "missing-live" found for "ada-example".' } },
+      },
+    ],
+    [
+      'html-proxy',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_found', message: '<!doctype html><html><body>404</body></html>' } },
+      },
+    ],
+  ]);
+
+  const { call } = await start(t, {
+    respond: ({ method, path }) => {
+      if (method !== 'POST' || !path.endsWith('/remix')) return undefined;
+      const slug = path.split('/').at(-2);
+      return responses.get(slug);
+    },
+  });
+
+  const synced = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'synced-post' }), 'not_found');
+  assert.equal(
+    synced.text,
+    'No remixable item "synced-post" found for "ada-example": only items published directly in the Vault can be remixed. Nothing was fetched.'
+  );
+  assert.doesNotMatch(synced.text, /unpublished|mistyped/);
+
+  const disabled = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'disabled-remix' }), 'not_found');
+  assert.equal(disabled.text, 'Remixing is not available here. Nothing was fetched.');
+
+  const custom = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'custom-code' }), 'not_remixable');
+  assert.equal(custom.text, 'This item is summary-only. Nothing was fetched.');
+  assert.deepEqual(custom.error, { code: 'not_remixable', status: 404 });
+
+  const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'missing-live' }), 'not_found');
+  assert.equal(
+    missing.text,
+    'No published item @ada-example/missing-live was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+  );
+
+  const html = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'html-proxy' }), 'not_found');
+  assert.equal(
+    html.text,
+    'No published item @ada-example/html-proxy was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+  );
+});
+
+test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability', async (t) => {
+  const listedItems = [
+    {
+      documentId: 'doc-explicit-summary',
+      title: 'Explicit summary',
+      slug: 'explicit-summary',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'upload',
+      createdVia: 'mcp',
+      bodyAvailability: 'summary',
+      publicUrl: 'https://alexandria.firecrawl.dev/creators/ada-example/explicit-summary',
+      shareUrl: 'https://alexandria.firecrawl.dev/@ada-example/explicit-summary',
+    },
+    {
+      documentId: 'doc-synced',
+      title: 'Synced blog post',
+      slug: 'synced-blog-post',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'rss',
+      createdVia: null,
+      firecrawlOnly: false,
+      publicUrl: 'https://alexandria.firecrawl.dev/creators/ada-example/synced-blog-post',
+      shareUrl: 'https://alexandria.firecrawl.dev/@ada-example/synced-blog-post',
+    },
+    {
+      documentId: 'doc-direct',
+      title: 'Direct app',
+      slug: 'direct-app',
+      status: 'live',
+      visibility: 'published',
+      format: 'app',
+      sourceKind: 'upload',
+      createdVia: 'mcp',
+      firecrawlOnly: false,
+      publicUrl: 'https://alexandria.firecrawl.dev/creators/ada-example/direct-app',
+      shareUrl: 'https://alexandria.firecrawl.dev/@ada-example/direct-app',
+    },
+    {
+      documentId: 'doc-private',
+      title: 'Private note',
+      slug: 'private-note',
+      status: 'live',
+      visibility: 'published',
+      format: 'notes',
+      sourceKind: 'upload',
+      createdVia: 'mcp',
+      firecrawlOnly: true,
+    },
+    {
+      documentId: 'doc-link-only',
+      title: 'Link-only article',
+      slug: 'link-only-article',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'upload',
+      createdVia: 'web',
+      firecrawlOnly: false,
+      publicDisplay: 'link_only',
+    },
+    {
+      documentId: 'doc-minimal',
+      title: 'Minimal item',
+      slug: 'minimal-item',
+      status: 'live',
+      visibility: 'published',
+    },
+  ];
+
+  const { call } = await start(t, {
+    vaults: [{ ...SAMPLE_VAULT, avatarUrl: 'https://cdn.example.com/ada-avatar.png' }],
+    respond: ({ method, path }) => {
+      if (method === 'GET' && path === BASE + '/ada-example/content') {
+        return { status: 200, body: { items: listedItems, total: listedItems.length, nextCursor: null } };
+      }
+      if (method === 'GET' && path === BASE + '/ada-example/content/doc-synced') {
+        return { status: 200, body: { item: { ...listedItems[1], markdown: '# Synced blog post' } } };
+      }
+      return undefined;
+    },
+  });
+
+  const status = ok(await call('firecrawl_vault_status', { show: 'published' }));
+  assert.equal(status.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
+  assert.deepEqual(
+    status.items.map((item) => [item.documentId, item.bodyAvailability]),
+    [
+      ['doc-explicit-summary', 'summary'],
+      ['doc-synced', 'summary'],
+      ['doc-direct', 'full'],
+      ['doc-private', 'summary'],
+      ['doc-link-only', 'summary'],
+      ['doc-minimal', undefined],
+    ]
+  );
+
+  const detail = ok(await call('firecrawl_vault_status', { documentId: 'doc-synced' }));
+  assert.equal(detail.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
+  assert.equal(detail.item.bodyAvailability, 'summary');
+
+  const multi = await start(t, {
+    vaults: [
+      { ...SAMPLE_VAULT, avatarUrl: 'https://cdn.example.com/ada.png' },
+      { ...SAMPLE_VAULT, slug: 'unsafe-avatar', displayName: 'Unsafe Avatar', avatarUrl: 'javascript:alert(1)' },
+      { ...SAMPLE_VAULT, slug: 'no-avatar', displayName: 'No Avatar', avatarUrl: null },
+    ],
+  });
+  const listed = ok(await multi.call('firecrawl_vault_status'));
+  assert.deepEqual(
+    listed.vaults.map((vault) => [vault.slug, vault.avatarUrl]),
+    [
+      ['ada-example', 'https://cdn.example.com/ada.png'],
+      ['unsafe-avatar', undefined],
+      ['no-avatar', undefined],
+    ]
+  );
 });
