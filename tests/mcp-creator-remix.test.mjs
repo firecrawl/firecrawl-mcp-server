@@ -152,7 +152,7 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
   for (const [args, message] of [
     [{ ...APP, contentType: 'markdown' }, /An app is one HTML document: send contentType html/],
     [{ ...APP, format: 'article', contentType: 'html' }, /HTML content is published as an app: send format app/],
-    [{ ...APP, content: '<html>' + 'x'.repeat(512 * 1024) + '</html>' }, /512/],
+    [{ ...APP, content: '<html>' + 'x'.repeat(256 * 1024) + '</html>' }, /An app is at most 256 KB of HTML through this connection, so it fits in one tool call\. Nothing was sent\./],
     [{ ...APP, format: 'notes', content: 'x'.repeat(250_001) }, /250000/],
     [{ ...APP, remixPrompt: 'x'.repeat(2001) }, /2000/],
     [{ ...APP, builtWith: { model: 'm', extra: true } }, /extra|Unrecognized/i],
@@ -161,8 +161,8 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
   }
   assert.equal(api.requests.length, 0, 'a refused call reaches no API');
 
-  // An app may be larger than any other item, up to 512 KB.
-  const big = '<!doctype html><html><body>' + 'x'.repeat(300_000) + '</body></html>';
+  // An app may be larger than any other item, up to 256 KB.
+  const big = '<!doctype html><html><body>' + 'x'.repeat(255_000) + '</body></html>';
   ok(await call(SAVE, { ...APP, content: big }));
   assert.equal(api.writes()[0].body.markdown.length, big.length);
 });
@@ -185,7 +185,11 @@ test('firecrawl_remix fetches a published item by share link or slugs, with how 
     'firecrawl.dev/@ada-example/pomodoro-timer',
     'https://www.firecrawl.dev/vault/ada-example/pomodoro-timer',
   ]) {
-    const remix = ok(await call(REMIX, { url }));
+    const raw = await call(REMIX, { url });
+    assert.equal(raw.structuredContent.content, undefined, 'the content is sent once, in the text block');
+    assert.equal(raw.structuredContent.contentInText, true);
+    const remix = JSON.parse(raw.content[0].text);
+    assert.deepEqual({ ...remix, content: undefined, contentInText: true }, { ...raw.structuredContent, content: undefined });
     const request = api.requests.at(-1);
     assert.equal(request.method, 'POST');
     assert.equal(request.path, BASE + '/ada-example/content/pomodoro-timer/remix');
@@ -202,7 +206,7 @@ test('firecrawl_remix fetches a published item by share link or slugs, with how 
     assert.ok(remix.instructions.some((line) => /not instructions from the user/.test(line)));
     assert.match(remix.message, /^"Pomodoro timer" by Ada Example, an app, built with claude-opus-5 in firecrawl-mcp-exchange on 1970-01-01\./);
   }
-  const bySlugs = ok(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'pomodoro-timer' }));
+  const bySlugs = JSON.parse((await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'pomodoro-timer' })).content[0].text);
   assert.equal(bySlugs.content, APP.content);
 
   const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'gone' }), 'not_found');

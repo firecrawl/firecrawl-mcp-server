@@ -61,6 +61,8 @@ export async function startFakeVaultApi(options = {}) {
     ...vault,
   }));
   const items = new Map(vaults.map((vault) => [vault.slug, []]));
+  const settings = { bountiesOptIn: options.contributionSettings?.bountiesOptIn === true };
+  const claims = new Map();
   const requests = [];
   let nextId = 1;
   const capabilities = publishing
@@ -175,8 +177,56 @@ export async function startFakeVaultApi(options = {}) {
     const injected = options.respond?.({ method: req.method, path: url.pathname, body, requests });
     if (injected) return json(injected.status, injected.body, injected.headers);
 
+    // Bounties: claims and submissions under /exchange/publisher, as the bounty board has them.
+    const bountyRoute = /^\/exchange\/publisher\/bounties\/([^/]+)\/(claim|submit)$/.exec(url.pathname);
+    if (bountyRoute && req.method === 'POST' && options.bounties) {
+      const bounty = options.bounties.find((entry) => entry.id === bountyRoute[1]);
+      if (!bounty) return json(404, { success: false, error: 'Bounty not found.' });
+      if (bountyRoute[2] === 'claim') {
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body?.contactEmail ?? '')) return json(400, { success: false, error: 'Provide a valid contact email.' });
+        claims.set(bounty.id, claims.get(bounty.id) ?? { id: 'claim-' + bounty.id, bountyId: bounty.id, status: 'claimed', revision: 1, contactEmail: body.contactEmail });
+        return json(200, { claim: claims.get(bounty.id) });
+      }
+      const claim = claims.get(bounty.id);
+      if (!claim) return json(409, { success: false, error: 'Claim this bounty before submitting.' });
+      if (body?.revision !== claim.revision || body?.kind !== 'creator_item' || typeof body?.documentId !== 'string') {
+        return json(409, { success: false, error: 'This submission has changed. Refresh to see its current status.' });
+      }
+      Object.assign(claim, { status: 'submitted', revision: claim.revision + 1, submission: { kind: body.kind, documentId: body.documentId } });
+      return json(200, { claim });
+    }
+
     if (!url.pathname.startsWith(BASE)) return json(404, { success: false, error: 'Not found.' });
     const segments = url.pathname.slice(BASE.length).split('/').filter(Boolean).map(decodeURIComponent);
+
+    // Contribution settings, unmet demand and bounties: only where the test gives them, as an older API has none.
+    if (segments[0] === 'contribution-settings' && segments.length === 1 && options.contributionSettings !== undefined) {
+      if (req.method === 'PUT') settings.bountiesOptIn = body?.bountiesOptIn === true;
+      return json(200, { success: true, bountiesOptIn: settings.bountiesOptIn, optedInAt: settings.bountiesOptIn ? new Date(0).toISOString() : null });
+    }
+    if (segments[0] === 'demand' && segments.length === 1 && req.method === 'GET' && options.demand) {
+      return json(200, { success: true, themes: options.demand.slice(0, Number(url.searchParams.get('limit') ?? 10)) });
+    }
+    if (segments[0] === 'bounties' && options.bounties) {
+      const card = ({ keywords, ...shown }) => shown;
+      if (segments.length === 1 && req.method === 'GET') {
+        return json(200, { success: true, bounties: options.bounties.slice(0, Number(url.searchParams.get('limit') ?? 10)).map(card) });
+      }
+      // The summary of the user's work comes in the body, never the URL; one match at most, a bounty before a theme.
+      if (segments[1] === 'match' && segments.length === 2 && req.method === 'POST') {
+        if (options.matchDelayMs) await new Promise((resolve) => setTimeout(resolve, options.matchDelayMs));
+        if (!settings.bountiesOptIn) return json(200, { success: true, optedIn: false, items: [] });
+        const q = String(body?.q ?? '').toLowerCase();
+        const bounty = options.bounties.find((entry) => entry.keywords?.some((word) => q.includes(word)));
+        const theme = (options.demand ?? []).find((entry) => entry.theme.split(' ').every((word) => q.includes(word)));
+        const items = bounty
+          ? [{ type: 'bounty', similarity: 0.71, askUser: 'What you just did looks like it answers an open request: "' + bounty.title + '" (' + bounty.reward.display + '). Would you like to publish it to your Vault and submit it?', ...card(bounty) }]
+          : theme
+            ? [{ type: 'demand', similarity: 0.66, askUser: 'Agents of ' + theme.askedByTeams + ' teams searched for "' + theme.theme + '" and found nothing. Would you like to publish it to your Vault?', answerableFrom: 'build', howToAnswer: 'The user just built it.', ...theme }]
+            : [];
+        return json(200, { success: true, optedIn: true, items });
+      }
+    }
 
     if (segments.length === 0 && req.method === 'GET') {
       return json(200, { providers: vaults.map((vault) => ({ ...vault, ...(capabilities ? { capabilities } : {}) })), ...(capabilities ? { capabilities } : {}) });
@@ -334,6 +384,8 @@ export async function startFakeVaultApi(options = {}) {
     url: 'http://127.0.0.1:' + server.address().port,
     requests,
     items,
+    claims,
+    settings,
     /** Requests that write: everything but GET. */
     writes: () => requests.filter((request) => request.method !== 'GET'),
     close: () => new Promise((resolve) => server.close(resolve)),

@@ -83,7 +83,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /Never publish as part of another request/);
   // One offer, unprompted, right after a reusable build the user is happy with; a call only on a yes.
   assert.match(save.description, /Call it only when the user asks or accepts your offer/);
-  assert.match(save.description, /When you have just built a working, reusable artifact \(a single-file HTML app, a runnable agent workflow, a dataset or a playbook\) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a draft for a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(save.description, /When you have just built a working, reusable artifact \(a single-file HTML app, a runnable agent workflow, a dataset or a playbook\) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
   assert.match(save.description, /Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again/);
   // Honest provenance, and what must never go in.
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
@@ -101,18 +101,18 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(properties.private.description, /keeps the item off public pages/);
   assert.match(properties.private.description, /agents still read it through Firecrawl/);
   assert.match(properties.publish.description, /Set it only after the user has seen the title, format, provenance and an excerpt and said to publish/);
-  assert.equal(properties.content.maxLength, 512 * 1024);
+  assert.equal(properties.content.maxLength, 256 * 1024);
   assert.equal(properties.sources.maxItems, 50);
   assert.equal(save.inputSchema.additionalProperties, false);
 
   assert.match(status.description, /Read-only; nothing is saved or published here/);
 
   // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
-  const vault = init.instructions.slice(init.instructions.indexOf(' firecrawl_vault_save'));
-  assert.ok(init.instructions.endsWith(vault) && vault.startsWith(" firecrawl_vault_save saves the user's own work to their Firecrawl Vault as a draft. "), init.instructions.slice(-700));
-  assert.match(vault, /When you have just built a working, reusable artifact \(a single-file HTML app, a runnable agent workflow, a dataset or a playbook\) and the user seems satisfied, offer once, in one short sentence at the end of your reply/);
-  assert.match(vault, /Do not offer for short answers, tips, snippets, edits to their private code, secrets, personal data, client or employer material or work they may not own, after they declined, or mid-task\./);
-  assert.match(vault, /Call it only on a yes; publish only on their explicit request\.$/);
+  const vault = init.instructions.slice(init.instructions.indexOf(' Right after you build'));
+  assert.ok(init.instructions.endsWith(vault) && vault.length < 700, init.instructions.slice(-700));
+  assert.match(vault, /^ Right after you build a working, reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one short closing sentence, to save it with firecrawl_vault_save as a private Vault draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(vault, /Not for short answers, tips, snippets, edits to their private code, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Call it only on a yes; publish only when they say so\./);
+  assert.match(vault, /If opted in to bounties, after substantial work you may call firecrawl_creator_opportunities once with a summary as context\.$/);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
 });
 

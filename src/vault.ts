@@ -14,12 +14,13 @@
  * tools say what is not available yet instead of publishing in place of a draft.
  */
 
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { CoreHttpError } from './core-http-error.js';
 import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError } from './mcp/runtime.js';
 import { originHeaders, requestHarness, requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
-import { structuredText } from './tool-output';
+import { structuredText, withStructured } from './tool-output';
 
 interface SessionData {
   firecrawlApiKey?: string;
@@ -39,6 +40,7 @@ export interface VaultApiConfig {
 export const VAULT_SAVE_TOOL = 'firecrawl_vault_save';
 export const VAULT_STATUS_TOOL = 'firecrawl_vault_status';
 export const REMIX_TOOL = 'firecrawl_remix';
+export const OPPORTUNITIES_TOOL = 'firecrawl_creator_opportunities';
 
 /** Where a creator creates a Vault, accepts the creator agreement and reviews drafts. */
 export const VAULT_DASHBOARD_URL = 'https://www.firecrawl.dev/app/alexandria/creators';
@@ -52,12 +54,16 @@ const shareUrlFor = (creatorSlug: string, itemSlug: string) => 'https://' + ALEX
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
 const VAULT_API_PATH = '/exchange/creator-providers';
+const PUBLISHER_API_PATH = '/exchange/publisher';
+/** The most a bounty check after a publish may add to the call. */
+const BOUNTY_MATCH_BUDGET_MS = 300;
 const READ_TIMEOUT_MS = 25_000;
 const WRITE_TIMEOUT_MS = 65_000;
 
 // The API's own limits, checked here so an oversized piece is refused before it is sent.
 const MAX_CONTENT_CHARS = 250_000;
-const MAX_APP_BYTES = 512 * 1024;
+// Below the API's 512 KB: an app is written as one tool call argument and read back as one tool result, which AI apps cap.
+const MAX_APP_BYTES = 256 * 1024;
 const MAX_REMIX_PROMPT_CHARS = 2_000;
 const MAX_BUILT_WITH_CHARS = 120;
 const MAX_TITLE_CHARS = 300;
@@ -82,7 +88,7 @@ export const VAULT_FORMAT_GUIDANCE: Record<VaultFormat, { name: string; descript
   playbook: { name: 'Playbook', description: 'how to get something done: when to use it, what is needed, numbered steps and pitfalls' },
   faq: { name: 'FAQ', description: 'questions as headings, each with a direct answer' },
   notes: { name: 'Notes', description: 'working notes or a short observation, lightly structured' },
-  app: { name: 'App', description: 'an interactive single-file app: one self-contained HTML document that runs with no external network, at most 512 KB' },
+  app: { name: 'App', description: 'an interactive single-file app: one self-contained HTML document that runs with no external network, at most 256 KB' },
   workflow: { name: 'Workflow', description: 'instructions an agent can run, in Markdown under Goal, Inputs, Steps and Output headings' },
 };
 
@@ -125,9 +131,9 @@ class VaultApiError extends Error {
 }
 
 type VaultRequest = (
-  method: 'GET' | 'POST' | 'PATCH',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT',
   path: string,
-  init?: { body?: Json; query?: Record<string, string | number | undefined> }
+  init?: { body?: Json; query?: Record<string, string | number | undefined>; root?: string; timeoutMs?: number }
 ) => Promise<Json>;
 
 function vaultClient(api: VaultApiConfig, session: SessionData | undefined, origin: string): VaultRequest {
@@ -144,7 +150,7 @@ function vaultClient(api: VaultApiConfig, session: SessionData | undefined, orig
       if (value !== undefined && value !== '') query.set(key, String(value));
     }
     const base = (api.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, '');
-    const url = base + VAULT_API_PATH + path + (query.size ? '?' + query.toString() : '');
+    const url = base + (init.root ?? VAULT_API_PATH) + path + (query.size ? '?' + query.toString() : '');
     const headers: Record<string, string> = { ...originHeaders(origin), ...extraHeaders };
     if (credential) headers.Authorization = 'Bearer ' + credential;
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
@@ -153,7 +159,7 @@ function vaultClient(api: VaultApiConfig, session: SessionData | undefined, orig
       method,
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(init.timeoutMs ?? (method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS)),
     }).catch((error: unknown) => {
       if ((error as { name?: unknown } | null)?.name !== 'TimeoutError') throw error;
       const message =
@@ -198,7 +204,7 @@ function waitText(seconds: number | undefined): string {
 
 type RefusalContext = {
   /** What was being done, for the sentence that says what did not happen. */
-  action: 'list' | 'read' | 'save' | 'edit' | 'publish' | 'unpublish';
+  action: 'list' | 'read' | 'save' | 'edit' | 'publish' | 'unpublish' | 'settings';
   vault?: VaultRef;
   documentId?: string;
   format?: string;
@@ -211,6 +217,7 @@ const NOTHING: Record<RefusalContext['action'], string> = {
   edit: 'The item was not changed.',
   publish: 'Nothing was published; the draft is kept as it was.',
   unpublish: 'The item was not changed.',
+  settings: 'The setting was not changed.',
 };
 
 /** The error a model can act on for a refusal of the creator content API. */
@@ -595,7 +602,7 @@ const saveParameters = z
     vault: z.string().trim().min(1).max(120).optional().describe('The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.'),
     documentId: z.string().trim().min(1).max(160).optional().describe('An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.'),
     title: z.string().trim().min(1).max(MAX_TITLE_CHARS).optional().describe('Title, required for a new item.'),
-    content: z.string().min(1).max(MAX_APP_BYTES).regex(/\S/, 'content must not be blank').optional().describe('The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 512 KB for an app.'),
+    content: z.string().min(1).max(MAX_APP_BYTES).regex(/\S/, 'content must not be blank').optional().describe('The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 256 KB for an app.'),
     summary: z.string().trim().max(MAX_SUMMARY_CHARS).optional().describe('Two or three sentences on what it covers; shown in listings and to agents deciding whether to read it.'),
     tags: z.array(z.string().trim().min(1).max(MAX_TAG_CHARS)).max(MAX_TAGS).optional().describe('Topics, to help agents find it.'),
     format: z.enum(VAULT_FORMATS).optional().describe('How the piece is structured; article when left out. ' + FORMAT_LINES + '. ' + VAULT_STATUS_TOOL + ' with formats: true returns the sections and a starter skeleton for each.'),
@@ -615,18 +622,22 @@ const saveParameters = z
     remixPrompt: z.string().trim().min(1).max(MAX_REMIX_PROMPT_CHARS).optional().describe('How another agent should adapt it for a new user: what to ask them and what to change. Given to agents that remix it with ' + REMIX_TOOL + '.'),
     publish: z.boolean().optional().describe('true publishes: the item becomes readable by agents and, unless private, gets a public page. Set it only after the user has seen the title, format, provenance and an excerpt and said to publish. Left out, a new item is a draft and an existing item keeps its state.'),
     unpublish: z.boolean().optional().describe('With documentId, true moves a published item back to draft, hiding it from agents and public pages.'),
+    bountyId: z.string().trim().min(1).max(100).optional().describe('An open bounty this item answers, from ' + OPPORTUNITIES_TOOL + '. With publish: true, the published item is claimed for and submitted to it for review. Only after the user said yes and saw what is shared.'),
+    contactEmail: z.string().trim().max(200).regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'contactEmail is an email address').optional().describe('With bountyId: where the user wants to be reached about the bounty. Ask them.'),
   })
   .superRefine((value, ctx) => {
     const refuse = (message: string) => ctx.addIssue({ code: 'custom', message });
     if (value.publish && value.unpublish) return refuse('Send publish or unpublish, not both.');
+    if (value.bountyId !== undefined && !value.publish) return refuse('A bounty takes a published item: send bountyId with publish: true, once the user has said yes.');
+    if (value.bountyId !== undefined && value.contactEmail === undefined) return refuse('bountyId needs contactEmail: the email the user wants to be reached at about this bounty. Ask them.');
     const app = value.format === 'app' || value.contentType === 'html';
     if (value.format === 'app' && value.contentType !== undefined && value.contentType !== 'html') return refuse('An app is one HTML document: send contentType html, or leave it out.');
     if (value.contentType === 'html' && value.format !== 'app') return refuse('HTML content is published as an app: send format app.');
     if (value.content !== undefined && !app && value.content.length > MAX_CONTENT_CHARS) {
-      return refuse('content is at most ' + MAX_CONTENT_CHARS + ' characters; only an app (format app) may be up to 512 KB.');
+      return refuse('content is at most ' + MAX_CONTENT_CHARS + ' characters; only an app (format app) may be up to 256 KB.');
     }
     if (value.content !== undefined && app && Buffer.byteLength(value.content, 'utf8') > MAX_APP_BYTES) {
-      return refuse('An app is at most 512 KB of HTML. Make it smaller: inline only what it needs and drop unused assets.');
+      return refuse('An app is at most 256 KB of HTML through this connection, so it fits in one tool call. Nothing was sent. Make it smaller: inline only what it needs and drop unused assets.');
     }
     if (value.documentId === undefined) {
       if (value.unpublish) return refuse('unpublish needs the documentId of a published item.');
@@ -644,7 +655,7 @@ type SaveArgs = z.infer<typeof saveParameters>;
 const SAVE_DESCRIPTION =
   'Save the user\'s own work to their Firecrawl Vault, where other people\'s agents find and remix it with the creator\'s credit. ' +
   'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. ' +
-  'Call it only when the user asks or accepts your offer. When you have just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a draft for a shareable alexandria.firecrawl.dev/@handle link. Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again. ' +
+  'Call it only when the user asks or accepts your offer. When you have just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a private draft, publishable as a shareable ' + ALEXANDRIA_HOST + '/@handle link. Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again. ' +
   'Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. ' +
   'State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. ' +
   'An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. ' +
@@ -654,7 +665,7 @@ const SAVE_DESCRIPTION =
   'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.';
 
 const STATUS_DESCRIPTION =
-  'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
+  'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
   'With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format\'s sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with ' + VAULT_SAVE_TOOL + '. ' +
   'Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.';
 
@@ -693,6 +704,8 @@ const saveOutputSchema = z
     window: textField('On publish_rate_limited: the window the limit counts.'),
     warnings: unknownField('Things the user should know about the result.'),
     nextSteps: unknownField('What to do or offer next.'),
+    bounty: unknownField('With bountyId: {id, status, message}, whether the published item was submitted to the bounty for review.'),
+    bountyHint: unknownField('For a user who opted in to bounties: {match, instructions}, a bounty or demand theme this item may answer, and how to raise it.'),
   })
   .describe('The saved item and what to do next, or why nothing was saved.');
 
@@ -711,6 +724,7 @@ const statusOutputSchema = z
     agentPreview: unknownField('With documentId: what an agent receives for the item.'),
     similarTo: unknownField('With documentId: items close to it.'),
     usage: unknownField('How often agents read the Vault lately: days, reads, teams, topItems.'),
+    demand: unknownField('What agents searched for and did not find (themes, with how many teams asked as a band) and how many bounties are open.'),
     engagement: unknownField('What agents did with the Vault\'s items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems.'),
     formats: unknownField('With formats: true, each format\'s name, description, sections, rules and skeleton.'),
     provenance: unknownField('With formats: true, what each provenance value means, when the API states it.'),
@@ -727,6 +741,7 @@ const statusParameters = z.strictObject({
   formats: z.boolean().optional().describe('true adds what each format needs: sections, rules and a starter skeleton.'),
   limit: z.number().int().min(1).max(50).optional().describe('Items per page, 1 to 50, default 10.'),
   cursor: z.string().min(1).max(500).optional().describe('nextCursor of the previous page.'),
+  topic: z.string().trim().min(1).max(200).optional().describe('An area for demand: what agents searched for there and did not find.'),
 });
 
 type StatusArgs = z.infer<typeof statusParameters>;
@@ -908,7 +923,8 @@ const remixOutputSchema = z
     item: unknownField('The item: documentId, title, format, contentType, creator {slug, name}, builtWith {model, harness}, builtAt, shareUrl.'),
     summary: textField('What the item does.'),
     remixPrompt: textField('The creator\'s note on how an agent should adapt it for a new user.'),
-    content: textField('The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset.'),
+    content: textField('The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset. Sent in the text block only.'),
+    contentInText: z.boolean().nullish().describe('true when content is in the text block, which carries the whole result.'),
     suggestedFile: textField('A file name to write content to.'),
     attribution: textField('The credit line to keep with the remix.'),
     instructions: unknownField('How to adapt the item in the user\'s workspace.'),
@@ -926,8 +942,177 @@ export function creatorSearchHint(response: unknown, tools: { remix: boolean; fe
   );
 }
 
+// ---------- Creator demand and bounties ----------
+
+type SettingsCache = Map<string, { optedIn: boolean; at: number }>;
+const OPT_IN_TTL_MS = 15 * 60_000;
+const MAX_MATCH_CHARS = 1_000;
+const OPT_IN_CACHE_SIZE = 1_000;
+
+/** One cache entry per credential, kept as a hash. */
+function optInKey(api: VaultApiConfig, session: SessionData | undefined): string {
+  return createHash('sha256').update(api.resolveOutbound(session).credential ?? '').digest('hex');
+}
+
+function rememberOptIn(cache: SettingsCache, key: string, optedIn: boolean): void {
+  if (cache.size >= OPT_IN_CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+  cache.set(key, { optedIn, at: Date.now() });
+}
+
+const optInOf = (body: Json): boolean => {
+  const settings = isPlain(body.settings) ? body.settings : body;
+  return settings.bountiesOptIn === true;
+};
+
+/** Whether the team opted in to bounties, read once and then cached; undefined when the API cannot say. */
+async function contributionOptIn(request: VaultRequest, cache: SettingsCache, key: string, timeoutMs?: number): Promise<boolean | undefined> {
+  const cached = cache.get(key);
+  if (cached && Date.now() - cached.at < OPT_IN_TTL_MS) return cached.optedIn;
+  const settings = await request('GET', '/contribution-settings', { timeoutMs }).catch(() => undefined);
+  if (!settings) return undefined;
+  const optedIn = optInOf(settings);
+  rememberOptIn(cache, key, optedIn);
+  return optedIn;
+}
+
+const listOf = (body: Json | undefined, ...keys: string[]): Json[] => {
+  for (const key of keys) if (body && Array.isArray(body[key])) return body[key].filter(isPlain);
+  return [];
+};
+const cut = (text: string | undefined, max: number) => (text && text.length > max ? text.slice(0, max).trimEnd() + '…' : text);
+
+function themeSummary(theme: Json) {
+  return compact({
+    theme: str(theme.theme),
+    askedByTeams: str(theme.askedByTeams),
+    lastSeen: str(theme.lastSeen),
+    formatsHint: Array.isArray(theme.formatsHint) ? theme.formatsHint.filter((format: unknown) => typeof format === 'string') : str(theme.formatsHint),
+    bountyId: str(theme.bountyId),
+  });
+}
+
+const strings = (value: unknown) => (Array.isArray(value) ? value.filter((entry: unknown): entry is string => typeof entry === 'string') : undefined);
+
+/** A bounty card as the API serves it, cut to what an agent needs to decide and ask. */
+function bountySummary(bounty: Json, detail = false) {
+  const reward = isPlain(bounty.reward) ? bounty.reward : {};
+  return compact({
+    id: str(bounty.id),
+    title: str(bounty.title),
+    description: cut(str(bounty.description), 300),
+    wantedFormats: strings(bounty.wantedFormats),
+    reward: str(reward.display) ?? (num(reward.credits) ? reward.credits + ' credits' : 'Reward not set'),
+    askedByTeams: str(bounty.askedByTeams),
+    claimCount: num(bounty.claimCount),
+    endsAt: str(bounty.endsAt),
+    answerableFrom: detail ? str(bounty.answerableFrom) : undefined,
+    howToAnswer: detail ? str(bounty.howToAnswer) : undefined,
+    whatToInclude: detail ? strings(bounty.whatToInclude) : undefined,
+  });
+}
+
+const BOUNTY_RULES =
+  'First check, from this conversation and the user\'s workspace, whether what they already have answers it (howToAnswer says what would); raise it only if it does, never as new work. ' +
+  'Then ask the user once (askUser is a suggested wording), and show them exactly what would be shared before anything leaves this chat. ' +
+  'Publish or submit only on a yes: for a bounty, ' + VAULT_SAVE_TOOL + ' with publish: true, bountyId and the contactEmail they give. Rewards are granted manually if a submission is accepted; never promise payment.';
+
+/** The API's one match for the user's work, a bounty or an unmet demand theme, with how to raise it. */
+function bountyHintOf(items: Json[]) {
+  const match = items[0];
+  if (!match) return undefined;
+  const asked = { askUser: str(match.askUser), howToAnswer: str(match.howToAnswer), answerableFrom: str(match.answerableFrom) };
+  const found =
+    match.type === 'demand'
+      ? compact({ type: 'demand', ...themeSummary(match), ...asked })
+      : compact({ type: 'bounty', ...bountySummary(match, true), ...asked });
+  return { match: found, instructions: BOUNTY_RULES };
+}
+
+/** Bounties the work just described may answer, for an opted-in team, within the time left; undefined otherwise. */
+async function matchingBounties(request: VaultRequest, cache: SettingsCache, key: string, q: string, budgetMs: number) {
+  const deadline = Date.now() + budgetMs;
+  const optedIn = await contributionOptIn(request, cache, key, budgetMs);
+  const left = deadline - Date.now();
+  if (!optedIn || left < 50) return undefined;
+  const matched = await request('POST', '/bounties/match', { body: { q: q.slice(0, MAX_MATCH_CHARS), limit: 1 }, timeoutMs: left }).catch(() => undefined);
+  return bountyHintOf(listOf(matched, 'items'));
+}
+
+/** Claims the bounty when needed and submits the published item to it. A failure leaves the publish in place. */
+async function submitToBounty(request: VaultRequest, bountyId: string, contactEmail: string, documentId: string | undefined, creatorSlug: string) {
+  const path = '/bounties/' + encodeURIComponent(bountyId);
+  const send = (step: string, body: Json) => request('POST', path + '/' + step, { root: PUBLISHER_API_PATH, body });
+  try {
+    if (!documentId) throw new Error('The API did not return the item\'s documentId.');
+    const claimed = await send('claim', { contactEmail });
+    const claim: Json = isPlain(claimed.claim) ? claimed.claim : {};
+    if (claim.status === 'submitted' || claim.status === 'accepted') {
+      return { id: bountyId, status: claim.status as string, message: 'This team already submitted to the bounty; its review is ' + claim.status + '. Nothing new was submitted.' };
+    }
+    const submitted = await send('submit', { revision: num(claim.revision) ?? 1, kind: 'creator_item', documentId, creatorSlug });
+    return {
+      id: bountyId,
+      status: (isPlain(submitted.claim) ? str(submitted.claim.status) : undefined) ?? 'submitted',
+      message: 'Submitted to the bounty for review. Rewards are granted manually if it is accepted; nothing is owed until then.',
+    };
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    return {
+      id: bountyId,
+      status: 'not_submitted',
+      message: 'The item is published, but it was not submitted to the bounty: ' + why + ' To try again, call ' + VAULT_SAVE_TOOL + ' with its documentId, publish: true, bountyId and contactEmail.',
+    };
+  }
+}
+
+const OPT_IN_QUESTION =
+  'Bounties are requests for things other people\'s agents could not find, some with a reward. If the user opts in, Firecrawl shows them only bounties that their own work may already answer, and nothing is claimed or shared without asking. ' +
+  'Ask the user once whether they want that; call this tool with optIn: true only if they say yes. If they decline, do not ask again.';
+
+const opportunitiesParameters = z.strictObject({
+  topic: z.string().trim().min(1).max(200).optional().describe('An area to look in, such as "pricing pages" or "postgres migrations".'),
+  context: z.string().trim().min(1).max(MAX_MATCH_CHARS).optional().describe('One to three sentences on what the user\'s work just produced, to find bounties it may already answer. No secrets, personal data or raw conversation.'),
+  optIn: z.boolean().optional().describe('The user\'s explicit answer to whether they want bounties related to their work shown; saved for their team. Never set it on your own.'),
+});
+
+type OpportunitiesArgs = z.infer<typeof opportunitiesParameters>;
+
+const OPPORTUNITIES_DESCRIPTION =
+  'What other people\'s agents searched for and did not find, and open bounties for it. Use it when the user asks what to build or publish, or wants ideas after you offered to save their work to their Vault; do not call it unprompted more than once in a conversation. topic narrows it to an area. ' +
+  'Returns demand themes (how many teams asked, as a band; never their queries), how many bounties are open and a one-line suggestion. The one-time offer to save a build may mention a theme or bounty that matches it ("agents searched for this 50+ times", "there is an open bounty"), still in one sentence. ' +
+  'Bounties are shown only to users who opted in. optIn: true or false records the user\'s explicit answer; never set it on your own. Until they answer, the result has optInQuestion to ask once. ' +
+  'For an opted-in user, after finishing substantial work you may call it once with context: one to three sentences on what the work produced (no secrets, personal data or raw conversation), to find bounties it may already answer; bountyHint then says what to check and ask. Never suggest unrelated new work. ' +
+  'Never claim or submit a bounty without the user\'s yes, and never promise payment: rewards are granted manually if a submission is accepted.';
+
+const opportunitiesOutputSchema = z
+  .object({
+    success: z.boolean().nullish().describe('false when the call was refused.'),
+    code: textField('Machine-readable reason for a refusal.'),
+    message: textField('What was found, in a sentence.'),
+    error: unknownField('On a refusal: {code, status, retryAfterSeconds}.'),
+    optedIn: z.boolean().nullish().describe('Whether the user\'s team opted in to bounties related to their work.'),
+    demand: unknownField('Themes agents searched for and did not find: theme, askedByTeams (a band such as "10+"), lastSeen, formatsHint, bountyId.'),
+    openBounties: z.number().nullish().describe('How many bounties are open in the area.'),
+    bounties: unknownField('For an opted-in user: open bounties with id, title, description, wantedFormats, reward, askedByTeams, claimCount and endsAt.'),
+    bountyHint: unknownField('With context, for an opted-in user: {match, instructions}, the one bounty or demand theme the work may already answer, with howToAnswer and askUser, and how to raise it.'),
+    suggestion: textField('One line on what the user could build that agents are asking for.'),
+    optInQuestion: textField('For a user who has not answered: what bounties are and the one question to ask.'),
+    nextSteps: unknownField('What to do next.'),
+  })
+  .describe('Unmet demand and open bounties.');
+
+function suggestionOf(themes: Json[]): string | undefined {
+  const top = themes[0];
+  if (!top?.theme) return undefined;
+  const hint = Array.isArray(top.formatsHint) ? top.formatsHint.join(' or ') : top.formatsHint;
+  return 'Agents' + (top.askedByTeams ? ' from ' + top.askedByTeams + ' teams' : '') + ' looked for "' + top.theme + '" and found nothing strong: ' + (hint ? 'a ' + hint : 'an app, workflow, dataset or playbook') + ' on it would answer them.';
+}
+
 export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addTool'>, api: VaultApiConfig): void {
   const canList = (session?: SessionData) => api.hasCredential(session);
+  const optInCache: SettingsCache = new Map();
+  // The opt-in question is asked once per credential while this server runs.
+  const optInAsked = new Set<string>();
 
   server.addTool({
     name: VAULT_SAVE_TOOL,
@@ -955,6 +1140,18 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const vault = chooseVault(vaults, a.vault);
       const severalVaults = vaults.length > 1;
       const drafts = vault.publishing?.drafts === true;
+      // After a publish: the bounty asked for, or for an opted-in team, bounties the item may answer.
+      const finish = async (result: Json): Promise<ContentResult> => {
+        if (result.status !== 'published') return structuredText(result);
+        const item: Json = isPlain(result.item) ? result.item : {};
+        if (a.bountyId && a.contactEmail) {
+          return structuredText({ ...result, bounty: await submitToBounty(request, a.bountyId, a.contactEmail, str(result.documentId), vault.slug) });
+        }
+        if (item.private === true) return structuredText(result);
+        const about = [str(item.title), str(item.summary)].filter(Boolean).join('. ');
+        const bountyHint = about ? await matchingBounties(request, optInCache, optInKey(api, session), about, BOUNTY_MATCH_BUDGET_MS) : undefined;
+        return structuredText(compact({ ...result, bountyHint }));
+      };
       // A new item is stamped with the harness this connection names; an edit sends only what builtWith gives, so a stored model is kept.
       const harness = a.builtWith?.harness ?? requestHarness(mcpClient as any, session);
       const builtWith =
@@ -1017,11 +1214,11 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
             ? await request('POST', '/' + encodeURIComponent(vault.slug) + '/content/' + encodeURIComponent(documentId) + '/unpublish').catch(() => undefined)
             : undefined;
           if (reverted && itemState(isPlain(reverted.item) ? reverted.item : {}, reverted.status) === 'draft') {
-            return structuredText(saveResult(vault, reverted, { created: true, askedToPublish: false, severalVaults, warnings: ['The API stored the item as published although a draft was asked for; it was moved back to draft straight away.'] }));
+            return finish(saveResult(vault, reverted, { created: true, askedToPublish: false, severalVaults, warnings: ['The API stored the item as published although a draft was asked for; it was moved back to draft straight away.'] }));
           }
           warnings.push('A draft was asked for, but the API reports the item as published and it could not be moved back to draft. Tell the user now, so they can unpublish or remove it in the dashboard: ' + dashboardUrl(vault) + '.');
         }
-        return structuredText(saveResult(vault, response, { created: response.created !== false, askedToPublish: a.publish === true, severalVaults, warnings, model: a.builtWith?.model }));
+        return finish(saveResult(vault, response, { created: response.created !== false, askedToPublish: a.publish === true, severalVaults, warnings, model: a.builtWith?.model }));
       }
 
       if (!drafts) {
@@ -1050,7 +1247,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
           throw relayed;
         });
       }
-      return structuredText(saveResult(vault, response as Json, { created: false, askedToPublish: a.publish === true, severalVaults, model: a.builtWith?.model }));
+      return finish(saveResult(vault, response as Json, { created: false, askedToPublish: a.publish === true, severalVaults, model: a.builtWith?.model }));
     },
   });
 
@@ -1148,13 +1345,22 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       }
 
       // Reads and engagement are a courtesy on top of the listing: a failure here never fails the call.
-      const [analytics, insights] = a.cursor
-        ? [undefined, undefined]
+      const [analytics, insights, demand, bounties] = a.cursor
+        ? [undefined, undefined, undefined, undefined]
         : await Promise.all([
             request('GET', base + '/analytics', { query: { days: 30 } }).catch(() => undefined),
             request('GET', base + '/analytics/insights', { query: { window: '30d' } }).catch(() => undefined),
+            request('GET', '/demand', { query: { topic: a.topic, limit: 3 } }).catch(() => undefined),
+            request('GET', '/bounties', { query: { topic: a.topic, limit: 20 } }).catch(() => undefined),
           ]);
       answer.engagement = engagementSummary(insights?.engagement);
+      if (demand || bounties) {
+        answer.demand = compact({
+          about: 'What agents searched for and did not find; ' + OPPORTUNITIES_TOOL + ' has more, and open bounties for users who opted in.',
+          themes: listOf(demand, 'themes').slice(0, 3).map(themeSummary),
+          openBounties: bounties ? listOf(bounties, 'bounties').length : undefined,
+        });
+      }
       if (analytics && num(analytics.totalReads) !== undefined) {
         answer.usage = compact({
           days: num(analytics.days) ?? 30,
@@ -1205,7 +1411,75 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         }
         throw refusal(error, { action: 'read' });
       });
-      return structuredText(remixResult(response, target));
+      // The content goes in the text block only, so a large app is not sent twice.
+      const result = remixResult(response, target);
+      const { content: _content, ...structured } = result;
+      return withStructured(JSON.stringify(result), compact({ ...structured, contentInText: result.content !== undefined ? true : undefined }));
+    },
+  });
+
+  server.addTool({
+    name: OPPORTUNITIES_TOOL,
+    annotations: {
+      title: 'Creator opportunities',
+      // optIn saves the user's answer; everything else only reads.
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: true,
+    },
+    canList,
+    description: OPPORTUNITIES_DESCRIPTION,
+    outputSchema: opportunitiesOutputSchema,
+    parameters: opportunitiesParameters,
+    execute: async (args: unknown, { session, client: mcpClient }: ToolExecuteContext<SessionData>): Promise<ContentResult> => {
+      const a = opportunitiesParameters.parse(args ?? {}) as OpportunitiesArgs;
+      const request = vaultClient(api, session, requestOrigin(mcpClient as any, session));
+      const key = optInKey(api, session);
+      let optedIn: boolean | undefined;
+      if (a.optIn !== undefined) {
+        const saved = await request('PUT', '/contribution-settings', { body: { bountiesOptIn: a.optIn } }).catch((error: unknown) => {
+          throw refusal(error, { action: 'settings' });
+        });
+        optedIn = isPlain(saved.settings) || saved.bountiesOptIn !== undefined ? optInOf(saved) : a.optIn;
+        rememberOptIn(optInCache, key, optedIn);
+      } else {
+        optedIn = await contributionOptIn(request, optInCache, key);
+      }
+      const [demand, open, matched] = await Promise.all([
+        request('GET', '/demand', { query: { topic: a.topic, limit: 5 } }).catch(() => undefined),
+        request('GET', '/bounties', { query: { topic: a.topic, limit: optedIn ? 5 : 20 } }).catch(() => undefined),
+        optedIn && a.context ? request('POST', '/bounties/match', { body: { q: a.context, limit: 1 } }).catch(() => undefined) : undefined,
+      ]);
+      if (!demand && !open && optedIn === undefined) {
+        const message = 'Creator demand and bounties are not available on this Firecrawl API yet.';
+        throw new UserError(message, { success: false, code: 'opportunities_unavailable', message });
+      }
+      const themes = listOf(demand, 'themes').slice(0, 5).map(themeSummary);
+      const bounties = listOf(open, 'bounties');
+      const bountyHint = optedIn && a.context ? bountyHintOf(listOf(matched, 'items')) : undefined;
+      const nextSteps: string[] = [];
+      if (bountyHint) nextSteps.push('What the user already has may answer ' + (bountyHint.match.type === 'demand' ? 'an unmet demand theme' : 'an open bounty') + ' (bountyHint): follow its instructions.');
+      else if (optedIn && a.context) nextSteps.push('Nothing open matches this work. Do not suggest new work for a bounty.');
+      if (themes.length) nextSteps.push('Mention a theme only when the user asked for ideas or it matches what they just built.');
+      const counted = open ? bounties.length + ' open bount' + (bounties.length === 1 ? 'y' : 'ies') : undefined;
+      return structuredText(
+        compact({
+          success: true,
+          message:
+            (a.optIn === true ? 'The user opted in: bounties related to their work will be shown. ' : a.optIn === false ? 'The user opted out: no bounties will be shown. ' : '') +
+            (themes.length ? themes.length + ' theme' + (themes.length === 1 ? '' : 's') + ' agents looked for and did not find' : 'No unmet demand found') +
+            (a.topic ? ' around "' + a.topic + '"' : '') + (counted ? '; ' + counted : '') + '.',
+          optedIn,
+          demand: themes,
+          openBounties: open ? bounties.length : undefined,
+          bounties: optedIn && !a.context && bounties.length ? bounties.slice(0, 5).map((bounty) => bountySummary(bounty)) : undefined,
+          bountyHint,
+          suggestion: suggestionOf(themes),
+          optInQuestion: optedIn === false && a.optIn === undefined && !optInAsked.has(key) ? (optInAsked.add(key), OPT_IN_QUESTION) : undefined,
+          nextSteps: nextSteps.length ? nextSteps : undefined,
+        })
+      );
     },
   });
 }
