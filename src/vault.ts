@@ -1168,7 +1168,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         'Vault ' + vault.name + ': ' + (show === 'drafts' && !drafts ? 'drafts are not available yet' : count + (answer.total !== undefined && answer.total !== count ? ' of ' + answer.total : '') + ' ' + (show === 'all' ? 'item' : show === 'drafts' ? 'draft' : 'published item') + (count === 1 ? '' : 's') + ' listed') +
         (answer.usage ? '; agents read it ' + answer.usage.reads + ' time' + (answer.usage.reads === 1 ? '' : 's') + ' in the last ' + answer.usage.days + ' days' : '') +
         (answer.engagement
-          ? '; agents opened its items ' + times(answer.engagement.agentOpens) + ' and remixed them ' + times(answer.engagement.remixes) + ' out of ' + answer.engagement.searchImpressions + ' search impression' + (answer.engagement.searchImpressions === 1 ? '' : 's') + ', in the last 30 days'
+          ? '; agents opened its items ' + times(answer.engagement.agentOpens) + ' and remixed them ' + times(answer.engagement.remixes) + ' in the last 30 days, beside ' + answer.engagement.searchImpressions + ' search impression' + (answer.engagement.searchImpressions === 1 ? '' : 's')
           : '') +
         '.';
       if (show === 'drafts' && count) nextSteps.push('To publish a draft once the user says so: ' + VAULT_SAVE_TOOL + ' with its documentId and publish: true.');

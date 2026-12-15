@@ -309,7 +309,7 @@ test('vault status shows agent opens and remixes apart from search impressions, 
       { documentId: 'doc-1', title: 'Pomodoro timer', agentOpens: 2, remixes: 0, searchImpressions: 30 },
     ],
   });
-  assert.match(status.message, /agents read it 12 times in the last 30 days; agents opened its items 9 times and remixed them 1 time out of 40 search impressions, in the last 30 days\.$/);
+  assert.match(status.message, /agents read it 12 times in the last 30 days; agents opened its items 9 times and remixed them 1 time in the last 30 days, beside 40 search impressions\.$/);
 
   // An API without insights, or one that cannot read them, leaves engagement out and still answers.
   const older = await start(t);
