@@ -608,6 +608,44 @@ test('search firecrawl_search sends a clean body built from allowed fields only'
   });
 });
 
+test('search firecrawl_search runs queries as parallel searches with one Alexandria discovery', async (t) => {
+  const backend = await startFakeBackend();
+  t.after(() => backend.close());
+  const { searchPort } = await startHostedServer(t, {
+    FIRECRAWL_API_URL: backend.url,
+  });
+
+  const res = await jsonRpc(searchPort, SEARCH_ENDPOINT, {
+    id: 41,
+    method: 'tools/call',
+    params: {
+      arguments: { queries: ['first topic', 'second topic'], limit: 1 },
+      name: 'firecrawl_search',
+    },
+    headers: { 'x-api-key': 'fc-search-key' },
+  });
+  const message = parseSseJson(await res.text());
+  assert.notEqual(message.result?.isError, true, JSON.stringify(message));
+
+  const bodies = backend.requests.filter((r) => r.url === '/v2/search').map((r) => r.body);
+  assert.equal(bodies.length, 2);
+  const first = bodies.find((body) => body.query === 'first topic');
+  const second = bodies.find((body) => body.query === 'second topic');
+  assert.deepEqual(first.sources, ['web', 'alexandria']);
+  assert.equal(first.domainTools, true);
+  assert.deepEqual(second.sources, ['web']);
+  assert.equal(second.domainTools, false);
+  for (const body of bodies) assert.equal('scrapeOptions' in body, false);
+
+  const result = message.result.structuredContent;
+  assert.deepEqual(result.data.searches.map((search) => search.query), ['first topic', 'second topic']);
+  assert.equal(result.creditsUsed, 2);
+  for (const search of result.data.searches) {
+    assert.equal(search.id, '00000000-0000-4000-8000-000000000000');
+    assert.equal(search.data.web[0].position, 1);
+  }
+});
+
 test('search firecrawl_search forwards domain filters as body fields without rewriting the query', async (t) => {
   const backend = await startFakeBackend();
   t.after(() => backend.close());

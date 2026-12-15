@@ -177,7 +177,7 @@ export const mapOutputSchema = z
 export const searchOutputSchema = z
   .object({
     success,
-    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback.'),
+    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback. With `queries`, `data.searches` holds one response per query, each with its own `id`, and `data.tools` the Alexandria tools from the first query.'),
     error,
     warning,
     id: str('Search identifier, for optional search feedback.'),
