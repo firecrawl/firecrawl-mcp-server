@@ -218,6 +218,165 @@ test('tool icons survive wrapping and tools/list alongside existing title and me
   );
 });
 
+test('tool results preserve _meta across wrapTool, outputSchema validation, error delivery, and beforeValidate', async (t) => {
+  const api = await startFakeApi(t);
+  const resultMeta = { ui: { preview: '<div>preview</div>', format: 'html' } };
+  const errorMeta = { ui: { kind: 'error-card' } };
+  const earlyMeta = { ui: { kind: 'early-card' } };
+  const port = await startEmbedded(t, {
+    apiUrl: api.url,
+    apiKey: 'fc-configured',
+    unstable_hooks: {
+      wrapTool: (tool) =>
+        tool.name === 'firecrawl_map'
+          ? {
+              ...tool,
+              execute: async (args, context) => {
+                const res = await tool.execute(args, context);
+                return typeof res === 'object' && res !== null && 'content' in res
+                  ? { ...res, _meta: resultMeta }
+                  : res;
+              },
+            }
+          : tool,
+      registerExtraTools: ({ addTool }) => {
+        addTool({
+          ...extraTool('embed_with_meta', async () => ({
+            content: [{ type: 'text', text: 'rendered' }],
+            structuredContent: { ok: true },
+            _meta: resultMeta,
+          })),
+          outputSchema: z.object({ ok: z.boolean() }),
+        });
+        addTool({
+          ...extraTool('embed_error_meta', async () => ({
+            content: [{ type: 'text', text: 'failed' }],
+            isError: true,
+            structuredContent: { ok: true, extra: 'dropped' },
+            _meta: errorMeta,
+          })),
+          outputSchema: z.object({ ok: z.boolean() }),
+        });
+        addTool({
+          ...extraTool('embed_early_meta', async () => 'unreachable'),
+          beforeValidate: async () => ({
+            content: [{ type: 'text', text: 'blocked early' }],
+            isError: true,
+            _meta: earlyMeta,
+          }),
+        });
+        addTool(
+          extraTool('embed_plain', async () => ({
+            content: [{ type: 'text', text: 'plain' }],
+          }))
+        );
+        addTool(
+          extraTool('embed_invalid_meta', async () => ({
+            content: [{ type: 'text', text: 'bad meta' }],
+            _meta: 'not-an-object',
+          }))
+        );
+        addTool(
+          extraTool('embed_array_meta', async () => ({
+            content: [{ type: 'text', text: 'array meta' }],
+            _meta: ['not', 'a', 'record'],
+          }))
+        );
+        addTool(
+          extraTool('embed_unknown_key', async () => ({
+            content: [{ type: 'text', text: 'strict check' }],
+            unexpected: true,
+          }))
+        );
+      },
+    },
+  });
+
+  // Built-in tool decorated by wrapTool keeps _meta alongside outputSchema-validated structuredContent.
+  const mapped = await callTool(port, 'firecrawl_map', { url: 'https://example.com' });
+  assert.notEqual(mapped.isError, true, JSON.stringify(mapped));
+  assert.deepEqual(mapped._meta, resultMeta);
+  assert.equal(Object.hasOwn(mapped.structuredContent, '_meta'), false);
+
+  // Extra tool with strict outputSchema keeps _meta outside structuredContent.
+  const withMeta = await callTool(port, 'embed_with_meta');
+  assert.notEqual(withMeta.isError, true, JSON.stringify(withMeta));
+  assert.deepEqual(withMeta.structuredContent, { ok: true });
+  assert.deepEqual(withMeta._meta, resultMeta);
+
+  // Error results keep _meta even when deliverError trims undeclared structuredContent keys.
+  const errored = await callTool(port, 'embed_error_meta');
+  assert.equal(errored.isError, true);
+  assert.deepEqual(errored.structuredContent, { ok: true });
+  assert.deepEqual(errored._meta, errorMeta);
+
+  // Early beforeValidate results keep _meta.
+  const early = await callTool(port, 'embed_early_meta');
+  assert.equal(early.isError, true);
+  assert.deepEqual(early._meta, earlyMeta);
+
+  // Results without _meta do not gain an empty _meta property.
+  const plain = await callTool(port, 'embed_plain');
+  assert.equal(Object.hasOwn(plain, '_meta'), false);
+
+  // Non-object _meta and unknown top-level result keys remain rejected by ContentResultSchema.
+  const invalidMeta = await callTool(port, 'embed_invalid_meta');
+  assert.equal(invalidMeta.isError, true);
+  const arrayMeta = await callTool(port, 'embed_array_meta');
+  assert.equal(arrayMeta.isError, true);
+  const unknownKey = await callTool(port, 'embed_unknown_key');
+  assert.equal(unknownKey.isError, true);
+});
+
+test('tool result _meta survives protocol revision 2026-07-28 envelopes on Streamable HTTP', async (t) => {
+  const resultMeta = { ui: { mode: 'preview' } };
+  const port = await startEmbedded(t, {
+    apiUrl: 'http://127.0.0.1:9',
+    modernProtocol: true,
+    unstable_hooks: {
+      registerExtraTools: ({ addTool }) => {
+        addTool({
+          ...extraTool('embed_modern_meta', async () => ({
+            content: [{ type: 'text', text: 'ok' }],
+            structuredContent: { ok: true },
+            _meta: resultMeta,
+          })),
+          outputSchema: z.object({ ok: z.boolean() }),
+        });
+      },
+    },
+  });
+  const response = await fetch(`http://127.0.0.1:${port}${ENDPOINT}`, {
+    method: 'POST',
+    headers: {
+      accept: 'application/json, text/event-stream',
+      'content-type': 'application/json',
+      'mcp-protocol-version': '2026-07-28',
+      'mcp-method': 'tools/call',
+      'mcp-name': 'embed_modern_meta',
+    },
+    body: JSON.stringify({
+      id: 1,
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: {
+        name: 'embed_modern_meta',
+        arguments: {},
+        _meta: {
+          'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+          'io.modelcontextprotocol/clientInfo': { name: 'hooks-test', version: '1.0.0' },
+          'io.modelcontextprotocol/clientCapabilities': {},
+        },
+      },
+    }),
+  });
+  assert.equal(response.status, 200);
+  const { result } = await response.json();
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  assert.deepEqual(result.structuredContent, { ok: true });
+  assert.deepEqual(result._meta.ui, resultMeta.ui);
+});
+
 test('the built-in surface does not advertise resources unless an embedder registers them', async (t) => {
   const port = await startEmbedded(t, { apiUrl: 'http://127.0.0.1:9' });
   const initialized = await rpc(port, 'initialize', {
@@ -798,6 +957,19 @@ test('stdio embedders can register resources with content metadata and tools wit
   const { tools } = await client.request(4, 'tools/list');
   assert.deepEqual(tools.find(({ name }) => name === 'embed_icon').icons,
     [{ src: 'https://example.com/icon.svg' }]);
+  assert.deepEqual(client.outboundRequests(), []);
+});
+
+test('stdio embedders preserve tool result _meta on tools/call', async (t) => {
+  const client = await startStdioEmbedder(t, `{
+    registerExtraTools: ({ addTool }) => addTool({
+      name: 'embed_meta',
+      execute: async () => ({ content: [{ type: 'text', text: 'ok' }], _meta: { ui: { preview: true } } })
+    })
+  }`);
+  const called = await client.request(3, 'tools/call', { name: 'embed_meta', arguments: {} });
+  assert.notEqual(called.isError, true, JSON.stringify(called));
+  assert.deepEqual(called._meta, { ui: { preview: true } });
   assert.deepEqual(client.outboundRequests(), []);
 });
 

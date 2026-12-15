@@ -47,7 +47,10 @@ const tool: ToolDefinition = {
   execute: async (_args, { session }) => {
     if (!session?.tenant)
       throw new UserError('No tenant', { code: 'NO_TENANT' });
-    return { content: [{ type: 'text', text: String(session.tenant) }] };
+    return {
+      content: [{ type: 'text', text: String(session.tenant) }],
+      _meta: { ui: { preview: '<html></html>' } },
+    };
   },
 };
 
@@ -101,3 +104,6 @@ export const missingResourceContent: ResourceContent = { _meta: {} };
 
 // @ts-expect-error icon themes must match the MCP light/dark variants
 export const invalidIcon: ToolIcon = { src: 'https://example.com/icon.svg', theme: 'other' };
+
+// @ts-expect-error tool result _meta must be an object map
+export const invalidResultMeta: ToolResult = { content: [], _meta: 'invalid' };

@@ -107,6 +107,16 @@ const str = (value: unknown): string | undefined => (typeof value === 'string' &
 const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 const compact = <T extends object>(record: T): T =>
   Object.fromEntries(Object.entries(record).filter(([, value]) => value !== undefined)) as T;
+function httpUrlOf(value: unknown): string | undefined {
+  const raw = str(value);
+  if (!raw) return undefined;
+  try {
+    const { protocol } = new URL(raw);
+    return protocol === 'http:' || protocol === 'https:' ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // ---------- API ----------
 
@@ -127,7 +137,7 @@ class VaultApiError extends Error {
 type VaultRequest = (
   method: 'GET' | 'POST' | 'PATCH',
   path: string,
-  init?: { body?: Json; query?: Record<string, string | number | undefined> }
+  init?: { body?: Json; query?: Record<string, string | number | undefined>; readOnly?: boolean }
 ) => Promise<Json>;
 
 function vaultClient(api: VaultApiConfig, session: SessionData | undefined, origin: string): VaultRequest {
@@ -149,16 +159,17 @@ function vaultClient(api: VaultApiConfig, session: SessionData | undefined, orig
     if (credential) headers.Authorization = 'Bearer ' + credential;
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
 
+    const readOnly = method === 'GET' || init.readOnly === true;
     const response = await fetch(url, {
       method,
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(method === 'GET' ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS),
+      signal: AbortSignal.timeout(readOnly ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS),
     }).catch((error: unknown) => {
       if ((error as { name?: unknown } | null)?.name !== 'TimeoutError') throw error;
       const message =
         'The Vault request timed out.' +
-        (method === 'GET' ? ' Try again shortly.' : ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.');
+        (readOnly ? ' Try again shortly.' : ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.');
       throw new UserError(message, { success: false, code: 'timeout', message });
     });
     const raw = await response.text();
@@ -198,7 +209,7 @@ function waitText(seconds: number | undefined): string {
 
 type RefusalContext = {
   /** What was being done, for the sentence that says what did not happen. */
-  action: 'list' | 'read' | 'save' | 'edit' | 'publish' | 'unpublish';
+  action: 'list' | 'read' | 'remix' | 'save' | 'edit' | 'publish' | 'unpublish';
   vault?: VaultRef;
   documentId?: string;
   format?: string;
@@ -207,6 +218,7 @@ type RefusalContext = {
 const NOTHING: Record<RefusalContext['action'], string> = {
   list: 'Nothing was changed.',
   read: 'Nothing was changed.',
+  remix: 'Nothing was fetched.',
   save: 'Nothing was saved.',
   edit: 'The item was not changed.',
   publish: 'Nothing was published; the draft is kept as it was.',
@@ -219,7 +231,7 @@ function refusal(error: unknown, context: RefusalContext): unknown {
   const { status, details } = error;
   const code = error.code ?? '';
   const nothing = NOTHING[context.action];
-  const write = !['list', 'read'].includes(context.action);
+  const write = !['list', 'read', 'remix'].includes(context.action);
   const dashboard = dashboardUrl(context.vault);
   const extras = (fields: Json): Json => ({
     success: false,
@@ -228,7 +240,7 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     error: compact({ code: fields.code ?? (code || 'vault_error'), status, retryAfterSeconds: error.retryAfterSeconds }),
     ...(context.vault ? { vault: { slug: context.vault.slug, name: context.vault.name } } : {}),
     ...(context.documentId ? { documentId: context.documentId } : {}),
-    dashboardUrl: dashboard,
+    ...(context.action !== 'remix' ? { dashboardUrl: dashboard } : {}),
   });
   const fail = (message: string, fields: Json = {}) => new UserError(message, extras({ message, ...fields }));
 
@@ -245,7 +257,21 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     );
   }
   if (status === 403 && /scope|permission/i.test(error.message)) {
-    const scope = /scope:\s*([a-z_]+:[a-z]+)/i.exec(error.message)?.[1] ?? (write ? 'team:write' : 'team:read');
+    const parsedScope = /scope:\s*([a-z_]+:[a-z]+)/i.exec(error.message)?.[1];
+    if (context.action === 'remix') {
+      const scope = parsedScope && parsedScope !== 'team:write' ? parsedScope : undefined;
+      return fail(
+        "This connection's Firecrawl credential is not permitted to fetch this item for remixing" +
+          (scope ? ' (required permission: ' + scope + ')' : '') +
+          '. ' +
+          nothing +
+          ' The user can connect with an API key that has access (keys are managed at ' +
+          API_KEYS_URL +
+          ').',
+        compact({ code: 'insufficient_scope', requiredScope: scope })
+      );
+    }
+    const scope = parsedScope ?? (write ? 'team:write' : 'team:read');
     return fail(
       "This connection's Firecrawl credential is not permitted to manage Vault content: it needs the " + scope + ' permission. ' + nothing + ' The user can connect with an API key that has it (keys are managed at ' + API_KEYS_URL + ') or do this in the Vault dashboard: ' + dashboard + '.',
       { code: 'insufficient_scope', requiredScope: scope }
@@ -293,7 +319,14 @@ function refusal(error: unknown, context: RefusalContext): unknown {
       : fail('Firecrawl is rate limiting this connection. ' + nothing + ' ' + waitText(error.retryAfterSeconds), { code: code || 'rate_limited' });
   }
   if (status === 413) {
-    return fail('The piece is too large for one Vault item (at most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters). ' + nothing + ' Shorten it or split it into parts.', { code: 'payload_too_large' });
+    if (context.format === 'app') {
+      return fail('The piece is too large for one Vault item (at most 512 KB of HTML for an app). ' + nothing + ' Make it smaller: inline only what it needs and drop unused assets.', { code: 'payload_too_large' });
+    }
+    const limit =
+      context.format === undefined && context.action === 'edit'
+        ? MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 512 KB of HTML for an app'
+        : MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters';
+    return fail('The piece is too large for one Vault item (at most ' + limit + '). ' + nothing + ' Shorten it or split it into parts.', { code: 'payload_too_large' });
   }
   if (status === 404) {
     return context.action === 'list' && !context.vault
@@ -304,6 +337,11 @@ function refusal(error: unknown, context: RefusalContext): unknown {
         );
   }
   if (status >= 500) {
+    if (context.action === 'remix') {
+      return fail('Firecrawl could not fetch the item to remix (HTTP ' + status + '). ' + nothing + ' Try again shortly.', {
+        code: code || 'server_error',
+      });
+    }
     return fail(
       'Firecrawl could not complete the Vault request (HTTP ' + status + ').' + (write ? ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.' : ' Try again shortly.'),
       { code: code || 'server_error' }
@@ -321,6 +359,7 @@ type VaultRef = {
   name: string;
   status?: string;
   verified: boolean;
+  avatarUrl?: string;
   itemCount?: number;
   /** Set when the API announces direct publishing for this Vault. */
   publishing?: Publishing;
@@ -353,6 +392,7 @@ async function listVaults(request: VaultRequest): Promise<VaultRef[]> {
         name: str(provider.displayName) ?? (provider.slug as string),
         status: str(provider.status),
         verified: provider.verificationStatus === 'verified',
+        avatarUrl: httpUrlOf(provider.avatarUrl),
         itemCount: num(provider.itemCount),
         publishing: publishingOf(provider, response),
       })
@@ -366,6 +406,7 @@ const vaultSummary = (vault: VaultRef) =>
     name: vault.name,
     status: vault.status,
     verified: vault.verified,
+    avatarUrl: vault.avatarUrl,
     itemCount: vault.itemCount,
     drafts: vault.publishing?.drafts === true,
   });
@@ -419,6 +460,16 @@ function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
 
 const isPrivate = (item: Json) => item.firecrawlOnly === true || item.sourceKind === 'private_doc';
 
+function bodyAvailabilityOf(item: Json): 'full' | 'summary' | undefined {
+  const explicit = str(item.bodyAvailability);
+  if (explicit === 'full' || explicit === 'summary') return explicit;
+  const sourceKind = str(item.sourceKind);
+  if (!sourceKind) return undefined;
+  return sourceKind === 'upload' && str(item.createdVia) !== undefined && !isPrivate(item) && item.publicDisplay !== 'link_only' && item.linkOnly !== true
+    ? 'full'
+    : 'summary';
+}
+
 /**
  * Where an item stands. The item's status decides: live is published, draft is a draft, and
  * anything else (held for a safety review, failed) is neither. The creator's choice of
@@ -456,6 +507,7 @@ function itemSummary(item: Json, status?: unknown) {
     sources: Array.isArray(item.sources) ? item.sources.length : undefined,
     private: isPrivate(item) || undefined,
     createdVia: str(item.createdVia),
+    bodyAvailability: bodyAvailabilityOf(item),
     summary: str(item.summary),
     builtWith: builtWithOf(item.builtWith),
     builtAt: str(item.builtAt),
@@ -577,14 +629,13 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
 
 // ---------- firecrawl_vault_save ----------
 
-const sourceSchema = z
-  .strictObject({
-    url: httpUrl().describe('Where the source can be read.'),
-    title: z.string().trim().max(300).optional().describe('Its title.'),
-  })
-  .refine((source) => !isPlaceholderSource(source), {
-    message: "This source is a template's placeholder, not a source: replace it with the work that was really used, or leave it out. Ask the user when you do not know it.",
-  });
+const sourceSchema = z.strictObject({
+  url: httpUrl().describe('Where the source can be read.'),
+  title: z.string().trim().max(300).optional().describe('Its title.'),
+});
+
+const PLACEHOLDER_SOURCE_MESSAGE =
+  "This source is a template's placeholder, not a source: replace it with the work that was really used, or leave it out. Ask the user when you do not know it.";
 
 const CONTENT_FIELDS = ['title', 'content', 'summary', 'tags', 'format', 'provenance', 'sources', 'contentType', 'private', 'slug', 'url', 'builtWith', 'remixPrompt'] as const;
 
@@ -595,12 +646,23 @@ const saveParameters = z
     vault: z.string().trim().min(1).max(120).optional().describe('The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.'),
     documentId: z.string().trim().min(1).max(160).optional().describe('An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.'),
     title: z.string().trim().min(1).max(MAX_TITLE_CHARS).optional().describe('Title, required for a new item.'),
-    content: z.string().min(1).max(MAX_APP_BYTES).regex(/\S/, 'content must not be blank').optional().describe('The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 512 KB for an app.'),
+    content: z
+      .string()
+      .min(1)
+      .max(MAX_APP_BYTES, 'content is too large: at most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 512 KB of HTML for an app.')
+      .regex(/\S/, 'content must not be blank')
+      .optional()
+      .describe('The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 512 KB for an app.'),
     summary: z.string().trim().max(MAX_SUMMARY_CHARS).optional().describe('Two or three sentences on what it covers; shown in listings and to agents deciding whether to read it.'),
     tags: z.array(z.string().trim().min(1).max(MAX_TAG_CHARS)).max(MAX_TAGS).optional().describe('Topics, to help agents find it.'),
     format: z.enum(VAULT_FORMATS).optional().describe('How the piece is structured; article when left out. ' + FORMAT_LINES + '. ' + VAULT_STATUS_TOOL + ' with formats: true returns the sections and a starter skeleton for each.'),
     provenance: z.enum(VAULT_PROVENANCES).optional().describe('Who wrote it, stated truthfully and required for a new item: human (the user wrote it), ai_assisted (the user and an AI wrote it together) or ai_generated (an AI wrote it). Agents see this. Ask the user when unsure.'),
-    sources: z.array(sourceSchema).max(MAX_SOURCES).optional().describe('The works the piece draws on, as {url, title}. Needed to publish anything AI-generated; include what was really used, never invented links.'),
+    sources: z
+      .array(sourceSchema)
+      .max(MAX_SOURCES)
+      .refine((list) => !list.some(isPlaceholderSource), { message: PLACEHOLDER_SOURCE_MESSAGE })
+      .optional()
+      .describe('The works the piece draws on, as {url, title}. Needed to publish anything AI-generated; include what was really used, never invented links.'),
     contentType: z.enum(['markdown', 'txt', 'csv', 'json', 'html']).optional().describe('What content is written in; markdown when left out, html for an app. csv or json suit a dataset.'),
     private: z.boolean().optional().describe('true keeps the item off public pages and gives it no public link; once published, agents still read it through Firecrawl under the creator\'s policy. It does not make sensitive material safe to save.'),
     slug: z.string().trim().max(MAX_SLUG_CHARS).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug is lowercase letters and digits in words joined by single hyphens').optional().describe('The item\'s address within the Vault; made from the title when left out, and fixed once the item has been published.'),
@@ -619,14 +681,20 @@ const saveParameters = z
   .superRefine((value, ctx) => {
     const refuse = (message: string) => ctx.addIssue({ code: 'custom', message });
     if (value.publish && value.unpublish) return refuse('Send publish or unpublish, not both.');
+    const isEdit = value.documentId !== undefined;
     const app = value.format === 'app' || value.contentType === 'html';
+    const allowAppSize = app || (isEdit && value.format === undefined);
     if (value.format === 'app' && value.contentType !== undefined && value.contentType !== 'html') return refuse('An app is one HTML document: send contentType html, or leave it out.');
-    if (value.contentType === 'html' && value.format !== 'app') return refuse('HTML content is published as an app: send format app.');
-    if (value.content !== undefined && !app && value.content.length > MAX_CONTENT_CHARS) {
-      return refuse('content is at most ' + MAX_CONTENT_CHARS + ' characters; only an app (format app) may be up to 512 KB.');
+    if (value.contentType === 'html' && value.format !== 'app') {
+      return refuse('HTML content is published as an app: send format app.');
     }
-    if (value.content !== undefined && app && Buffer.byteLength(value.content, 'utf8') > MAX_APP_BYTES) {
-      return refuse('An app is at most 512 KB of HTML. Make it smaller: inline only what it needs and drop unused assets.');
+    if (value.content !== undefined && value.content.length <= MAX_APP_BYTES) {
+      if (!allowAppSize && value.content.length > MAX_CONTENT_CHARS) {
+        return refuse('content is at most ' + MAX_CONTENT_CHARS + ' characters; only an app (format app) may be up to 512 KB.');
+      }
+      if (allowAppSize && Buffer.byteLength(value.content, 'utf8') > MAX_APP_BYTES) {
+        return refuse('An app is at most 512 KB of HTML. Make it smaller: inline only what it needs and drop unused assets.');
+      }
     }
     if (value.documentId === undefined) {
       if (value.unpublish) return refuse('unpublish needs the documentId of a published item.');
@@ -788,7 +856,9 @@ function builtInFormats() {
 // ---------- firecrawl_remix ----------
 
 const SHARE_HOSTS = new Set([ALEXANDRIA_HOST, 'www.firecrawl.dev', 'firecrawl.dev']);
-const SHARE_PATHS = [/^\/@([^/]+)\/([^/]+)\/?$/, /^\/vault\/([^/]+)\/([^/]+)\/?$/];
+const SHARE_PATHS = [/^\/(?:@|%40)([^/]+)\/([^/]+)\/?$/i, /^\/vault\/([^/]+)\/([^/]+)\/?$/i, /^\/creators\/([^/]+)\/([^/]+)\/?$/i];
+const SHARE_SLUG_PATTERN = /^[a-z0-9-]+$/;
+const MAX_SHARE_SLUG_CHARS = 120;
 const itemSlugSchema = (about: string) => z.string().trim().min(1).max(120).regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/, 'a slug is letters, digits, dots, underscores and hyphens').optional().describe(about);
 
 const remixParameters = z
@@ -811,24 +881,33 @@ type RemixArgs = z.infer<typeof remixParameters>;
 export function parseShareUrl(raw: string): { creatorSlug: string; itemSlug: string } | undefined {
   let path: string;
   const value = raw.trim();
-  if (value.startsWith('@') || value.startsWith('/')) {
-    path = '/' + value.replace(/^\/+/, '');
+  if (!value || value.startsWith('//')) return undefined;
+  if (value.startsWith('@')) {
+    path = '/' + value;
+  } else if (value.startsWith('/')) {
+    path = value;
   } else {
+    if (/^(?:https?:\/\/)?[^/?#]*@/i.test(value)) return undefined;
     let url: URL;
     try {
       url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : 'https://' + value);
     } catch {
       return undefined;
     }
-    if (!/^https?:$/.test(url.protocol) || !SHARE_HOSTS.has(url.hostname.toLowerCase())) return undefined;
+    if (!/^https?:$/.test(url.protocol) || !SHARE_HOSTS.has(url.hostname.toLowerCase()) || url.username || url.password || url.port) {
+      return undefined;
+    }
     path = url.pathname;
   }
+  const cleanPath = path.split(/[?#]/)[0];
   for (const pattern of SHARE_PATHS) {
-    const match = pattern.exec(path.split(/[?#]/)[0]);
+    const match = pattern.exec(cleanPath);
     if (!match) continue;
     try {
       const target = { creatorSlug: decodeURIComponent(match[1]).toLowerCase(), itemSlug: decodeURIComponent(match[2]).toLowerCase() };
-      return [target.creatorSlug, target.itemSlug].some((slug) => /^\.{1,2}$/.test(slug) || slug.includes('/')) ? undefined : target;
+      return [target.creatorSlug, target.itemSlug].every((slug) => slug.length <= MAX_SHARE_SLUG_CHARS && SHARE_SLUG_PATTERN.test(slug))
+        ? target
+        : undefined;
     } catch {
       return undefined;
     }
@@ -843,6 +922,19 @@ function canonicalShareUrl(url: string | undefined): string | undefined {
 }
 
 const FILE_EXTENSIONS: Record<string, string> = { html: 'html', csv: 'csv', json: 'json', txt: 'txt' };
+
+const GENERIC_REMIX_404 =
+  /^(?:not found\.?|(?:content )?item not found\.?|resource not found\.?|creator provider(?:\s+"[^"]*")?\s+not found\.?|no published item(?:\s+"[^"]*")?\s+found(?:\s+for\s+"[^"]*")?\.?|the vault request failed \(http 404\)\.?|cannot post\b.*|route\s+post\b.*not found\.?)$/i;
+const HTML_FRAGMENT = /<!--|<\/?(?:!doctype|html|head|body|title|h[1-6]|p|div|span|pre|script|style)\b/i;
+
+function remixNotFoundMessage(error: VaultApiError, target: { creatorSlug: string; itemSlug: string }): string {
+  const detail = error.message.trim();
+  if (detail && detail.length <= 500 && !HTML_FRAGMENT.test(detail) && !GENERIC_REMIX_404.test(detail)) {
+    const sentence = /[.!?]$/.test(detail) ? detail : detail + '.';
+    return /nothing was fetched\.?$/i.test(sentence) ? sentence : sentence + ' Nothing was fetched.';
+  }
+  return 'No published item @' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
+}
 
 function remixInstructions(format: string | undefined, file: string): string[] {
   const steps =
@@ -1004,7 +1096,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         const response = await request('POST', '/' + encodeURIComponent(vault.slug) + '/content', {
           body: { ...fields, visibility: a.publish ? 'published' : 'draft', createdVia: 'mcp' },
         }).catch((error: unknown) => {
-          throw refusal(error, { action: 'save', vault, format: a.format });
+          throw refusal(error, { action: 'save', vault, format: a.format ?? (a.contentType === 'html' ? 'app' : undefined) });
         });
         const warnings: string[] = [];
         const item: Json = isPlain(response.item) ? response.item : {};
@@ -1035,7 +1127,12 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       let response: Json | undefined;
       if (Object.keys(fields).length) {
         response = await request('PATCH', itemPath, { body: fields }).catch((error: unknown) => {
-          throw refusal(error, { action: 'edit', vault, documentId: a.documentId, format: a.format });
+          throw refusal(error, {
+            action: 'edit',
+            vault,
+            documentId: a.documentId,
+            format: a.format ?? (a.contentType === 'html' ? 'app' : undefined),
+          });
         });
       }
       if (a.publish || a.unpublish) {
@@ -1198,12 +1295,15 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         throw new UserError(message, { success: false, code: 'not_a_share_link', message });
       }
       const request = vaultClient(api, session, requestOrigin(mcpClient as any, session));
-      const response = await request('POST', '/' + encodeURIComponent(target.creatorSlug) + '/content/' + encodeURIComponent(target.itemSlug) + '/remix').catch((error: unknown) => {
+      const response = await request('POST', '/' + encodeURIComponent(target.creatorSlug) + '/content/' + encodeURIComponent(target.itemSlug) + '/remix', {
+        readOnly: true,
+      }).catch((error: unknown) => {
         if (error instanceof VaultApiError && error.status === 404) {
-          const message = 'No published item @' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
-          throw new UserError(message, { success: false, code: 'not_found', message, error: { code: error.code ?? 'not_found', status: 404 } });
+          const code = error.code ?? 'not_found';
+          const message = remixNotFoundMessage(error, target);
+          throw new UserError(message, { success: false, code, message, error: { code, status: 404 } });
         }
-        throw refusal(error, { action: 'read' });
+        throw refusal(error, { action: 'remix' });
       });
       return structuredText(remixResult(response, target));
     },
