@@ -20,22 +20,29 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = join(fileURLToPath(new URL('.', import.meta.url)), '..');
 
+const rule = (retryable, cls, reason) => Object.freeze({ retryable, class: cls, reason });
+
 /** retryable=true means a bounded backoff can help; everything else is terminal. */
 export const POLICY = Object.freeze({
-  400: { retryable: false, class: 'permanent', reason: 'malformed request; the agent must fix arguments' },
-  401: { retryable: false, class: 'permanent', reason: 'missing/invalid API key' },
-  402: { retryable: false, class: 'permanent', reason: 'payment or credit required' },
-  403: { retryable: false, class: 'permanent', reason: 'forbidden; retry cannot change authorization' },
-  404: { retryable: false, class: 'permanent', reason: 'resource does not exist' },
-  408: { retryable: true,  class: 'transient', reason: 'request timeout' },
-  409: { retryable: false, class: 'permanent', reason: 'conflict; needs an idempotency decision' },
-  422: { retryable: false, class: 'permanent', reason: 'unprocessable arguments' },
-  425: { retryable: true,  class: 'transient', reason: 'too early' },
-  429: { retryable: true,  class: 'transient', reason: 'rate limited; honour Retry-After' },
-  500: { retryable: true,  class: 'transient', reason: 'upstream server error' },
-  502: { retryable: true,  class: 'transient', reason: 'bad gateway' },
-  503: { retryable: true,  class: 'transient', reason: 'temporarily unavailable' },
-  504: { retryable: true,  class: 'transient', reason: 'gateway timeout' },
+  400: rule(false, 'permanent', 'malformed request; the agent must fix arguments'),
+  401: rule(false, 'permanent', 'missing/invalid API key'),
+  402: rule(false, 'permanent', 'payment or credit required'),
+  403: rule(false, 'permanent', 'forbidden; retry cannot change authorization'),
+  404: rule(false, 'permanent', 'resource does not exist'),
+  405: rule(false, 'permanent', 'method not allowed; fix the call, do not retry'),
+  408: rule(true, 'transient', 'request timeout'),
+  409: rule(false, 'permanent', 'conflict; needs an idempotency decision'),
+  413: rule(false, 'permanent', 'payload too large; split or shrink the request'),
+  422: rule(false, 'permanent', 'unprocessable arguments'),
+  425: rule(true, 'transient', 'too early'),
+  // src/tool-helpers.ts explicitly tells agents not to call again until the
+  // rate limit resets. A generic jittered backoff ignores Retry-After, so 429
+  // is terminal here and the caller must honour the reset window.
+  429: rule(false, 'permanent', 'rate limited; honour Retry-After / reset window before any new call'),
+  500: rule(true, 'transient', 'upstream server error'),
+  502: rule(true, 'transient', 'bad gateway'),
+  503: rule(true, 'transient', 'temporarily unavailable'),
+  504: rule(true, 'transient', 'gateway timeout'),
 });
 
 /** Cap backoff so a flaky tool cannot stall an agent turn indefinitely. */
@@ -43,8 +50,10 @@ export const MAX_ATTEMPTS = 3;
 export const BASE_DELAY_MS = 500;
 export const MAX_DELAY_MS = 8000;
 
+const UNKNOWN = rule(false, 'unknown', 'unclassified status; treat as terminal');
+
 export function classify(status) {
-  return POLICY[Number(status)] ?? { retryable: false, class: 'unknown', reason: 'unclassified status; treat as terminal' };
+  return POLICY[Number(status)] ?? UNKNOWN;
 }
 
 /** Full jitter: avoids synchronised retries across parallel tool calls. */
@@ -69,16 +78,20 @@ function sourceFiles(dir, out = []) {
 /** Verify policy self-consistency, then report codes referenced in src/ but unclassified. */
 export function check() {
   const errors = [];
-  for (const [code, rule] of Object.entries(POLICY)) {
-    if (rule.class !== 'transient' && rule.class !== 'permanent') errors.push(`${code}: bad class ${rule.class}`);
-    if (Boolean(rule.retryable) !== (rule.class === 'transient')) errors.push(`${code}: retryable disagrees with class`);
-    if (!rule.reason) errors.push(`${code}: missing reason`);
+  for (const [code, r] of Object.entries(POLICY)) {
+    if (r.class !== 'transient' && r.class !== 'permanent') errors.push(`${code}: bad class ${r.class}`);
+    if (Boolean(r.retryable) !== (r.class === 'transient')) errors.push(`${code}: retryable disagrees with class`);
+    if (!Object.isFrozen(r)) errors.push(`${code}: rule object is mutable`);
+    if (!r.reason) errors.push(`${code}: missing reason`);
   }
+  // Cover the forms actually used in src/: comparisons, assignments,
+  // `res.writeHead(413)` and `status: 503` object literals.
+  const CODE_RE = /\bstatus\s*(?:===|==)\s*(\d{3})\b|\b(?:statusCode|code|status)\s*[:=]\s*(\d{3})\b|\bwriteHead\s*\(\s*(\d{3})\b/g;
   const referenced = new Set();
   for (const f of sourceFiles(join(REPO, 'src'))) {
     const src = readFileSync(f, 'utf8');
-    for (const m of src.matchAll(/\bstatus\s*(?:===|==)\s*(\d{3})\b|\b(?:statusCode|code)\s*[:=]\s*(\d{3})\b/g)) {
-      const code = Number(m[1] ?? m[2]);
+    for (const m of src.matchAll(CODE_RE)) {
+      const code = Number(m[1] ?? m[2] ?? m[3]);
       if (code >= 400 && code < 600) referenced.add(code);
     }
   }
