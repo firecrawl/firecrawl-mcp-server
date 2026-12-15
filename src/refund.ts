@@ -216,6 +216,39 @@ export function extractBilledCall(
 }
 
 /**
+ * Every billed call a tool result represents: one per returned capability for
+ * a batched `alexandria_library_read`, otherwise the single call.
+ */
+export function extractBilledCalls(
+  toolName: string,
+  result: unknown,
+  args?: unknown,
+  now: number = Date.now()
+): BilledCallEntry[] {
+  const single = extractBilledCall(toolName, result, args, now);
+  if (!single) return [];
+  const payload = parseStructuredOutput(result);
+  const data = payload && isRecord(payload.data) ? payload.data : undefined;
+  const batch = data && Array.isArray(data.alexandria) ? data.alexandria : [];
+  if (batch.length <= 1) return [single];
+  const entries: BilledCallEntry[] = [];
+  for (const item of batch) {
+    if (!isRecord(item)) continue;
+    const ref = nonEmptyString(item.feedbackRef);
+    if (!ref) continue;
+    const credits = positiveFiniteNumber(item.creditsUsed);
+    entries.push({
+      ...single,
+      callId: randomUUID(),
+      jobId: ref,
+      creditsUsed: credits ?? 1,
+      creditsSource: credits !== undefined ? 'observed' : 'estimated',
+    });
+  }
+  return entries.length > 0 ? entries : [single];
+}
+
+/**
  * Optional lightweight hint appended to billed tool results when
  * `FIRECRAWL_REFUND_RESULT_HINT=all`. Asks for user opt-in in the current turn
  * and never solicits chat history.
@@ -667,6 +700,21 @@ export function registerRefundTools<
       let jobIds: string[] = [];
       let conversationId = args.conversationId;
       if (scope === 'job' && args.jobId) {
+        if (refundedIds.has(args.jobId)) {
+          return structuredText({
+            success: true,
+            status: 'already_refunded',
+            scope,
+            windowMinutes,
+            jobId: args.jobId,
+            alreadyRefunded: true,
+            refundedCalls: 0,
+            refundedJobIds: [args.jobId],
+            creditsRefunded: 0,
+            claimRecorded: false,
+            message: `Job ${args.jobId} was already refunded in this session.`,
+          });
+        }
         const observed = sessionLedger.findByJobId(args.jobId);
         if (observed?.zeroDataRetention) {
           return rejected(

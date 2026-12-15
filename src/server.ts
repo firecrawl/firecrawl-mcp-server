@@ -97,7 +97,7 @@ import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
 import {
   attachRefundHintToResult,
-  extractBilledCall,
+  extractBilledCalls,
   RefundLedgerRegistry,
   refundWindowMinutesFromEnv,
   registerRefundTools,
@@ -995,9 +995,12 @@ export function createFirecrawlMcpServer(
   ): T {
     if (!config.refundEndpoint) return result;
     try {
-      const billed = extractBilledCall(toolName, result, args);
-      if (!billed) return result;
-      refundLedger.recordBilledCall(sessionId, resolveOutbound(session).credential, billed);
+      const billed = extractBilledCalls(toolName, result, args);
+      if (billed.length === 0) return result;
+      const credential = resolveOutbound(session).credential;
+      for (const entry of billed) {
+        refundLedger.recordBilledCall(sessionId, credential, entry);
+      }
       if (
         config.refundResultHint === 'all' &&
         !isKeylessMode(session) &&

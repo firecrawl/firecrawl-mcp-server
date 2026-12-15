@@ -3,7 +3,7 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createFirecrawlMcpServer } from '../dist/server.js';
-import { extractBilledCall, RefundSessionLedger } from '../dist/refund.js';
+import { extractBilledCall, extractBilledCalls, RefundSessionLedger } from '../dist/refund.js';
 import { findAgentMetadataPolicyViolations } from '../scripts/agent-metadata-policy.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 import { getFreePort, startStdio } from './helpers/exchange-mcp.mjs';
@@ -333,6 +333,29 @@ test('a job submitted with zeroDataRetention stays ZDR in the ledger when its co
   assert.equal(merged.zeroDataRetention, true);
 });
 
+test('a batched alexandria_library_read yields one ledger entry per returned capability', () => {
+  const entries = extractBilledCalls(
+    'alexandria_library_read',
+    {
+      structuredContent: {
+        success: true,
+        data: {
+          alexandria: [
+            { provider: 'fred', capability: 'series/observations', feedbackRef: 'ref-a', creditsUsed: 2 },
+            { provider: 'sec', capability: 'filings/search', feedbackRef: 'ref-b' },
+            { provider: 'bad', capability: 'x', error: { code: 'failed' } },
+          ],
+        },
+      },
+    },
+    { calls: [] }
+  );
+  assert.deepEqual(
+    entries.map((e) => [e.jobId, e.creditsUsed, e.creditsSource]),
+    [['ref-a', 2, 'observed'], ['ref-b', 1, 'estimated']]
+  );
+});
+
 test('a stateless HTTP session shares no ledger across clients on one credential, so a claim must name its job IDs', async (t) => {
   const received = [];
   const apiUrl = await startMockApi(t, mockApiWithRefund(received));
@@ -459,4 +482,13 @@ test('an upstream rejection is surfaced with its code and nothing is marked refu
   assert.equal(retry.structuredContent.refundId, 'ref_after_retry');
   assert.equal(refundCalls.length, 3);
   assert.deepEqual(refundCalls[2].jobIds, [SEARCH_JOB_ID]);
+
+  // A repeated single-job claim for an approved job answers locally.
+  const again = await client.callTool({
+    name: 'firecrawl_refund',
+    arguments: { jobId: SEARCH_JOB_ID, reason: 'empty_or_incomplete', userConsent: true },
+  });
+  assert.equal(again.structuredContent.status, 'already_refunded');
+  assert.equal(again.structuredContent.creditsRefunded, 0);
+  assert.equal(refundCalls.length, 3);
 });
