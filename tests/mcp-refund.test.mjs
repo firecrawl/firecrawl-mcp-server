@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import test from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createFirecrawlMcpServer } from '../dist/server.js';
+import { extractBilledCall, RefundSessionLedger } from '../dist/refund.js';
 import { findAgentMetadataPolicyViolations } from '../scripts/agent-metadata-policy.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 import { getFreePort, startStdio } from './helpers/exchange-mcp.mjs';
@@ -305,6 +306,31 @@ test('nothing leaves the session without consent, without observed calls, or for
   assert.equal(zdr.structuredContent.refundErrorCode, 'ZDR_NOT_ELIGIBLE');
 
   assert.equal(received.length, 0, 'no claim may reach /v2/refund from these gates');
+});
+
+test('a job submitted with zeroDataRetention stays ZDR in the ledger when its completed task result arrives without arguments', () => {
+  const ledger = new RefundSessionLedger();
+  const crawlId = '04d578b8-a65a-7b3a-c7dc-7424807a928d';
+  const submitted = extractBilledCall(
+    'firecrawl_crawl',
+    { structuredContent: { success: true, id: crawlId, status: 'scraping' } },
+    { url: 'https://private.example', zeroDataRetention: true }
+  );
+  assert.equal(submitted.zeroDataRetention, true);
+  ledger.record(submitted);
+
+  // The tasks extension's completed hook has the result but not the arguments.
+  const completed = extractBilledCall(
+    'firecrawl_crawl',
+    { structuredContent: { success: true, id: crawlId, status: 'completed', creditsUsed: 12 } },
+    undefined
+  );
+  assert.equal(completed.zeroDataRetention, undefined);
+  ledger.record(completed);
+
+  const merged = ledger.findByJobId(crawlId);
+  assert.equal(merged.creditsUsed, 12);
+  assert.equal(merged.zeroDataRetention, true);
 });
 
 test('a stateless HTTP session shares no ledger across clients on one credential, so a claim must name its job IDs', async (t) => {

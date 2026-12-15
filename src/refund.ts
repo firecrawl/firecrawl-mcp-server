@@ -208,7 +208,9 @@ export function extractBilledCall(
     endpoint,
     creditsUsed: observedCredits ?? 1,
     creditsSource: observedCredits !== undefined ? 'observed' : 'estimated',
-    zeroDataRetention: argsUseZdr(args),
+    // Without the call's arguments (a task's completed result) the ZDR flag
+    // is unknown and must not overwrite what the submission recorded.
+    zeroDataRetention: args === undefined ? undefined : argsUseZdr(args),
     at: now,
   };
 }
@@ -275,11 +277,16 @@ export class RefundSessionLedger {
       );
       if (existingIndex !== -1) {
         const existing = this.#calls[existingIndex];
+        // A job marked zero-data-retention stays so whichever record wins.
+        const zeroDataRetention =
+          Boolean(existing.zeroDataRetention) || Boolean(entry.zeroDataRetention);
         if (
           entry.creditsSource === 'observed' ||
           existing.creditsSource !== 'observed'
         ) {
-          this.#calls[existingIndex] = { ...existing, ...entry };
+          this.#calls[existingIndex] = { ...existing, ...entry, zeroDataRetention };
+        } else {
+          this.#calls[existingIndex] = { ...existing, zeroDataRetention };
         }
         return;
       }
