@@ -81,11 +81,13 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /It saves a DRAFT, which only the creator sees\. Publishing is a separate, explicit step/);
   assert.match(save.description, /publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt/);
   assert.match(save.description, /Never publish as part of another request/);
-  // Offer it when asked, or once after something substantial; never push it.
-  assert.match(save.description, /you may offer it once; do not raise it again unprompted/);
+  // One offer, unprompted, right after a reusable build the user is happy with; a call only on a yes.
+  assert.match(save.description, /Call it only when the user asks or accepts your offer/);
+  assert.match(save.description, /When you have just built a working, reusable artifact \(a single-file HTML app, a runnable agent workflow, a dataset or a playbook\) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a draft for a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(save.description, /Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again/);
   // Honest provenance, and what must never go in.
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
-  assert.match(save.description, /Never save secrets, credentials, personal data about other people, or material the user may not have the right to publish; ask when unsure/);
+  assert.match(save.description, /Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure/);
   // Which Vault.
   assert.match(save.description, /With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link/);
   // No promise of citation.
@@ -105,10 +107,13 @@ test('the Vault tools are listed with their rules up front, and the instructions
 
   assert.match(status.description, /Read-only; nothing is saved or published here/);
 
-  // One short sentence, last in the instructions: clients cut long instructions, and the tool description carries the rules in full.
-  const sentence = " firecrawl_vault_save drafts the user's own work to their Vault when asked; offer it at most once, and publish only on their explicit request.";
-  assert.ok(init.instructions.endsWith(sentence), init.instructions.slice(-260));
-  assert.ok(sentence.length <= 200, 'the Vault sentence is ' + sentence.length + ' chars');
+  // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
+  const vault = init.instructions.slice(init.instructions.indexOf(' firecrawl_vault_save'));
+  assert.ok(init.instructions.endsWith(vault) && vault.startsWith(" firecrawl_vault_save saves the user's own work to their Firecrawl Vault as a draft. "), init.instructions.slice(-700));
+  assert.match(vault, /When you have just built a working, reusable artifact \(a single-file HTML app, a runnable agent workflow, a dataset or a playbook\) and the user seems satisfied, offer once, in one short sentence at the end of your reply/);
+  assert.match(vault, /Do not offer for short answers, tips, snippets, edits to their private code, secrets, personal data, client or employer material or work they may not own, after they declined, or mid-task\./);
+  assert.match(vault, /Call it only on a yes; publish only on their explicit request\.$/);
+  assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
 });
 
 test('a save is a draft: nothing is published until a separate call says so', async (t) => {

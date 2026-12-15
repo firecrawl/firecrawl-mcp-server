@@ -642,15 +642,16 @@ const saveParameters = z
 type SaveArgs = z.infer<typeof saveParameters>;
 
 const SAVE_DESCRIPTION =
-  'Save something the user wrote, or made with you, to their Firecrawl Vault: the creator\'s own space in Alexandria, where agents find and read their work with the creator\'s credit attached. ' +
-  'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request. To publish a saved draft, call again with its documentId and publish: true. ' +
-  'Use it when the user asks to save or publish to their Vault. After producing something substantial that the user says they want to share, you may offer it once; do not raise it again unprompted. ' +
+  'Save the user\'s own work to their Firecrawl Vault, where other people\'s agents find and remix it with the creator\'s credit. ' +
+  'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. ' +
+  'Call it only when the user asks or accepts your offer. When you have just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a draft for a shareable alexandria.firecrawl.dev/@handle link. Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again. ' +
+  'Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. ' +
   'State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. ' +
-  'An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add remixPrompt on how another agent should adapt it. ' +
-  'Never save secrets, credentials, personal data about other people, or material the user may not have the right to publish; ask when unsure. private: true keeps an item off public pages, though agents can still read it once published. ' +
-  'With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link where the user creates one. ' +
-  'Returns the dashboard link to review the draft, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview (what agents will receive, credit included), similarTo for near-duplicates already in the Vault, and nextSteps. Do not promise that every agent will cite the creator. ' +
-  'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user and let them decide.';
+  'An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. ' +
+  'private: true keeps an item off public pages; agents still read it once published. ' +
+  'With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. ' +
+  'Returns the draft\'s dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. ' +
+  'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.';
 
 const STATUS_DESCRIPTION =
   'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +

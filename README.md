@@ -1346,6 +1346,8 @@ The response carries `mode` (`search` or `offers`) and `credits`. A search retur
 
 A Vault is a creator's own space in Alexandria: agents find its items, read them, and receive the creator's credit and usage policy with them. `firecrawl_vault_save` and `firecrawl_vault_status` let a creator save what they wrote, or made with their AI app, to their Vault without leaving the conversation; `firecrawl_remix` fetches anyone's published item for an agent to adapt. They are listed for sessions with a credential, except on the [search-only endpoint](#search-only-endpoint).
 
+When the agent has just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, the server instructions and the tool description ask it to offer once, in one short sentence at the end of its reply, to save it as a draft for a shareable `alexandria.firecrawl.dev/@<handle>` link. It does not offer for short answers, tips, snippets, edits to the user's private code, anything with secrets, personal data, client or employer material or work the user may not own, after the user declined, or mid-task; it does not raise it again after one offer, and calls the tool only on a yes.
+
 `firecrawl_vault_save` saves a **draft**, which only the creator sees. Publishing is a separate, explicit step: `publish: true` is sent only after the user has seen the title, format, provenance and a short excerpt and asked to publish.
 
 | Input | What it does |
