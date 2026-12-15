@@ -206,9 +206,12 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
       const results = res.data?.data?.gov ?? res.data?.data?.web ?? [];
       const warning =
         typeof res.data?.warning === 'string' && res.data.warning
-          ? `\n\nwarning: ${res.data.warning}`
-          : '';
-      return withStructured(`${fmtGov(results)}${warning}`, { results });
+          ? res.data.warning
+          : undefined;
+      return withStructured(
+        warning ? `${fmtGov(results)}\n\nwarning: ${warning}` : fmtGov(results),
+        warning ? { results, warning } : { results }
+      );
     },
   });
 }

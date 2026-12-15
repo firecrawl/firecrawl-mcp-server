@@ -933,7 +933,7 @@ async function callGovSearch(t, backendOptions) {
   return message.result;
 }
 
-test('search firecrawl_gov_search prints the API warning after the results', async (t) => {
+test('search firecrawl_gov_search returns the API warning after the text results and in structured content', async (t) => {
   const warning =
     'No jurisdiction was given, so results can come from any jurisdiction.';
   const result = await callGovSearch(t, { govWarning: warning });
@@ -941,7 +941,8 @@ test('search firecrawl_gov_search prints the API warning after the results', asy
     result.content[0].text,
     `## 1. 21 CFR Part 101 -- Food Labeling\nhttps://www.ecfr.gov/current/title-21/part-101\nJurisdiction: us\nThe matched snippet.\n\nwarning: ${warning}`
   );
-  assert.deepEqual(Object.keys(result.structuredContent), ['results']);
+  assert.deepEqual(Object.keys(result.structuredContent), ['results', 'warning']);
+  assert.equal(result.structuredContent.warning, warning);
 });
 
 test('search firecrawl_gov_search renders a result without jurisdiction or warning as before', async (t) => {
@@ -950,6 +951,7 @@ test('search firecrawl_gov_search renders a result without jurisdiction or warni
     result.content[0].text,
     '## 1. 21 CFR Part 101 -- Food Labeling\nhttps://www.ecfr.gov/current/title-21/part-101\nThe matched snippet.'
   );
+  assert.deepEqual(Object.keys(result.structuredContent), ['results']);
 });
 
 test('search surface requires authentication for tools/list', async (t) => {

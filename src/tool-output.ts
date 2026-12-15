@@ -569,6 +569,7 @@ export const govSearchOutputSchema = z
         })
       )
       .describe('Ranked results, in the order the text block lists them.'),
+    warning,
   })
   .describe('Ranked Government Index results with their matched snippets.');
 
