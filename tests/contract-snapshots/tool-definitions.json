@@ -8546,7 +8546,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "jobs_search@ced606d9a332": {
+  "jobs_search@33b24db1c4c6": {
     "annotations": {
       "title": "Search job postings",
       "readOnlyHint": true,
@@ -8565,7 +8565,7 @@
           "maxLength": 300
         },
         "location": {
-          "description": "City, region or country, e.g. \"Berlin\", \"Miami, FL\" or \"Canada\". Without it no place filter applies: a place is never taken from query or guessed, so ask the user where when they want jobs nearby.",
+          "description": "City, region or country, e.g. \"Berlin\", \"Miami, FL\" or \"Canada\". A place is never taken from query. Without location, postings can come from anywhere, and some job sites then search the United States only, so ask the user where when they want jobs nearby.",
           "type": "string"
         },
         "remote": {
