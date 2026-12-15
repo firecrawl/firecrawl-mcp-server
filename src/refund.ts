@@ -313,16 +313,19 @@ export class RefundSessionLedger {
       );
       if (existingIndex !== -1) {
         const existing = this.#calls[existingIndex];
-        // A job marked zero-data-retention stays so whichever record wins.
+        // A job marked zero-data-retention stays so whichever record wins,
+        // and the job keeps its first observation time so a long task is not
+        // made recent by its completion.
         const zeroDataRetention =
           Boolean(existing.zeroDataRetention) || Boolean(entry.zeroDataRetention);
+        const at = Math.min(existing.at, entry.at);
         if (
           entry.creditsSource === 'observed' ||
           existing.creditsSource !== 'observed'
         ) {
-          this.#calls[existingIndex] = { ...existing, ...entry, zeroDataRetention };
+          this.#calls[existingIndex] = { ...existing, ...entry, zeroDataRetention, at };
         } else {
-          this.#calls[existingIndex] = { ...existing, zeroDataRetention };
+          this.#calls[existingIndex] = { ...existing, zeroDataRetention, at };
         }
         return;
       }

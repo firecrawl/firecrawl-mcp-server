@@ -340,6 +340,7 @@ test('a job submitted with zeroDataRetention stays ZDR in the ledger when its co
   const merged = ledger.findByJobId(crawlId);
   assert.equal(merged.creditsUsed, 12);
   assert.equal(merged.zeroDataRetention, true);
+  assert.equal(merged.at, submitted.at, 'the job keeps its first observation time');
 });
 
 test('a batched alexandria_library_read yields one ledger entry per returned capability', () => {
