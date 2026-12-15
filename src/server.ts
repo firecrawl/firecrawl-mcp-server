@@ -46,7 +46,6 @@ import {
   parseOutputSchema,
   scrapeOutputSchema,
   fullSearchOutputSchema,
-  searchOutputSchema,
   structuredCompact,
   structuredJsonText,
   structuredText,
@@ -178,6 +177,7 @@ export type ToolResult = {
   >;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+  _meta?: Record<string, unknown>;
 };
 
 const require = createRequire(import.meta.url);

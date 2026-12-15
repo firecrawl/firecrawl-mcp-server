@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
-import { startFakeVaultApi } from './helpers/vault-api.mjs';
+import { SAMPLE_VAULT, startFakeVaultApi } from './helpers/vault-api.mjs';
 
 const SAVE = 'firecrawl_vault_save';
 const REMIX = 'firecrawl_remix';
@@ -53,6 +53,12 @@ async function invalid(client, name, args) {
 function ok(result) {
   assert.notEqual(result.isError, true, JSON.stringify(result));
   return result.structuredContent ?? JSON.parse(result.content[0].text);
+}
+
+// The whole result, from the text block: a remix sends content there only.
+function full(result) {
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  return JSON.parse(result.content[0].text);
 }
 
 function refused(result, code) {
@@ -152,7 +158,7 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
   for (const [args, message] of [
     [{ ...APP, contentType: 'markdown' }, /An app is one HTML document: send contentType html/],
     [{ ...APP, format: 'article', contentType: 'html' }, /HTML content is published as an app: send format app/],
-    [{ ...APP, content: '<html>' + 'x'.repeat(256 * 1024) + '</html>' }, /An app is at most 256 KB of HTML through this connection, so it fits in one tool call\. Nothing was sent\./],
+    [{ ...APP, content: '<html>' + 'x'.repeat(256 * 1024) + '</html>' }, /content is too large: at most 250,000 characters, or 256 KB of HTML for an app\./],
     [{ ...APP, format: 'notes', content: 'x'.repeat(250_001) }, /250000/],
     [{ ...APP, remixPrompt: 'x'.repeat(2001) }, /2000/],
     [{ ...APP, builtWith: { model: 'm', extra: true } }, /extra|Unrecognized/i],
@@ -163,8 +169,33 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
 
   // An app may be larger than any other item, up to 256 KB.
   const big = '<!doctype html><html><body>' + 'x'.repeat(255_000) + '</body></html>';
-  ok(await call(SAVE, { ...APP, content: big }));
+  const savedApp = ok(await call(SAVE, { ...APP, content: big }));
   assert.equal(api.writes()[0].body.markdown.length, big.length);
+
+  // Partial edits of an existing app over 250 KB work without repeating format: "app".
+  const updatedBig = '<!doctype html><html><body>' + 'y'.repeat(255_000) + '</body></html>';
+  ok(await call(SAVE, { documentId: savedApp.documentId, content: updatedBig }));
+  assert.equal(api.writes().at(-1).body.markdown.length, updatedBig.length);
+
+  // Edits with an explicit non-app format still enforce the 250,000-char limit and HTML mismatch rule.
+  assert.match(await invalid(client, SAVE, { documentId: savedApp.documentId, format: 'article', content: 'x'.repeat(250_001) }), /250000/);
+  assert.match(await invalid(client, SAVE, { documentId: savedApp.documentId, format: 'article', contentType: 'html' }), /HTML content is published as an app/);
+  assert.match(await invalid(client, SAVE, { title: 'No format', content: '<html></html>', provenance: 'human', contentType: 'html' }), /HTML content is published as an app/);
+
+  // >256 KB ASCII emits a single validation message, and multi-byte UTF-8 still checks byte length.
+  const overAscii = await invalid(client, SAVE, { ...APP, content: '<html>' + 'x'.repeat(256 * 1024) + '</html>' });
+  assert.match(overAscii, /256 KB/);
+  assert.doesNotMatch(overAscii, /<=262144/);
+  assert.equal((overAscii.match(/256 KB/g) ?? []).length, 1);
+  const overUtf8 = await invalid(client, SAVE, { ...APP, content: '中'.repeat(87_382) });
+  assert.match(overUtf8, /An app is at most 256 KB of HTML through this connection, so it fits in one tool call\. Nothing was sent\./);
+
+  // Multiple placeholder sources emit the guidance once rather than repeating per entry.
+  const dupPlaceholders = await invalid(client, SAVE, {
+    ...APP,
+    sources: ['https://example.com/source', 'https://example.com/source'],
+  });
+  assert.equal((dupPlaceholders.match(/template's placeholder/g) ?? []).length, 1);
 });
 
 test('a Vault whose API does not take the format yet refuses it before sending', async (t) => {
@@ -322,4 +353,372 @@ test('vault status shows agent opens and remixes apart from search impressions, 
   assert.doesNotMatch(plain.message, /opened/);
   const unavailable = await start(t, { insights: { engagement: { status: 'unavailable', searchImpressions: 0, agentOpens: 0, remixes: 0, feedback: feedback(0, 0, 0, 0), items: [] } } });
   assert.equal(ok(await unavailable.call('firecrawl_vault_status')).engagement, undefined);
+  const notImplemented = await start(t, {
+    analytics: { days: 30, totalReads: 5, uniqueTeams: 2, readsByDay: [], topItems: [], clientBreakdown: [] },
+    respond: ({ method, path }) =>
+      method === 'GET' && path === BASE + '/ada-example/analytics/insights'
+        ? { status: 501, body: { success: false, error: { code: 'not_implemented', message: 'Not implemented.' } } }
+        : undefined,
+  });
+  const fallback501 = ok(await notImplemented.call('firecrawl_vault_status'));
+  assert.equal(fallback501.engagement, undefined);
+  assert.deepEqual(fallback501.usage, { days: 30, reads: 5, teams: 2 });
+});
+
+test('firecrawl_remix preserves specific HTTP 404 reasons while keeping fallback wording for generic not-found responses', async (t) => {
+  const responses = new Map([
+    [
+      'synced-post',
+      {
+        status: 404,
+        body: {
+          success: false,
+          error: {
+            code: 'not_found',
+            message: 'No remixable item "synced-post" found for "ada-example": only items published directly in the Vault can be remixed.',
+          },
+        },
+      },
+    ],
+    [
+      'disabled-remix',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_found', message: 'Remixing is not available here.' } },
+      },
+    ],
+    [
+      'custom-code',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_remixable', message: 'This item is summary-only' } },
+      },
+    ],
+    [
+      'missing-live',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_found', message: 'No published item "missing-live" found for "ada-example".' } },
+      },
+    ],
+    [
+      'html-proxy',
+      {
+        status: 404,
+        body: { success: false, error: { code: 'not_found', message: '<!doctype html><html><body>404</body></html>' } },
+      },
+    ],
+  ]);
+
+  const { call } = await start(t, {
+    respond: ({ method, path }) => {
+      if (method !== 'POST' || !path.endsWith('/remix')) return undefined;
+      const slug = path.split('/').at(-2);
+      return responses.get(slug);
+    },
+  });
+
+  const synced = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'synced-post' }), 'not_found');
+  assert.equal(
+    synced.text,
+    'No remixable item "synced-post" found for "ada-example": only items published directly in the Vault can be remixed. Nothing was fetched.'
+  );
+  assert.doesNotMatch(synced.text, /unpublished|mistyped/);
+
+  const disabled = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'disabled-remix' }), 'not_found');
+  assert.equal(disabled.text, 'Remixing is not available here. Nothing was fetched.');
+
+  const custom = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'custom-code' }), 'not_remixable');
+  assert.equal(custom.text, 'This item is summary-only. Nothing was fetched.');
+  assert.deepEqual(custom.error, { code: 'not_remixable', status: 404 });
+
+  const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'missing-live' }), 'not_found');
+  assert.equal(
+    missing.text,
+    'No published item @ada-example/missing-live was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+  );
+
+  const html = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'html-proxy' }), 'not_found');
+  assert.equal(
+    html.text,
+    'No published item @ada-example/html-proxy was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+  );
+});
+
+test('parseShareUrl handles percent-encoded @ and /creators/ paths while rejecting protocol-relative, userinfo, non-standard port, and malformed slugs', async (t) => {
+  const { api, call } = await start(t);
+  ok(await call(SAVE, { ...APP, publish: true }));
+
+  for (const url of [
+    '/%40ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev/%40ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev/creators/ada-example/pomodoro-timer',
+    '/creators/ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev:443/@ada-example/pomodoro-timer',
+  ]) {
+    const remixed = full(await call(REMIX, { url }));
+    assert.equal(remixed.content, APP.content, url);
+  }
+
+  const before = api.requests.length;
+  for (const badUrl of [
+    '//vault/ada-example/pomodoro-timer',
+    '///vault/ada-example/pomodoro-timer',
+    '//alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev//vault/ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev/@%20/pomodoro-timer',
+    '/@ada-example/%20',
+    '/@ada-example/item%20with%20spaces',
+    '/@ada-example/foo:bar',
+    'https://evil@alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
+    'https://user:pass@alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
+    'https://:@alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev:8443/@ada-example/pomodoro-timer',
+  ]) {
+    refused(await call(REMIX, { url: badUrl }), 'not_a_share_link');
+  }
+  assert.equal(api.requests.length, before, 'rejected share URLs never call the API');
+});
+
+test('firecrawl_remix sanitizes colon-slug and HTML-fragment 404s and uses fetch-oriented non-404 refusals', async (t) => {
+  const responses = new Map([
+    [
+      'colon-404',
+      { status: 404, body: { success: false, error: { code: 'not_found', message: 'No published item "foo:bar" found for "ada-example".' } } },
+    ],
+    [
+      'comment-html',
+      { status: 404, body: { success: false, error: { code: 'not_found', message: '<!-- nginx --><html><body>404</body></html>' } } },
+    ],
+    [
+      'heading-html',
+      { status: 404, body: { success: false, error: { code: 'not_found', message: '<h1>404 Not Found</h1>' } } },
+    ],
+    [
+      'bad-request',
+      { status: 400, body: { success: false, error: { code: 'invalid_request', message: 'Slug must be between 3 and 50 characters.' } } },
+    ],
+    [
+      'scope-write',
+      { status: 403, body: { success: false, error: 'This API key lacks the required scope: team:write.' } },
+    ],
+    [
+      'scope-read',
+      { status: 403, body: { success: false, error: 'This API key lacks the required scope: search:read.' } },
+    ],
+    [
+      'rate-limit',
+      { status: 429, body: { success: false, error: { code: 'rate_limited', message: 'Too many requests.' } }, headers: { 'retry-after': '30' } },
+    ],
+    [
+      'server-err',
+      { status: 502, body: { success: false, error: { message: 'Bad gateway.' } } },
+    ],
+  ]);
+
+  const { call } = await start(t, {
+    respond: ({ method, path }) => {
+      if (method !== 'POST' || !path.endsWith('/remix')) return undefined;
+      return responses.get(path.split('/').at(-2));
+    },
+  });
+
+  for (const slug of ['colon-404', 'comment-html', 'heading-html']) {
+    const res = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: slug }), 'not_found');
+    assert.equal(
+      res.text,
+      'No published item @ada-example/' + slug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+    );
+  }
+
+  const badReq = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'bad-request' }), 'invalid_request');
+  assert.equal(badReq.text, 'Slug must be between 3 and 50 characters. Nothing was fetched.');
+  assert.doesNotMatch(badReq.text, /Nothing was changed/);
+
+  const writeScope = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'scope-write' }), 'insufficient_scope');
+  assert.match(writeScope.text, /not permitted to fetch this item for remixing. Nothing was fetched./);
+  assert.doesNotMatch(writeScope.text, /team:write|manage Vault content|Vault dashboard/);
+
+  const readScope = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'scope-read' }), 'insufficient_scope');
+  assert.match(readScope.text, /required permission: search:read.*Nothing was fetched./);
+
+  const limited = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'rate-limit' }), 'rate_limited');
+  assert.match(limited.text, /Nothing was fetched./);
+  assert.doesNotMatch(limited.text, /Nothing was changed/);
+
+  const down = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'server-err' }), 'server_error');
+  assert.equal(down.text, 'Firecrawl could not fetch the item to remix (HTTP 502). Nothing was fetched. Try again shortly.');
+});
+
+test('HTTP 413 on firecrawl_vault_save reports 256 KB for apps and both limits for formatless edits', async (t) => {
+  const { call } = await start(t, {
+    respond: ({ method, path }) =>
+      (method === 'POST' && path === BASE + '/ada-example/content') || (method === 'PATCH' && path === BASE + '/ada-example/content/doc-1')
+        ? { status: 413, body: { success: false, error: 'Payload too large.' } }
+        : undefined,
+  });
+
+  const app413 = refused(await call(SAVE, APP), 'payload_too_large');
+  assert.match(app413.text, /at most 256 KB of HTML for an app through this connection\).*Nothing was saved/);
+
+  const edit413 = refused(await call(SAVE, { documentId: 'doc-1', content: 'Updated body.' }), 'payload_too_large');
+  assert.match(edit413.text, /at most 250,000 characters, or 256 KB of HTML for an app.*The item was not changed/);
+
+  const editApp413 = refused(await call(SAVE, { documentId: 'doc-1', content: '<html></html>', format: 'app' }), 'payload_too_large');
+  assert.match(editApp413.text, /at most 256 KB of HTML for an app through this connection\).*The item was not changed/);
+});
+
+test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability', async (t) => {
+  const listedItems = [
+    {
+      documentId: 'doc-explicit-summary',
+      title: 'Explicit summary',
+      slug: 'explicit-summary',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'upload',
+      createdVia: 'mcp',
+      bodyAvailability: 'summary',
+      publicUrl: 'https://alexandria.firecrawl.dev/creators/ada-example/explicit-summary',
+      shareUrl: 'https://alexandria.firecrawl.dev/@ada-example/explicit-summary',
+    },
+    {
+      documentId: 'doc-synced',
+      title: 'Synced blog post',
+      slug: 'synced-blog-post',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'rss',
+      createdVia: null,
+      firecrawlOnly: false,
+      publicUrl: 'https://alexandria.firecrawl.dev/creators/ada-example/synced-blog-post',
+      shareUrl: 'https://alexandria.firecrawl.dev/@ada-example/synced-blog-post',
+    },
+    {
+      documentId: 'doc-direct',
+      title: 'Direct app',
+      slug: 'direct-app',
+      status: 'live',
+      visibility: 'published',
+      format: 'app',
+      sourceKind: 'upload',
+      createdVia: 'mcp',
+      firecrawlOnly: false,
+      publicUrl: 'https://alexandria.firecrawl.dev/creators/ada-example/direct-app',
+      shareUrl: 'https://alexandria.firecrawl.dev/@ada-example/direct-app',
+    },
+    {
+      documentId: 'doc-private',
+      title: 'Private note',
+      slug: 'private-note',
+      status: 'live',
+      visibility: 'published',
+      format: 'notes',
+      sourceKind: 'upload',
+      createdVia: 'mcp',
+      firecrawlOnly: true,
+    },
+    {
+      documentId: 'doc-link-only',
+      title: 'Link-only article',
+      slug: 'link-only-article',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'upload',
+      createdVia: 'web',
+      firecrawlOnly: false,
+      publicDisplay: 'link_only',
+    },
+    {
+      documentId: 'doc-link-only-flag',
+      title: 'Public link-only article',
+      slug: 'public-link-only-article',
+      status: 'live',
+      visibility: 'published',
+      format: 'article',
+      sourceKind: 'upload',
+      createdVia: 'web',
+      firecrawlOnly: false,
+      linkOnly: true,
+    },
+    {
+      documentId: 'doc-private-kind',
+      title: 'Private doc kind',
+      slug: 'private-doc-kind',
+      status: 'live',
+      visibility: 'published',
+      format: 'notes',
+      sourceKind: 'private_doc',
+      createdVia: 'mcp',
+    },
+    {
+      documentId: 'doc-invalid-explicit',
+      title: 'Invalid explicit availability',
+      slug: 'invalid-explicit-availability',
+      status: 'live',
+      visibility: 'published',
+      bodyAvailability: 'unexpected',
+    },
+    {
+      documentId: 'doc-minimal',
+      title: 'Minimal item',
+      slug: 'minimal-item',
+      status: 'live',
+      visibility: 'published',
+    },
+  ];
+
+  const { call } = await start(t, {
+    vaults: [{ ...SAMPLE_VAULT, avatarUrl: 'https://cdn.example.com/ada-avatar.png' }],
+    respond: ({ method, path }) => {
+      if (method === 'GET' && path === BASE + '/ada-example/content') {
+        return { status: 200, body: { items: listedItems, total: listedItems.length, nextCursor: null } };
+      }
+      if (method === 'GET' && path === BASE + '/ada-example/content/doc-synced') {
+        return { status: 200, body: { item: { ...listedItems[1], markdown: '# Synced blog post' } } };
+      }
+      return undefined;
+    },
+  });
+
+  const status = ok(await call('firecrawl_vault_status', { show: 'published' }));
+  assert.equal(status.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
+  assert.deepEqual(
+    status.items.map((item) => [item.documentId, item.bodyAvailability]),
+    [
+      ['doc-explicit-summary', 'summary'],
+      ['doc-synced', 'summary'],
+      ['doc-direct', 'full'],
+      ['doc-private', 'summary'],
+      ['doc-link-only', 'summary'],
+      ['doc-link-only-flag', 'summary'],
+      ['doc-private-kind', 'summary'],
+      ['doc-invalid-explicit', undefined],
+      ['doc-minimal', undefined],
+    ]
+  );
+
+  const detail = ok(await call('firecrawl_vault_status', { documentId: 'doc-synced' }));
+  assert.equal(detail.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
+  assert.equal(detail.item.bodyAvailability, 'summary');
+
+  const multi = await start(t, {
+    vaults: [
+      { ...SAMPLE_VAULT, avatarUrl: 'https://cdn.example.com/ada.png' },
+      { ...SAMPLE_VAULT, slug: 'unsafe-avatar', displayName: 'Unsafe Avatar', avatarUrl: 'javascript:alert(1)' },
+      { ...SAMPLE_VAULT, slug: 'no-avatar', displayName: 'No Avatar', avatarUrl: null },
+    ],
+  });
+  const listed = ok(await multi.call('firecrawl_vault_status'));
+  assert.deepEqual(
+    listed.vaults.map((vault) => [vault.slug, vault.avatarUrl]),
+    [
+      ['ada-example', 'https://cdn.example.com/ada.png'],
+      ['unsafe-avatar', undefined],
+      ['no-avatar', undefined],
+    ]
+  );
 });
