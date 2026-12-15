@@ -244,7 +244,6 @@ export const refundOutputSchema = z
     refundId: str('Identifier of the recorded refund claim.'),
     scope: str('Refund scope applied: `session` (calls observed in the time window) or `job` (one call).'),
     windowMinutes: num('Time window in minutes applied to session calls.'),
-    conversationId: str('Conversation identifier returned by earlier Firecrawl calls, when known.'),
     jobId: str('Job ID associated with a single-job refund claim.'),
     refundedCalls: num('Number of billed calls refunded by this claim.'),
     refundedJobIds: z

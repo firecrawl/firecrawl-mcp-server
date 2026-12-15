@@ -85,7 +85,6 @@ const TOOL_TO_ENDPOINT: Record<string, RefundEndpoint> = {
 export interface BilledCallEntry {
   callId: string;
   jobId?: string;
-  conversationId?: string;
   toolName: string;
   endpoint: RefundEndpoint;
   creditsUsed: number;
@@ -190,11 +189,6 @@ export function extractBilledCall(
     nonEmptyString(payload.feedbackRef) ??
     nonEmptyString(firstAlexandria?.feedbackRef);
 
-  const conversationId =
-    nonEmptyString(payload.conversationId) ??
-    nonEmptyString(metadata?.conversationId) ??
-    nonEmptyString(data?.conversationId);
-
   let observedCredits =
     positiveFiniteNumber(payload.creditsUsed) ??
     positiveFiniteNumber(metadata?.creditsUsed) ??
@@ -212,7 +206,6 @@ export function extractBilledCall(
   return {
     callId: randomUUID(),
     jobId,
-    conversationId,
     toolName,
     endpoint,
     creditsUsed: observedCredits ?? 1,
@@ -362,7 +355,6 @@ export class RefundSessionLedger {
   findWindowCalls(opts: {
     windowMs: number;
     endpoint?: RefundEndpoint;
-    conversationId?: string;
   }): BilledCallEntry[] {
     this.#prune();
     const cutoff = this.now() - opts.windowMs;
@@ -373,11 +365,6 @@ export class RefundSessionLedger {
         opts.endpoint !== 'session' &&
         entry.endpoint !== opts.endpoint
       ) {
-        return false;
-      }
-      // A claim scoped to a conversation takes only calls Firecrawl tagged
-      // with that conversation; untagged calls cannot be attributed to it.
-      if (opts.conversationId && entry.conversationId !== opts.conversationId) {
         return false;
       }
       return true;
@@ -504,13 +491,6 @@ export const refundParametersSchema = z.object({
     .describe(
       'Job IDs of the Firecrawl calls to refund, taken from their results (`id`, `metadata.scrapeId`, or Alexandria `feedbackRef`). Pass them when the calls were made earlier in this conversation; calls observed in this session window are included automatically.'
     ),
-  conversationId: z
-    .string()
-    .trim()
-    .min(1)
-    .max(128)
-    .optional()
-    .describe('Optional conversationId returned by earlier Firecrawl calls.'),
   windowMinutes: z
     .number()
     .int()
@@ -597,7 +577,6 @@ const UPSTREAM_STRING_FIELDS = [
   'refundId',
   'refundErrorCode',
   'warning',
-  'conversationId',
 ] as const;
 const UPSTREAM_NUMBER_FIELDS = [
   'refundedCalls',
@@ -720,7 +699,6 @@ export function registerRefundTools<
       const refundedIds = opts.ledger.refundedJobIds(credential);
 
       let jobIds: string[] = [];
-      let conversationId = args.conversationId;
       if (scope === 'job' && args.jobId) {
         if (refundedIds.has(args.jobId)) {
           return structuredText({
@@ -746,12 +724,10 @@ export function registerRefundTools<
           );
         }
         jobIds = [args.jobId];
-        conversationId ??= observed?.conversationId;
       } else {
         const windowCalls = sessionLedger.findWindowCalls({
           windowMs,
           endpoint,
-          conversationId: args.conversationId,
         });
         const explicitIds = [...new Set(args.jobIds ?? [])];
         if (windowCalls.length === 0 && explicitIds.length === 0) {
@@ -803,13 +779,6 @@ export function registerRefundTools<
             false
           );
         }
-        // Only a claim built from this session's own calls inherits their
-        // conversation; explicit job IDs may come from anywhere.
-        if (explicitIds.length === 0) {
-          conversationId ??= [...nonZdrCalls]
-            .reverse()
-            .find((call) => call.conversationId)?.conversationId;
-        }
       }
 
       const apiBase = (
@@ -833,7 +802,6 @@ export function registerRefundTools<
           endpoint,
           windowMinutes,
           ...(scope === 'job' ? { jobId: jobIds[0] } : { jobIds }),
-          ...(conversationId ? { conversationId } : {}),
           reason: args.reason,
           userConsent: true,
           origin,

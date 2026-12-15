@@ -171,9 +171,10 @@ test('firecrawl_refund is off by default, hidden from keyless sessions, and abid
 
   // OpenAI Security & Privacy + Anthropic Directory §1.E/§1.G: job IDs and a
   // reason code only. No transcript, prior turns, objective, or free text.
+  // The thread (conversationId) is the hosted service's own argument and
+  // lineage header, never a core field or an API body field.
   const props = Object.keys(refundTool.inputSchema?.properties ?? {}).sort();
   assert.deepEqual(props, [
-    'conversationId',
     'endpoint',
     'jobId',
     'jobIds',
@@ -234,7 +235,6 @@ test('a consented session claim forwards only observed job IDs, the reason, and 
   assert.equal(received.length, 1);
   assert.equal(received[0].headers.authorization, 'Bearer fc-test-key');
   assert.deepEqual(Object.keys(received[0].body).sort(), [
-    'conversationId',
     'endpoint',
     'jobIds',
     'origin',
@@ -244,7 +244,7 @@ test('a consented session claim forwards only observed job IDs, the reason, and 
     'windowMinutes',
   ]);
   assert.deepEqual(received[0].body.jobIds, [SEARCH_JOB_ID, SCRAPE_JOB_ID]);
-  assert.equal(received[0].body.conversationId, 'conv-upstream-1');
+  assert.equal(JSON.stringify(received[0].body).includes('conversationId'), false);
   assert.equal(received[0].body.reason, 'blocked_or_captcha');
   assert.equal(received[0].body.userConsent, true);
 
