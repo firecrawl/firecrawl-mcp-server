@@ -9022,7 +9022,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_vault_status@53b50d03ad71": {
+  "firecrawl_vault_status@771a685591ed": {
     "annotations": {
       "title": "Vault status",
       "readOnlyHint": true,
@@ -9031,7 +9031,7 @@
       "openWorldHint": false
     },
     "title": "Vault status",
-    "description": "See the user's Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_vault_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.",
+    "description": "See the user's Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_vault_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -9173,6 +9173,9 @@
         },
         "usage": {
           "description": "How often agents read the Vault lately: days, reads, teams, topItems."
+        },
+        "engagement": {
+          "description": "What agents did with the Vault's items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems."
         },
         "formats": {
           "description": "With formats: true, each format's name, description, sections, rules and skeleton."

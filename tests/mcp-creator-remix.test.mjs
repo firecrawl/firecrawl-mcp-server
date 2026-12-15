@@ -274,3 +274,48 @@ test('firecrawl_search_feedback reports stale results as missingContent entries'
   const { tools } = await client.request('tools/list', {});
   assert.ok(tools.find((tool) => tool.name === 'firecrawl_search_feedback').inputSchema.properties.staleResults);
 });
+
+test('vault status shows agent opens and remixes apart from search impressions, and leaves them out where the API has none', async (t) => {
+  const feedback = (good, partial, bad, stale) => ({ good, partial, bad, stale });
+  const { api, call } = await start(t, {
+    analytics: { days: 30, totalReads: 12, uniqueTeams: 3, readsByDay: [], topItems: [], clientBreakdown: [] },
+    insights: {
+      engagement: {
+        status: 'available',
+        searchImpressions: 40,
+        agentOpens: 9,
+        remixes: 1,
+        feedback: feedback(3, 1, 0, 1),
+        items: [
+          { documentId: 'doc-1', title: 'Pomodoro timer', agentOpens: 2, remixes: 0, searchImpressions: 30, feedback: feedback(0, 0, 0, 0) },
+          { documentId: 'doc-2', title: 'Weekly digest', agentOpens: 7, remixes: 1, searchImpressions: 10, feedback: feedback(3, 1, 0, 1) },
+        ],
+      },
+      requests: [],
+    },
+  });
+  const status = ok(await call('firecrawl_vault_status'));
+  const insights = api.requests.find((request) => request.path === BASE + '/ada-example/analytics/insights');
+  assert.equal(insights.method, 'GET');
+  assert.equal(insights.query.window, '30d');
+  assert.deepEqual(status.engagement, {
+    days: 30,
+    searchImpressions: 40,
+    agentOpens: 9,
+    remixes: 1,
+    feedback: feedback(3, 1, 0, 1),
+    topItems: [
+      { documentId: 'doc-2', title: 'Weekly digest', agentOpens: 7, remixes: 1, searchImpressions: 10, feedback: feedback(3, 1, 0, 1) },
+      { documentId: 'doc-1', title: 'Pomodoro timer', agentOpens: 2, remixes: 0, searchImpressions: 30 },
+    ],
+  });
+  assert.match(status.message, /agents read it 12 times in the last 30 days; agents opened its items 9 times and remixed them 1 time out of 40 search impressions, in the last 30 days\.$/);
+
+  // An API without insights, or one that cannot read them, leaves engagement out and still answers.
+  const older = await start(t);
+  const plain = ok(await older.call('firecrawl_vault_status'));
+  assert.equal(plain.engagement, undefined);
+  assert.doesNotMatch(plain.message, /opened/);
+  const unavailable = await start(t, { insights: { engagement: { status: 'unavailable', searchImpressions: 0, agentOpens: 0, remixes: 0, feedback: feedback(0, 0, 0, 0), items: [] } } });
+  assert.equal(ok(await unavailable.call('firecrawl_vault_status')).engagement, undefined);
+});

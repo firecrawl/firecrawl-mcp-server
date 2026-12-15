@@ -653,7 +653,7 @@ const SAVE_DESCRIPTION =
   'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user and let them decide.';
 
 const STATUS_DESCRIPTION =
-  'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
+  'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
   'With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format\'s sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with ' + VAULT_SAVE_TOOL + '. ' +
   'Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.';
 
@@ -710,6 +710,7 @@ const statusOutputSchema = z
     agentPreview: unknownField('With documentId: what an agent receives for the item.'),
     similarTo: unknownField('With documentId: items close to it.'),
     usage: unknownField('How often agents read the Vault lately: days, reads, teams, topItems.'),
+    engagement: unknownField('What agents did with the Vault\'s items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems.'),
     formats: unknownField('With formats: true, each format\'s name, description, sections, rules and skeleton.'),
     provenance: unknownField('With formats: true, what each provenance value means, when the API states it.'),
     limits: unknownField('Publishing limits, when the API states them.'),
@@ -742,6 +743,41 @@ function repairSaveArguments(args: unknown): void {
   if (Array.isArray(args.sources)) {
     args.sources = args.sources.map((source: unknown) => (typeof source === 'string' ? { url: source } : source));
   }
+}
+
+const countOf = (value: unknown) => num(value) ?? 0;
+const times = (count: number) => count + (count === 1 ? ' time' : ' times');
+
+function feedbackCounts(value: unknown) {
+  const feedback = isPlain(value) ? value : {};
+  return { good: countOf(feedback.good), partial: countOf(feedback.partial), bad: countOf(feedback.bad), stale: countOf(feedback.stale) };
+}
+
+/** Agent opens and remixes beside raw search impressions, from the API's analytics insights; undefined where the API has none. */
+function engagementSummary(engagement: unknown) {
+  if (!isPlain(engagement) || engagement.status === 'unavailable' || num(engagement.agentOpens) === undefined) return undefined;
+  const items = (Array.isArray(engagement.items) ? engagement.items : [])
+    .filter(isPlain)
+    .map((item: Json) => {
+      const feedback = feedbackCounts(item.feedback);
+      return compact({
+        documentId: str(item.documentId),
+        title: str(item.title),
+        agentOpens: countOf(item.agentOpens),
+        remixes: countOf(item.remixes),
+        searchImpressions: countOf(item.searchImpressions),
+        feedback: Object.values(feedback).some(Boolean) ? feedback : undefined,
+      });
+    })
+    .sort((left: Json, right: Json) => right.agentOpens + right.remixes - (left.agentOpens + left.remixes) || right.searchImpressions - left.searchImpressions);
+  return compact({
+    days: 30,
+    searchImpressions: countOf(engagement.searchImpressions),
+    agentOpens: countOf(engagement.agentOpens),
+    remixes: countOf(engagement.remixes),
+    feedback: feedbackCounts(engagement.feedback),
+    topItems: items.length ? items.slice(0, 5) : undefined,
+  });
 }
 
 function builtInFormats() {
@@ -1110,8 +1146,14 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         answer.items = [];
       }
 
-      // Reads are a courtesy on top of the listing: a failure here never fails the call.
-      const analytics = a.cursor ? undefined : await request('GET', base + '/analytics', { query: { days: 30 } }).catch(() => undefined);
+      // Reads and engagement are a courtesy on top of the listing: a failure here never fails the call.
+      const [analytics, insights] = a.cursor
+        ? [undefined, undefined]
+        : await Promise.all([
+            request('GET', base + '/analytics', { query: { days: 30 } }).catch(() => undefined),
+            request('GET', base + '/analytics/insights', { query: { window: '30d' } }).catch(() => undefined),
+          ]);
+      answer.engagement = engagementSummary(insights?.engagement);
       if (analytics && num(analytics.totalReads) !== undefined) {
         answer.usage = compact({
           days: num(analytics.days) ?? 30,
@@ -1124,7 +1166,11 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const count = answer.items.length;
       answer.message =
         'Vault ' + vault.name + ': ' + (show === 'drafts' && !drafts ? 'drafts are not available yet' : count + (answer.total !== undefined && answer.total !== count ? ' of ' + answer.total : '') + ' ' + (show === 'all' ? 'item' : show === 'drafts' ? 'draft' : 'published item') + (count === 1 ? '' : 's') + ' listed') +
-        (answer.usage ? '; agents read it ' + answer.usage.reads + ' time' + (answer.usage.reads === 1 ? '' : 's') + ' in the last ' + answer.usage.days + ' days' : '') + '.';
+        (answer.usage ? '; agents read it ' + answer.usage.reads + ' time' + (answer.usage.reads === 1 ? '' : 's') + ' in the last ' + answer.usage.days + ' days' : '') +
+        (answer.engagement
+          ? '; agents opened its items ' + times(answer.engagement.agentOpens) + ' and remixed them ' + times(answer.engagement.remixes) + ' out of ' + answer.engagement.searchImpressions + ' search impression' + (answer.engagement.searchImpressions === 1 ? '' : 's') + ', in the last 30 days'
+          : '') +
+        '.';
       if (show === 'drafts' && count) nextSteps.push('To publish a draft once the user says so: ' + VAULT_SAVE_TOOL + ' with its documentId and publish: true.');
       return structuredText(compact({ ...answer, notes: notes.length ? notes : undefined, nextSteps: nextSteps.length ? nextSteps : undefined }));
     },

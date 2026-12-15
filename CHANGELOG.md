@@ -5,6 +5,7 @@
 ### Added
 
 - `firecrawl_vault_save` takes the `app` (one HTML document, up to 512 KB) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
+- `firecrawl_vault_status` adds `engagement` (agent opens and remixes apart from search impressions, feedback counts and top items) from the API's analytics insights, where it serves them.
 - `firecrawl_remix` fetches a published creator item by its share link (the Alexandria form, or the older www.firecrawl.dev forms), with its `remixPrompt`, instructions to adapt it in the user's workspace and an attribution line.
 - `firecrawl_search` adds `creatorHint` when `data.web` holds rows with `category: "creator"`, and `firecrawl_search_feedback` takes `staleResults`, sent as `missingContent` entries.
 - `shopping_search` takes an optional `condition` (`new` or `used`) on a product search, passed to `products/search` as given. A call without it sends the same request as before. When the provider cannot apply it to the query or language, its refusal reaches the agent as written.

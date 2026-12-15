@@ -200,6 +200,11 @@ export async function startFakeVaultApi(options = {}) {
     if (segments.length === 1 && req.method === 'GET') {
       return json(200, { provider: vault, sources: [], recentItems: [], ...(capabilities ? { capabilities } : {}) });
     }
+    if (segments[1] === 'analytics' && segments[2] === 'insights' && req.method === 'GET') {
+      // An API from before engagement has no insights route.
+      if (!options.insights) return refuse(404, 'not_found', 'Not found.');
+      return json(200, { success: true, provider: { slug: vault.slug, name: vault.displayName }, ...options.insights });
+    }
     if (segments[1] === 'analytics' && req.method === 'GET') {
       return json(200, options.analytics ?? { days: 30, totalReads: 0, uniqueTeams: 0, readsByDay: [], topItems: [], clientBreakdown: [] });
     }
