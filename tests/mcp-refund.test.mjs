@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createFirecrawlMcpServer } from '../dist/server.js';
 import { extractBilledCall, extractBilledCalls, RefundSessionLedger } from '../dist/refund.js';
@@ -364,6 +366,132 @@ test('a batched alexandria_library_read yields one ledger entry per returned cap
     entries.map((e) => [e.jobId, e.creditsUsed, e.creditsSource]),
     [['ref-a', 2, 'observed'], ['ref-b', 1, 'estimated']]
   );
+});
+
+test('a retained alexandria_library_read lists its calls at the top level and each is recorded', () => {
+  const entries = extractBilledCalls(
+    'alexandria_library_read',
+    {
+      structuredContent: {
+        success: true,
+        delivery: 'retained',
+        workspaceId: 'ws-1',
+        feedbackRefs: [
+          { provider: 'fred', capability: 'series/observations', feedbackRef: 'ref-r1' },
+          { provider: 'sec', capability: 'filings/search', feedbackRef: 'ref-r2' },
+        ],
+      },
+    },
+    { calls: [] }
+  );
+  assert.deepEqual(entries.map((e) => e.jobId), ['ref-r1', 'ref-r2']);
+});
+
+const TASKS = 'io.modelcontextprotocol/tasks';
+const CRAWL_ID = '019a1b2c-3d4e-7f00-8a00-0000000000c1';
+const MODERN_STDIO_FIXTURE = fileURLToPath(new URL('./fixtures/modern-stdio.mjs', import.meta.url));
+
+/** A 2026-07-28 caller over the modern stdio fixture, with the refund tool on. */
+async function connectModernStdio(t, apiUrl) {
+  const child = spawn(process.execPath, [MODERN_STDIO_FIXTURE], {
+    env: {
+      ...process.env,
+      ...STDIO_ENV,
+      FIRECRAWL_API_URL: apiUrl,
+      FIRECRAWL_REFUND_ENABLED: 'true',
+      FIRECRAWL_REFUND_RESULT_HINT: 'all',
+    },
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  t.after(() => child.kill());
+  child.stdout.setEncoding('utf8');
+  const pending = new Map();
+  let buffer = '';
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, at).trim();
+      buffer = buffer.slice(at + 1);
+      if (!line) continue;
+      const message = JSON.parse(line);
+      pending.get(message.id)?.(message);
+    }
+  });
+  let id = 0;
+  const meta = {
+    'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+    'io.modelcontextprotocol/clientInfo': { name: 'refund-tasks-test', version: '1.0.0' },
+    'io.modelcontextprotocol/clientCapabilities': { extensions: { [TASKS]: {} } },
+  };
+  return {
+    rpc(method, params = {}) {
+      const request = { jsonrpc: '2.0', id: ++id, method, params: { ...params, _meta: meta } };
+      return new Promise((resolve) => {
+        pending.set(request.id, resolve);
+        child.stdin.write(`${JSON.stringify(request)}\n`);
+      });
+    },
+  };
+}
+
+test('a completed firecrawl_crawl task is recorded in the refund ledger and carries the refund hint', async (t) => {
+  const received = [];
+  const apiUrl = await startMockApi(t, async (req, res, body) => {
+    if (req.method === 'POST' && req.url === '/v2/crawl') {
+      return json(res, 200, { success: true, id: CRAWL_ID, url: 'https://example.com' });
+    }
+    if (req.method === 'GET' && req.url === `/v2/crawl/${CRAWL_ID}`) {
+      return json(res, 200, {
+        success: true,
+        status: 'completed',
+        completed: 1,
+        total: 1,
+        creditsUsed: 4,
+        expiresAt: '2030-01-01T00:00:00.000Z',
+        data: [{ markdown: 'page one' }],
+        next: null,
+      });
+    }
+    if (req.method === 'POST' && req.url === '/v2/refund') {
+      received.push(body);
+      return json(res, 200, {
+        success: true,
+        status: 'approved',
+        refundId: 'ref_task_1',
+        refundedCalls: 1,
+        refundedJobIds: body.jobIds,
+        creditsRefunded: 4,
+        creditsUsed: 4,
+        claimRecorded: true,
+      });
+    }
+    json(res, 404, { success: false, error: 'not found' });
+  });
+  const mcp = await connectModernStdio(t, apiUrl);
+
+  const started = await mcp.rpc('tools/call', {
+    name: 'firecrawl_crawl',
+    arguments: { url: 'https://example.com', limit: 1 },
+  });
+  assert.equal(started.result?.resultType, 'task', JSON.stringify(started));
+
+  let task;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    task = (await mcp.rpc('tasks/get', { taskId: started.result.taskId })).result;
+    if (task?.status === 'completed') break;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(task?.status, 'completed', JSON.stringify(task));
+  const completedText = JSON.parse(task.result.content[0].text);
+  assert.equal(completedText.refundTool?.name, 'firecrawl_refund', 'the completed result carries the hint');
+
+  const refund = await mcp.rpc('tools/call', {
+    name: 'firecrawl_refund',
+    arguments: { reason: 'execution_error', userConsent: true },
+  });
+  assert.equal(refund.result?.structuredContent?.status, 'approved', JSON.stringify(refund));
+  assert.equal(received.length, 1);
+  assert.deepEqual(received[0].jobIds, [CRAWL_ID]);
 });
 
 test('a stateless HTTP session shares no ledger across clients on one credential, so a claim must name its job IDs', async (t) => {

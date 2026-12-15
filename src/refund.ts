@@ -232,8 +232,17 @@ export function extractBilledCalls(
   if (!single) return [];
   const payload = parseStructuredOutput(result);
   const data = payload && isRecord(payload.data) ? payload.data : undefined;
-  const batch = data && Array.isArray(data.alexandria) ? data.alexandria : [];
-  if (batch.length <= 1) return [single];
+  // A retained result lists its calls' refs at the top level instead of the
+  // per-call records it kept in the workspace.
+  const retainedRefs =
+    payload && Array.isArray(payload.feedbackRefs) ? payload.feedbackRefs : [];
+  const batch =
+    retainedRefs.length > 0
+      ? retainedRefs
+      : data && Array.isArray(data.alexandria)
+        ? data.alexandria
+        : [];
+  if (batch.length <= 1 && retainedRefs.length === 0) return [single];
   const entries: BilledCallEntry[] = [];
   for (const item of batch) {
     if (!isRecord(item)) continue;
