@@ -71,14 +71,16 @@
   },
   "homepage": "https://github.com/firecrawl/firecrawl-mcp-server#readme",
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "^24.19.5",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
-    "eslint": "8.57.1",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
-    "tsup": "^8.5.0",
+    "globals": "17.15.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.9.3"
   }
 }
