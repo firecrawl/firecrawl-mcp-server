@@ -36,7 +36,7 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
-    "firecrawl": "4.59.0",
+    "firecrawl": "4.60.1",
     "hono": "^4.13.16",
     "xsschema": "^0.4.4",
     "zod": "~4.6.7"

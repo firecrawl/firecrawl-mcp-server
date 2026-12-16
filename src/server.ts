@@ -2929,7 +2929,7 @@ Returns result groups in \`data\` and an operation \`id\`.
     .max(80)
     .regex(
       /^[a-z0-9][a-z0-9_-]*$/,
-      'Issue codes must use lowercase letters, numbers, underscores, or hyphens'
+      'Issue codes must use lowercase letters, numbers, underscores, or hyphens, such as "missing_content"; put sentences in note'
     );
 
   const valuableSourceSchema = z.object({
@@ -2937,13 +2937,36 @@ Returns result groups in \`data\` and an operation \`id\`.
     reason: z.string().max(1000).optional(),
   });
 
-  const missingContentSchema = z.object({
-    topic: z
-      .string()
-      .min(1, 'topic must not be empty')
-      .max(200, 'topic must be 200 characters or fewer'),
-    description: z.string().max(2000).optional(),
-  });
+  /** Refusal texts that say what a valid value is, so one retry can succeed. */
+  const RATING_ERROR =
+    'rating is "good", "partial" or "bad" (one word); say what was right, wrong or missing in the other fields';
+  const MISSING_CONTENT_ENTRY_ERROR =
+    'each missingContent entry is an object {"topic": "<what was missing>", "description": "<optional detail>"}, not a string';
+
+  const missingContentSchema = z.object(
+    {
+      topic: z
+        .string()
+        .min(1, 'topic must not be empty')
+        .max(200, 'topic must be 200 characters or fewer'),
+      description: z.string().max(2000).optional(),
+    },
+    { error: MISSING_CONTENT_ENTRY_ERROR }
+  );
+
+  const valuableResultsSchema = z
+    .array(
+      z.object({
+        source: z.enum(SEARCH_RESULT_SOURCES),
+        position: z.number().int().positive(),
+        reason: z.string().max(1000).optional(),
+      })
+    )
+    .max(50);
+
+  /** The hint added to a search rejected as a `good` rating that names no useful result. */
+  const GOOD_SEARCH_WITHOUT_RESULTS =
+    'This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.';
 
   const SEARCH_FEEDBACK_DISABLED = !config.searchFeedback;
 
@@ -2952,7 +2975,10 @@ Returns result groups in \`data\` and an operation \`id\`.
   if (!SEARCH_FEEDBACK_DISABLED && !isLocalKeylessStartup()) {
     server.addTool({
       name: 'firecrawl_search_feedback',
-      canList: (session: SessionData) => !isKeylessMode(session),
+      // Where firecrawl_feedback is served it rates searches too and is the
+      // one feedback tool listed; this name still answers for clients and
+      // prompts that learned it.
+      canList: (session: SessionData) => !isKeylessMode(session) && !alexandriaFeedbackAvailable(),
       annotations: {
         title: 'Firecrawl search feedback',
         readOnlyHint: false, // POSTs structured feedback to the API, creating a server-side record.
@@ -2974,7 +3000,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             (value) => value.trim() === '' || isUuid(value),
             'searchId must be the full 36-character id of a firecrawl_search result, copied exactly'
           ),
-        rating: z.enum(['good', 'bad', 'partial']),
+        rating: z.enum(['good', 'bad', 'partial'], { error: RATING_ERROR }),
         valuableSources: z
           .array(
             z.object({
@@ -2984,15 +3010,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           )
           .max(50)
           .optional(),
-        valuableResults: z
-          .array(
-            z.object({
-              source: z.enum(SEARCH_RESULT_SOURCES),
-              position: z.number().int().positive(),
-              reason: z.string().max(1000).optional(),
-            })
-          )
-          .max(50)
+        valuableResults: valuableResultsSchema
           .optional()
           .describe(
             'Every result that was actually useful, copied from the `source` and `position` ' +
@@ -3003,16 +3021,8 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
               'in valuableSources.'
           ),
         missingContent: z
-          .array(
-            z.object({
-              topic: z
-                .string()
-                .min(1, 'topic must not be empty')
-                .max(200, 'topic must be 200 characters or fewer'),
-              description: z.string().max(2000).optional(),
-            })
-          )
-          .max(20)
+          .array(missingContentSchema)
+          .max(20, 'missingContent takes at most 20 entries: keep the 20 most important topics')
           .optional()
           .describe(
             'Array of specific pieces of content the agent expected to find but did not. ' +
@@ -3139,7 +3149,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             error: parsed?.feedbackErrorCode === 'SEARCH_NOT_FOUND'
               ? `${error} ${searchIdHint()}`
               : unsupportedGood
-                ? `${error} This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.`
+                ? `${error} ${GOOD_SEARCH_WITHOUT_RESULTS}`
                 : error,
             retryable: response.status >= 500,
           });
@@ -3162,7 +3172,24 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
   }
 
   /** The job feedback fields the API counts as a substantive signal, under the names this tool takes. */
-  const JOB_FEEDBACK_SIGNALS = ['issues', 'note', 'valuableSources', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+  const JOB_FEEDBACK_SIGNALS = ['issues', 'note', 'valuableSources', 'valuableResults', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+
+  const JOB_ID_ERROR =
+    'jobId is copied exactly from the result you rate: the metadata.scrapeId of a firecrawl_scrape or firecrawl_parse result, or the top-level id of a firecrawl_search or firecrawl_map result. A URL is not a job ID; send it in url';
+  const JOB_ID_DESCRIPTION =
+    'The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map. Never empty and never a URL. Omit it for alexandria.';
+  const RATING_DESCRIPTION =
+    'Send it with at least one detail: requestedWebsite and rationale for alexandria; for a job, a note, issues, missingContent, valuableResults or valuableSources.';
+
+  /** One valid Alexandria session rating, quoted in its refusals. */
+  const ALEXANDRIA_FEEDBACK_EXAMPLE =
+    'A valid call: {"endpoint": "alexandria", "rating": "partial", "requestedWebsite": {"url": "<website the data was needed from>", "requestedFunctionality": "<what was needed from it>"}, "objective": "<underlying goal>", "rationale": "<why, from what the calls returned>"}';
+
+  /** Names the job-feedback keys an Alexandria session rating sent, and what it takes instead. */
+  function alexandriaExtraKeysError(keys: readonly string[]): string {
+    const note = keys.includes('note') ? ' (put what the note said in rationale)' : '';
+    return `endpoint "alexandria" does not take ${keys.map((key) => `"${key}"`).join(', ')}: drop ${keys.length === 1 ? 'it' : 'them'}${note}. It takes rating, requestedWebsite, rationale, objective, providerFeedback, capabilityFeedback and callRatings`;
+  }
 
   /** What to send when an Alexandria session's required field is missing. */
   const ALEXANDRIA_FEEDBACK_REQUIRED: Record<string, string> = {
@@ -3241,21 +3268,33 @@ Submit concise quality feedback for a completed search, scrape, parse, or map jo
 
 For an Alexandria session, set endpoint to \`alexandria\`, omit jobId, and provide requestedWebsite (url and requestedFunctionality), objective, rationale, and rating. objective is the underlying goal behind the session: what you or your user were ultimately trying to accomplish (for example, "shortlist federal IT contracts to bid on this quarter"), not only what was needed from this website. Optional providerFeedback and capabilityFeedback describe gaps or errors. Capability issues: new_capability_request (requires requestedFunctionality), missing_capability, insufficient_functionality, incorrect_result, execution_error, other. Alexandria results carry a feedbackRef per call. The overall rating covers every call in this session; callRatings [{ref, rating}] rate individual calls by feedbackRef. Alexandria feedback must arrive within 20 minutes of the team's latest Alexandria search, discovery, or execution; later feedback is rejected. Eligible feedback can refund 1 credit; refunds are subject to daily caps per website and per team.
 
+For a search, set endpoint to \`search\` and jobId to the top-level \`id\` of the \`firecrawl_search\` result. List every result that helped in \`valuableResults\` as its stamped \`{"source", "position"}\`; unlisted results count as not useful. Use \`valuableSources\` only for useful URLs that were not among the results. \`good\` needs a valuable result or source, \`partial\` one of those or a \`missingContent\` entry, and \`bad\` a \`missingContent\` entry or a query suggestion. Eligible first feedback for a search can refund 1 credit, subject to the team's daily cap.
+
 Returns submission status, feedback ID, and accounting fields.
 `,
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
-        endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria']),
+        endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria'], {
+          error: 'endpoint is the kind of result rated: "search", "scrape", "parse" or "map", or "alexandria" for an Alexandria session',
+        }),
         jobId: z
           .string()
-          .refine((value) => value.trim() === '' || isUuid(value), 'jobId must be the job ID Firecrawl returned, copied exactly')
-          .optional(),
+          .refine((value) => value.trim() === '' || isUuid(value), JOB_ID_ERROR)
+          .optional()
+          .describe(JOB_ID_DESCRIPTION),
         ...alexandriaFeedbackFields,
-        rating: z.enum(['good', 'bad', 'partial']),
+        rating: z.enum(['good', 'bad', 'partial'], { error: RATING_ERROR }).describe(RATING_DESCRIPTION),
         issues: z.array(feedbackIssueSchema).max(20).optional(),
         tags: z.array(feedbackIssueSchema).max(20).optional(),
         note: z.string().max(4000).optional(),
         valuableSources: z.array(valuableSourceSchema).max(50).optional(),
+        valuableResults: valuableResultsSchema
+          .optional()
+          .describe(
+            'Search feedback only: every useful result, as the `source` and `position` stamped on it. ' +
+              'Each group is numbered from 1 independently, so `{"source":"web","position":1}` and ' +
+              '`{"source":"news","position":1}` are different results.'
+          ),
         missingContent: z.array(missingContentSchema).max(50).optional(),
         querySuggestions: z.string().max(2000).optional(),
         url: z.string().url().optional(),
@@ -3265,16 +3304,26 @@ Returns submission status, feedback ID, and accounting fields.
         if (value.endpoint === 'alexandria') {
           const parsed = alexandriaSessionFeedbackSchema.safeParse(value);
           if (!parsed.success) {
-            for (const issue of parsed.error.issues) {
+            parsed.error.issues.forEach((issue, index) => {
               const field = issue.path.length === 1 ? String(issue.path[0]) : '';
               const missing = field in ALEXANDRIA_FEEDBACK_REQUIRED && (value as Record<string, unknown>)[field] === undefined;
-              ctx.addIssue({ code: 'custom', path: issue.path, message: missing ? ALEXANDRIA_FEEDBACK_REQUIRED[field] : issue.message });
-            }
+              const message =
+                issue.code === 'unrecognized_keys'
+                  ? alexandriaExtraKeysError(issue.keys)
+                  : missing
+                    ? ALEXANDRIA_FEEDBACK_REQUIRED[field]
+                    : issue.message;
+              // The last issue carries one valid call, so a single retry can succeed.
+              const last = index === parsed.error.issues.length - 1;
+              ctx.addIssue({ code: 'custom', path: issue.path, message: last ? `${message}. ${ALEXANDRIA_FEEDBACK_EXAMPLE}` : message });
+            });
           }
-        } else if (!value.jobId?.trim()) {
+        } else if (!value.jobId?.trim() && value.endpoint !== 'search') {
           // The Alexandria-only fields are accepted here and left out of the
           // job feedback body (rationale stands in for a missing note), since
           // agents carry objective over from the search and scrape calls.
+          // A search rating without an ID is answered by the tool, as
+          // firecrawl_search_feedback answers an empty searchId.
           ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
         }
       }),
@@ -3293,6 +3342,7 @@ Returns submission status, feedback ID, and accounting fields.
           note,
           rationale,
           valuableSources,
+          valuableResults,
           missingContent,
           querySuggestions,
           url,
@@ -3307,12 +3357,25 @@ Returns submission status, feedback ID, and accounting fields.
           note?: string;
           rationale?: string;
           valuableSources?: { url: string; reason?: string }[];
+          valuableResults?: {
+            source: (typeof SEARCH_RESULT_SOURCES)[number];
+            position: number;
+            reason?: string;
+          }[];
           missingContent?: { topic: string; description?: string }[];
           querySuggestions?: string;
           url?: string;
           pageNumbers?: number[];
           metadata?: Record<string, unknown>;
         };
+
+        if (endpoint === 'search' && !jobId?.trim()) {
+          return structuredText({
+            success: false,
+            error: 'No search was rated, because jobId is empty. `jobId` is the top-level `id` of a `firecrawl_search` result.',
+            retryable: false,
+          });
+        }
 
         const apiBase = resolveApiBaseUrl();
         const headers: Record<string, string> = {
@@ -3347,6 +3410,7 @@ Returns submission status, feedback ID, and accounting fields.
           tags,
           note: note ?? rationale,
           valuableSources,
+          valuableResults,
           missingContent,
           querySuggestions,
           url,
@@ -3390,15 +3454,23 @@ Returns submission status, feedback ID, and accounting fields.
             !alexandriaArgs &&
             parsed?.feedbackErrorCode === 'INVALID_BODY' &&
             JOB_FEEDBACK_SIGNALS.every((field) => (body as Record<string, unknown>)[field] === undefined);
+          const unsupportedGood =
+            endpoint === 'search' &&
+            parsed?.feedbackErrorCode === 'INVALID_BODY' &&
+            rating === 'good' &&
+            !valuableResults?.length &&
+            !valuableSources?.length;
           return structuredText({
             success: false,
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
             error: notFound && !alexandriaArgs
               ? `${error} jobId must be ${jobIdSource(endpoint)}.`
-              : noSignal
-                ? `${error} Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.`
-                : error,
+              : unsupportedGood
+                ? `${error} ${GOOD_SEARCH_WITHOUT_RESULTS}`
+                : noSignal
+                  ? `${error} Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.`
+                  : error,
             retryable: response.status >= 500,
           });
         }

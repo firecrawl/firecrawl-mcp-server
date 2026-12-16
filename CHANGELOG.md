@@ -9,6 +9,7 @@
 ### Changed
 
 - `firecrawl_gov_search` prints each result's `jurisdiction` in its text output when the result has one, and the API's `warning` after the results when the response has one. The output schema lists an optional `warning`, which `structuredContent` carries when the API sent one. A response with neither renders as before.
+- `firecrawl_feedback` is the one feedback tool listed. It takes `valuableResults` (the `{source, position}` stamped on each search result) for `endpoint: "search"`, and its description gives the search rating rules. Where it is registered, `firecrawl_search_feedback` is no longer listed in `tools/list` and still answers calls by that name exactly as before; a server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` still lists it. `firecrawl_search`'s output schema no longer names a feedback tool. A search rating sent to `firecrawl_feedback` with an empty or missing `jobId` is answered with `success: false` and where the ID comes from, as `firecrawl_search_feedback` answers an empty `searchId`, instead of being refused as invalid arguments.
 - `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
 
 ## [3.43.1] - 2026-12-10
