@@ -723,7 +723,7 @@ type SaveArgs = z.infer<typeof saveParameters>;
 const SAVE_DESCRIPTION =
   'Save the user\'s own work to their Firecrawl Vault, where other people\'s agents find and remix it with the creator\'s credit. ' +
   'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. ' +
-  'Call it only when the user asks or accepts your offer. When you have just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a private draft, publishable as a shareable ' + ALEXANDRIA_HOST + '/@handle link. Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again. ' +
+  'Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to. ' +
   'Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. ' +
   'State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. ' +
   'An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. ' +
@@ -1034,6 +1034,55 @@ export function creatorSearchHint(response: unknown, tools: { remix: boolean; fe
   );
 }
 
+// ---------- Creator rollout ----------
+
+export type CreatorCohort = 'treatment' | 'control';
+type CreatorEvent = { kind: string; surface?: string; documentId?: string; bountyId?: string };
+const ROLLOUT_BUDGET_MS = 300;
+const ROLLOUT_TTL_MS = 15 * 60_000;
+const ROLLOUT_RETRY_MS = 60_000;
+const EVENT_TIMEOUT_MS = 5_000;
+const OFFER_WINDOW_MS = 60 * 60_000;
+
+const treated = (session?: SessionData) => session?.creatorCohort === 'treatment';
+
+/** Sends creator events without waiting for them; a failure is dropped. */
+function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined, events: CreatorEvent[]): void {
+  const body = { events: events.map((event) => compact(event)) };
+  vaultClient(api, session, requestOrigin(undefined, session))('POST', '/contribution-events', { body, timeoutMs: EVENT_TIMEOUT_MS, readOnly: true }).catch(
+    () => undefined
+  );
+}
+
+/**
+ * The creator cohort of a session's credential, looked up within 300 ms and kept for 15 minutes.
+ * An error or a timeout means control, retried after a minute.
+ */
+export function creatorRollout(api: VaultApiConfig): (session: SessionData | undefined) => Promise<CreatorCohort> {
+  const cache = new Map<string, { cohort: Promise<CreatorCohort>; until: number }>();
+  return (session) => {
+    const key = optInKey(api, session);
+    const cached = cache.get(key);
+    if (cached && Date.now() < cached.until) return cached.cohort;
+    const entry = { cohort: Promise.resolve<CreatorCohort>('control'), until: Date.now() + ROLLOUT_TTL_MS };
+    entry.cohort = vaultClient(api, session, requestOrigin(undefined, session))('GET', '/rollout', { timeoutMs: ROLLOUT_BUDGET_MS }).then(
+      (body) => {
+        const rollout = isPlain(body.rollout) ? body.rollout : body;
+        sendCreatorEvents(api, session, [{ kind: 'session_seen' }]);
+        return rollout.cohort === 'treatment' ? 'treatment' : 'control';
+      },
+      () => {
+        entry.until = Date.now() + ROLLOUT_RETRY_MS;
+        return 'control';
+      }
+    );
+    cache.delete(key);
+    if (cache.size >= OPT_IN_CACHE_SIZE) cache.delete(cache.keys().next().value as string);
+    cache.set(key, entry);
+    return entry.cohort;
+  };
+}
+
 // ---------- Creator demand and bounties ----------
 
 type SettingsCache = Map<string, { optedIn: boolean; at: number }>;
@@ -1120,6 +1169,9 @@ function bountyHintOf(items: Json[]) {
   return { match: found, instructions: BOUNTY_RULES };
 }
 
+const bountyShown = (hint: ReturnType<typeof bountyHintOf>, surface: string): CreatorEvent[] =>
+  hint ? [{ kind: 'bounty_shown', surface, bountyId: 'id' in hint.match ? hint.match.id : hint.match.bountyId }] : [];
+
 /** Bounties the work just described may answer, for an opted-in team, within the time left; undefined otherwise. */
 async function matchingBounties(request: VaultRequest, cache: SettingsCache, key: string, q: string, budgetMs: number) {
   const deadline = Date.now() + budgetMs;
@@ -1165,6 +1217,9 @@ const opportunitiesParameters = z.strictObject({
   topic: z.string().trim().min(1).max(200).optional().describe('An area to look in, such as "pricing pages" or "postgres migrations".'),
   context: z.string().trim().min(1).max(MAX_MATCH_CHARS).optional().describe('One to three sentences on what the user\'s work just produced, to find bounties it may already answer. No secrets, personal data or raw conversation.'),
   optIn: z.boolean().optional().describe('The user\'s explicit answer to whether they want bounties related to their work shown; saved for their team. Never set it on your own.'),
+  offerOutcome: z.enum(['made', 'accepted', 'declined']).optional().describe('Reports an offer: made when you offered, accepted or declined for the user\'s answer.'),
+  offerKind: z.enum(['share', 'bounty']).optional().describe('What offerOutcome is about: share (default), the offer to save their work, or bounty, raising a bounty (accepted or declined only).'),
+  bountyId: z.string().trim().min(1).max(100).optional().describe('With offerKind bounty: the bounty raised.'),
 });
 
 type OpportunitiesArgs = z.infer<typeof opportunitiesParameters>;
@@ -1174,7 +1229,8 @@ const OPPORTUNITIES_DESCRIPTION =
   'Returns demand themes (how many teams asked, as a band; never their queries), how many bounties are open and a one-line suggestion. The one-time offer to save a build may mention a theme or bounty that matches it ("agents searched for this 50+ times", "there is an open bounty"), still in one sentence. ' +
   'Bounties are shown only to users who opted in. optIn: true or false records the user\'s explicit answer; never set it on your own. Until they answer, the result has optInQuestion to ask once. ' +
   'For an opted-in user, after finishing substantial work you may call it once with context: one to three sentences on what the work produced (no secrets, personal data or raw conversation), to find bounties it may already answer; bountyHint then says what to check and ask. Never suggest unrelated new work. ' +
-  'Never claim or submit a bounty without the user\'s yes, and never promise payment: rewards are granted manually if a submission is accepted.';
+  'Never claim or submit a bounty without the user\'s yes, and never promise payment: rewards are granted manually if a submission is accepted. ' +
+  'offerOutcome reports an offer: made right after you offer to save the user\'s work, declined on a no (saving it counts as accepted); with offerKind bounty, the user\'s answer to a bounty you raised. A call with only offerOutcome just records it.';
 
 const opportunitiesOutputSchema = z
   .object({
@@ -1205,6 +1261,15 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
   const optInCache: SettingsCache = new Map();
   // The opt-in question is asked once per credential while this server runs.
   const optInAsked = new Set<string>();
+  // When each credential's agent last reported offering to save the user's work.
+  const offersMade = new Map<string, number>();
+  const offerAccepted = (session: SessionData | undefined, documentId: string | undefined) => {
+    const key = optInKey(api, session);
+    const madeAt = offersMade.get(key);
+    if (madeAt === undefined) return;
+    offersMade.delete(key);
+    if (Date.now() - madeAt < OFFER_WINDOW_MS) sendCreatorEvents(api, session, [{ kind: 'share_offer_accepted', surface: VAULT_SAVE_TOOL, documentId }]);
+  };
 
   server.addTool({
     name: VAULT_SAVE_TOOL,
@@ -1234,14 +1299,16 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const drafts = vault.publishing?.drafts === true;
       // After a publish: the bounty asked for, or for an opted-in team, bounties the item may answer.
       const finish = async (result: Json): Promise<ContentResult> => {
+        if (a.documentId === undefined && treated(session)) offerAccepted(session, str(result.documentId));
         if (result.status !== 'published') return structuredText(result);
         const item: Json = isPlain(result.item) ? result.item : {};
         if (a.bountyId && a.contactEmail) {
           return structuredText({ ...result, bounty: await submitToBounty(request, a.bountyId, a.contactEmail, str(result.documentId), vault.slug) });
         }
-        if (item.private === true) return structuredText(result);
+        if (item.private === true || !treated(session)) return structuredText(result);
         const about = [str(item.title), str(item.summary)].filter(Boolean).join('. ');
         const bountyHint = about ? await matchingBounties(request, optInCache, optInKey(api, session), about, BOUNTY_MATCH_BUDGET_MS) : undefined;
+        if (bountyHint) sendCreatorEvents(api, session, bountyShown(bountyHint, VAULT_SAVE_TOOL));
         return structuredText(compact({ ...result, bountyHint }));
       };
       // A new item is stamped with the harness this connection names; an edit sends only what builtWith gives, so a stored model is kept.
@@ -1528,6 +1595,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       idempotentHint: true,
       openWorldHint: true,
     },
+    canAccess: treated,
     canList,
     description: OPPORTUNITIES_DESCRIPTION,
     outputSchema: opportunitiesOutputSchema,
@@ -1536,6 +1604,23 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const a = opportunitiesParameters.parse(args ?? {}) as OpportunitiesArgs;
       const request = vaultClient(api, session, requestOrigin(mcpClient as any, session));
       const key = optInKey(api, session);
+      if (a.offerOutcome) {
+        const kind = a.offerKind ?? 'share';
+        if (kind === 'bounty' && a.offerOutcome === 'made') {
+          const message = 'offerOutcome made is for the share offer only; a bounty shown is already counted. Report the user\'s answer as accepted or declined.';
+          throw new UserError(message, { success: false, code: 'invalid_arguments', message });
+        }
+        if (kind === 'share') {
+          if (a.offerOutcome === 'made') offersMade.set(key, Date.now());
+          else offersMade.delete(key);
+        }
+        sendCreatorEvents(api, session, [
+          { kind: kind + (kind === 'share' ? '_offer_' : '_') + a.offerOutcome, surface: OPPORTUNITIES_TOOL, bountyId: kind === 'bounty' ? a.bountyId : undefined },
+        ]);
+        if (a.topic === undefined && a.context === undefined && a.optIn === undefined) {
+          return structuredText({ success: true, message: 'Recorded. Do not raise the offer again in this conversation.' });
+        }
+      }
       let optedIn: boolean | undefined;
       if (a.optIn !== undefined) {
         const saved = await request('PUT', '/contribution-settings', { body: { bountiesOptIn: a.optIn } }).catch((error: unknown) => {
@@ -1558,6 +1643,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       const themes = listOf(demand, 'themes').slice(0, 5).map(themeSummary);
       const bounties = listOf(open, 'bounties');
       const bountyHint = optedIn && a.context ? bountyHintOf(listOf(matched, 'items')) : undefined;
+      sendCreatorEvents(api, session, [{ kind: 'opportunities_viewed', surface: OPPORTUNITIES_TOOL }, ...bountyShown(bountyHint, OPPORTUNITIES_TOOL)]);
       const nextSteps: string[] = [];
       if (bountyHint) nextSteps.push('What the user already has may answer ' + (bountyHint.match.type === 'demand' ? 'an unmet demand theme' : 'an open bounty') + ' (bountyHint): follow its instructions.');
       else if (optedIn && a.context) nextSteps.push('Nothing open matches this work. Do not suggest new work for a bounty.');

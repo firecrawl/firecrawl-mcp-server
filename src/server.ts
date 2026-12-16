@@ -92,7 +92,7 @@ import { registerJobsTools } from './jobs';
 import { registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
-import { ALEXANDRIA_HOST, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
+import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
@@ -204,6 +204,11 @@ export interface SessionData {
   clientOrigin?: string;
   /** The `Origin` or `Referer` header of that request. */
   clientReferrer?: string;
+  /**
+   * The creator rollout cohort of the credential, looked up as the session
+   * opens. Only treatment gets the creator offer, opportunities and hints.
+   */
+  creatorCohort?: CreatorCohort;
   /**
    * The client an earlier initialize named, for stateless HTTP calls that do
    * not carry it. Set by an embedder that can recover it; read only when the
@@ -399,7 +404,10 @@ export type ExtraToolsContext = {
 };
 
 export type InstructionDefaults = {
-  /** Instructions for sessions with a credential. */
+  /**
+   * Instructions for sessions with a credential. A session in the creator
+   * treatment cohort gets them with the creator offer sentences.
+   */
   authenticated: string;
   /** Instructions for the keyless tool surface. */
   keyless: string;
@@ -500,6 +508,12 @@ export interface FirecrawlMcpServerOptions {
   fileAccess?: 'local' | 'upload';
   /** Refuse Firecrawl API calls from sessions without a credential. */
   requireCredential?: boolean;
+  /**
+   * Look up each authenticated session's creator rollout cohort. Defaults to
+   * true in safe mode and against the Firecrawl cloud API, false for any other
+   * API URL. Without it every session is control.
+   */
+  creatorRollout?: boolean;
   /** Register firecrawl_search_feedback. Defaults to true. */
   searchFeedback?: boolean;
   /** Register firecrawl_feedback. Defaults to true. */
@@ -704,16 +718,25 @@ class ConsoleLogger implements Logger {
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
+const VAULT_INSTRUCTION = ` ${VAULT_SAVE_TOOL} saves the user's work to their Vault as a private draft only when they ask; publish only when they say so.`;
+// The creator offer and opportunities sentences go to sessions in the creator treatment cohort.
 const VAULT_PUBLISHING_INSTRUCTION =
-  ` Right after you build a working, reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one short closing sentence, to save it with ${VAULT_SAVE_TOOL} as a private Vault draft, publishable as a shareable ${ALEXANDRIA_HOST}/@handle link agents can find and remix. Not for short answers, tips, snippets, edits to their private code, secrets, personal data, client/employer material or others' work, after a no, or mid-task. Call it only on a yes; publish only when they say so.`;
+  ` Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it with ${VAULT_SAVE_TOOL} as a private Vault draft, publishable as a shareable ${ALEXANDRIA_HOST}/@handle link agents can find and remix. Not for short answers, tips, snippets, private code edits, secrets, personal data, client/employer material or others' work, after a no, or mid-task. Save only on a yes; publish only when told.`;
 const OPPORTUNITIES_INSTRUCTION =
-  ` If opted in to bounties, after substantial work you may call ${OPPORTUNITIES_TOOL} once with a summary as context.`;
-const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean, vault: boolean, opportunities: boolean) =>
+  ` Report the offer and a no to ${OPPORTUNITIES_TOOL} (offerOutcome). If opted in to bounties, after substantial work you may call it once with a summary as context.`;
+const fullProfileInstructions = (
+  tools: AlexandriaTools,
+  skills: boolean,
+  saveSkill: boolean,
+  vault: boolean,
+  creator: boolean,
+  opportunities: boolean
+) =>
   `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
     ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
-    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.${vault ? VAULT_PUBLISHING_INSTRUCTION : ''}${vault && opportunities ? OPPORTUNITIES_INSTRUCTION : ''}`;
+    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.${vault ? (creator ? VAULT_PUBLISHING_INSTRUCTION : VAULT_INSTRUCTION) : ''}${vault && creator && opportunities ? OPPORTUNITIES_INSTRUCTION : ''}`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
   `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
     ? ', and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
@@ -748,6 +771,7 @@ export function createFirecrawlMcpServer(
     safeMode: options.safeMode ?? false,
     fileAccess: options.fileAccess ?? 'local',
     requireCredential: options.requireCredential ?? false,
+    creatorRollout: options.creatorRollout ?? ((options.safeMode ?? false) || isFirecrawlCloudApiUrl(options.apiUrl)),
     // A stdio server pointed at an API of its own, such as Firecrawl Local or
     // a self-hosted instance. That API may hold the account itself, so it is
     // the one to say who may use Alexandria. Never for HTTP, where each
@@ -775,23 +799,38 @@ export function createFirecrawlMcpServer(
     : 'legacy';
   const dedicatedAlexandria = alexandriaTools === 'dedicated';
   const unlistEarlierAlexandria = dedicatedAlexandria && !hooks.listEarlierAlexandriaTools;
+  const vaultTools = [VAULT_SAVE_TOOL, VAULT_STATUS_TOOL].every((name) => hooks.toolFilter?.(name) ?? true);
   const instructionDefaults: InstructionDefaults = {
     authenticated: fullProfileInstructions(
       alexandriaTools,
       config.librarySkills,
       hooks.toolFilter?.('firecrawl_save_skill') ?? true,
-      [VAULT_SAVE_TOOL, VAULT_STATUS_TOOL].every((name) => hooks.toolFilter?.(name) ?? true),
-      hooks.toolFilter?.(OPPORTUNITIES_TOOL) ?? true
+      vaultTools,
+      false,
+      false
     ),
     keyless: keylessProfileInstructions(alexandriaTools),
   };
-  const instructions =
+  const treatmentInstructions = fullProfileInstructions(
+    alexandriaTools,
+    config.librarySkills,
+    hooks.toolFilter?.('firecrawl_save_skill') ?? true,
+    vaultTools,
+    true,
+    hooks.toolFilter?.(OPPORTUNITIES_TOOL) ?? true
+  );
+  const chosenInstructions =
     typeof hooks.instructions === 'function'
       ? hooks.instructions(instructionDefaults)
       : (hooks.instructions ??
         (config.apiKey
           ? instructionDefaults.authenticated
           : instructionDefaults.keyless));
+  const instructions = (session: SessionData | undefined) => {
+    const chosen = typeof chosenInstructions === 'function' ? chosenInstructions(session) : chosenInstructions;
+    return chosen === instructionDefaults.authenticated && session?.creatorCohort === 'treatment' ? treatmentInstructions : chosen;
+  };
+  const creatorCohort = vaultTools && config.creatorRollout ? creatorRollout({ apiUrl: config.apiUrl, resolveOutbound, hasCredential }) : undefined;
 
   async function defaultAuthenticate(
     request: AuthenticationRequest | undefined
@@ -818,7 +857,7 @@ export function createFirecrawlMcpServer(
   function authenticate(request?: CachedAuthRequest): Promise<SessionData> {
     const cached = request?.[authResultByRequest];
     if (cached) return cached;
-    const authResult = authenticateSession(request).then((session) => {
+    const authResult = authenticateSession(request).then(async (session) => {
       const headers = request?.headers;
       const userAgent = headers?.['user-agent'];
       if (typeof userAgent === 'string' && userAgent !== '') {
@@ -831,6 +870,9 @@ export function createFirecrawlMcpServer(
         normalizeHeader(headers?.['referer']),
       ].find((value) => value && value !== 'null');
       if (referrer) session.clientReferrer = referrer;
+      if (creatorCohort && !isLocalKeylessStartup() && hasCredential(session)) {
+        session.creatorCohort = await creatorCohort(session);
+      }
       return session;
     });
     if (request) request[authResultByRequest] = authResult;
@@ -2305,7 +2347,12 @@ Returns result groups in \`data\` and an operation \`id\`.
       const searchResult = (response: unknown, authenticated = false) => {
         const shown = annotateResultPositions(withoutDiscoveredToolPrices(response));
         const hintTools = {
-          remix: authenticated && !isLocalKeylessStartup() && hasCredential(session) && (hooks.toolFilter?.(REMIX_TOOL) ?? true),
+          remix:
+            authenticated &&
+            session?.creatorCohort === 'treatment' &&
+            !isLocalKeylessStartup() &&
+            hasCredential(session) &&
+            (hooks.toolFilter?.(REMIX_TOOL) ?? true),
           feedback: config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true),
         };
         // The hint is added after fitting, so the budget leaves room for it.

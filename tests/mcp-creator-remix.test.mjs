@@ -40,6 +40,7 @@ async function start(t, options = {}) {
     CLOUD_SERVICE: 'false',
     FIRECRAWL_API_KEY: 'fc-vault-test',
     FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
   });
   const call = (name, args = {}) => session.client.request('tools/call', { name, arguments: args });
   return { api, call, ...session };

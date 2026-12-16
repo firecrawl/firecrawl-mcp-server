@@ -51,7 +51,7 @@ const PLAYBOOK = {
 async function start(t, options = {}) {
   const api = await startFakeVaultApi({ demand: DEMAND, bounties: BOUNTIES, contributionSettings: {}, ...options });
   t.after(() => api.close());
-  const session = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-vault-test', FIRECRAWL_API_URL: api.url });
+  const session = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-vault-test', FIRECRAWL_API_URL: api.url, FIRECRAWL_CREATOR_ROLLOUT: 'true' });
   const call = (name, args = {}) => session.client.request('tools/call', { name, arguments: args });
   return { api, call, ...session };
 }
@@ -70,7 +70,7 @@ test('firecrawl_creator_opportunities is listed with its rules, within the descr
   assert.ok(tool, 'listed');
   assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, 'description is ' + tool.description.length + ' chars');
   assert.deepEqual(tool.annotations, { title: 'Creator opportunities', readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true });
-  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['context', 'optIn', 'topic']);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties).sort(), ['bountyId', 'context', 'offerKind', 'offerOutcome', 'optIn', 'topic']);
   assert.match(tool.description, /do not call it unprompted more than once in a conversation/);
   assert.match(tool.description, /Bounties are shown only to users who opted in\. optIn: true or false records the user's explicit answer; never set it on your own/);
   assert.match(tool.description, /Never suggest unrelated new work/);

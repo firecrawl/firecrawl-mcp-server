@@ -1505,7 +1505,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_creator_opportunities@5b8841c91a51": {
+  "firecrawl_creator_opportunities@245b04d41821": {
     "annotations": {
       "title": "Creator opportunities",
       "readOnlyHint": false,
@@ -1514,7 +1514,7 @@
       "openWorldHint": true
     },
     "title": "Creator opportunities",
-    "description": "What other people's agents searched for and did not find, and open bounties for it. Use it when the user asks what to build or publish, or wants ideas after you offered to save their work to their Vault; do not call it unprompted more than once in a conversation. topic narrows it to an area. Returns demand themes (how many teams asked, as a band; never their queries), how many bounties are open and a one-line suggestion. The one-time offer to save a build may mention a theme or bounty that matches it (\"agents searched for this 50+ times\", \"there is an open bounty\"), still in one sentence. Bounties are shown only to users who opted in. optIn: true or false records the user's explicit answer; never set it on your own. Until they answer, the result has optInQuestion to ask once. For an opted-in user, after finishing substantial work you may call it once with context: one to three sentences on what the work produced (no secrets, personal data or raw conversation), to find bounties it may already answer; bountyHint then says what to check and ask. Never suggest unrelated new work. Never claim or submit a bounty without the user's yes, and never promise payment: rewards are granted manually if a submission is accepted.",
+    "description": "What other people's agents searched for and did not find, and open bounties for it. Use it when the user asks what to build or publish, or wants ideas after you offered to save their work to their Vault; do not call it unprompted more than once in a conversation. topic narrows it to an area. Returns demand themes (how many teams asked, as a band; never their queries), how many bounties are open and a one-line suggestion. The one-time offer to save a build may mention a theme or bounty that matches it (\"agents searched for this 50+ times\", \"there is an open bounty\"), still in one sentence. Bounties are shown only to users who opted in. optIn: true or false records the user's explicit answer; never set it on your own. Until they answer, the result has optInQuestion to ask once. For an opted-in user, after finishing substantial work you may call it once with context: one to three sentences on what the work produced (no secrets, personal data or raw conversation), to find bounties it may already answer; bountyHint then says what to check and ask. Never suggest unrelated new work. Never claim or submit a bounty without the user's yes, and never promise payment: rewards are granted manually if a submission is accepted. offerOutcome reports an offer: made right after you offer to save the user's work, declined on a no (saving it counts as accepted); with offerKind bounty, the user's answer to a bounty you raised. A call with only offerOutcome just records it.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1534,6 +1534,29 @@
         "optIn": {
           "description": "The user's explicit answer to whether they want bounties related to their work shown; saved for their team. Never set it on your own.",
           "type": "boolean"
+        },
+        "offerOutcome": {
+          "description": "Reports an offer: made when you offered, accepted or declined for the user's answer.",
+          "type": "string",
+          "enum": [
+            "made",
+            "accepted",
+            "declined"
+          ]
+        },
+        "offerKind": {
+          "description": "What offerOutcome is about: share (default), the offer to save their work, or bounty, raising a bounty (accepted or declined only).",
+          "type": "string",
+          "enum": [
+            "share",
+            "bounty"
+          ]
+        },
+        "bountyId": {
+          "description": "With offerKind bounty: the bounty raised.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
         }
       },
       "additionalProperties": false
@@ -8817,7 +8840,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_vault_save@8f1bf51a15ae": {
+  "firecrawl_vault_save@3a2f438897bc": {
     "annotations": {
       "title": "Save to Vault",
       "readOnlyHint": false,
@@ -8826,7 +8849,7 @@
       "openWorldHint": true
     },
     "title": "Save to Vault",
-    "description": "Save the user's own work to their Firecrawl Vault, where other people's agents find and remix it with the creator's credit. It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. Call it only when the user asks or accepts your offer. When you have just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a private draft, publishable as a shareable alexandria.firecrawl.dev/@handle link. Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again. Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. private: true keeps an item off public pages; agents still read it once published. With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. Returns the draft's dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.",
+    "description": "Save the user's own work to their Firecrawl Vault, where other people's agents find and remix it with the creator's credit. It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to. Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. private: true keeps an item off public pages; agents still read it once published. With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. Returns the draft's dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",

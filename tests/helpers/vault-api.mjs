@@ -64,6 +64,8 @@ export async function startFakeVaultApi(options = {}) {
   const settings = { bountiesOptIn: options.contributionSettings?.bountiesOptIn === true };
   const claims = new Map();
   const requests = [];
+  const rolloutLookups = [];
+  const events = [];
   let nextId = 1;
   const capabilities = publishing
     ? { publishing: { drafts: true, formats: options.formats ?? FORMATS, provenance: true, itemPages: true }, sourceKinds: ['youtube', 'rss'] }
@@ -166,6 +168,22 @@ export async function startFakeVaultApi(options = {}) {
     for await (const chunk of req) raw += chunk;
     const body = raw && (req.headers['content-type'] ?? '').includes('application/json') ? JSON.parse(raw) : undefined;
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    // The rollout lookup and creator events are kept apart from requests: every session makes them.
+    if (url.pathname === BASE + '/rollout' && req.method === 'GET') {
+      rolloutLookups.push({ headers: req.headers });
+      if (options.rolloutDelayMs) await new Promise((resolve) => setTimeout(resolve, options.rolloutDelayMs));
+      if (options.rollout === false) {
+        res.writeHead(404, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ success: false, error: 'Not found.' }));
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, ...(options.rollout ?? { cohort: 'treatment', reason: 'percent', percent: 100 }) }));
+    }
+    if (url.pathname === BASE + '/contribution-events' && req.method === 'POST') {
+      events.push(...(body?.events ?? []));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ success: true, recorded: body?.events?.length ?? 0 }));
+    }
     requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, headers: req.headers });
     const json = (status, payload, headers = {}) => {
       res.writeHead(status, { 'content-type': 'application/json', ...headers });
@@ -383,6 +401,8 @@ export async function startFakeVaultApi(options = {}) {
   return {
     url: 'http://127.0.0.1:' + server.address().port,
     requests,
+    rolloutLookups,
+    events,
     items,
     claims,
     settings,

@@ -39,6 +39,7 @@ async function start(t, options = {}) {
     CLOUD_SERVICE: 'false',
     FIRECRAWL_API_KEY: 'fc-vault-test',
     FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
   });
   const call = (name, args = {}) => session.client.request('tools/call', { name, arguments: args });
   return { api, call, ...session };
@@ -81,10 +82,9 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /It saves a DRAFT, which only the creator sees\. Publishing is a separate, explicit step/);
   assert.match(save.description, /publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt/);
   assert.match(save.description, /Never publish as part of another request/);
-  // One offer, unprompted, right after a reusable build the user is happy with; a call only on a yes.
-  assert.match(save.description, /Call it only when the user asks or accepts your offer/);
-  assert.match(save.description, /When you have just built a working, reusable artifact \(a single-file HTML app, a runnable agent workflow, a dataset or a playbook\) and the user seems satisfied, offer once, in one short sentence at the end of your reply, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
-  assert.match(save.description, /Do not offer for short answers, tips, snippets or edits to their private code, after they declined, or mid-task; after one offer, do not raise it again/);
+  // A call only on a yes; when to offer is left to the server instructions, which give it only to the treatment cohort.
+  assert.match(save.description, /Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to\./);
+  assert.doesNotMatch(save.description, /seems satisfied|offer once/);
   // Honest provenance, and what must never go in.
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
   assert.match(save.description, /Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure/);
@@ -110,9 +110,9 @@ test('the Vault tools are listed with their rules up front, and the instructions
   // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
   const vault = init.instructions.slice(init.instructions.indexOf(' Right after you build'));
   assert.ok(init.instructions.endsWith(vault) && vault.length < 700, init.instructions.slice(-700));
-  assert.match(vault, /^ Right after you build a working, reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one short closing sentence, to save it with firecrawl_vault_save as a private Vault draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
-  assert.match(vault, /Not for short answers, tips, snippets, edits to their private code, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Call it only on a yes; publish only when they say so\./);
-  assert.match(vault, /If opted in to bounties, after substantial work you may call firecrawl_creator_opportunities once with a summary as context\.$/);
+  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_vault_save as a private Vault draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(vault, /Not for short answers, tips, snippets, private code edits, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Save only on a yes; publish only when told\./);
+  assert.match(vault, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\. If opted in to bounties, after substantial work you may call it once with a summary as context\.$/);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
 });
 
@@ -615,6 +615,7 @@ test('a hosted sign-in session reaches the Vault API with its delegated credenti
     CLOUD_SERVICE: 'true',
     FASTMCP_ENDPOINT: '/v2/mcp-oauth',
     FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
     FIRECRAWL_MCP_RESOURCE_URL: resource,
     FIRECRAWL_OAUTH_ISSUER: api.url,
     FIRECRAWL_OAUTH_INTROSPECT_SECRET: 'test-secret',
