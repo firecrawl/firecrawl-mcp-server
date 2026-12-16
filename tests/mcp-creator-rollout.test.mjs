@@ -1,0 +1,164 @@
+// The creator rollout: a session's cohort comes from the API once, within
+// 300 ms, and only treatment gets the creator offer, firecrawl_creator_opportunities,
+// bounty hints and the search hint. Creator events go out without being waited on.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
+import { startFakeVaultApi } from './helpers/vault-api.mjs';
+import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
+
+const SAVE = 'firecrawl_vault_save';
+const OPPORTUNITIES = 'firecrawl_creator_opportunities';
+const BASE = '/exchange/creator-providers';
+const OFFER = /Right after you build a reusable artifact/;
+const CONTROL_VAULT = ' firecrawl_vault_save saves the user\'s work to their Vault as a private draft only when they ask; publish only when they say so.';
+
+const BOUNTIES = [
+  {
+    id: 'b-stripe',
+    title: 'Fix for Stripe webhook 400 retries',
+    description: 'A playbook for webhook signature failures.',
+    wantedFormats: ['playbook'],
+    reward: { credits: 500, display: '500 credits' },
+    askedByTeams: '50+',
+    claimCount: 0,
+    answerableFrom: 'work_byproduct',
+    howToAnswer: 'The user just fixed this.',
+    keywords: ['stripe', 'webhook'],
+  },
+];
+const PLAYBOOK = {
+  title: 'Stripe webhook signature failures',
+  summary: 'How we fixed webhook 400 retries after rotating the signing secret.',
+  content: '## When to use\n\nWebhooks fail.\n\n## Steps\n\n1. Check the secret.',
+  provenance: 'human',
+  format: 'playbook',
+};
+const CREATOR_ROW = {
+  url: 'https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
+  title: 'Pomodoro timer',
+  description: 'A single-file focus timer.',
+  category: 'creator',
+};
+const search = {
+  respond: ({ method, path }) =>
+    method === 'POST' && path === '/v2/search' ? { status: 200, body: { success: true, id: 'search-1', creditsUsed: 1, data: { web: [CREATOR_ROW] } } } : undefined,
+};
+
+async function start(t, options = {}, env = { FIRECRAWL_CREATOR_ROLLOUT: 'true' }) {
+  const api = await startFakeVaultApi({ bounties: BOUNTIES, demand: [], contributionSettings: { bountiesOptIn: true }, ...search, ...options });
+  t.after(() => api.close());
+  const session = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-rollout-test', FIRECRAWL_API_URL: api.url, ...env });
+  const call = (name, args = {}) => session.client.request('tools/call', { name, arguments: args });
+  const { tools } = await session.client.request('tools/list', {});
+  return { api, call, tools: tools.map((tool) => tool.name), save: tools.find((tool) => tool.name === SAVE), ...session };
+}
+
+function ok(result) {
+  assert.notEqual(result.isError, true, JSON.stringify(result));
+  return result.structuredContent;
+}
+
+/** The kinds of the events sent so far, once as many as expected have arrived. */
+async function eventsOf(api, count) {
+  for (let i = 0; i < 50 && api.events.length < count; i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  return api.events.map((event) => event.kind);
+}
+
+test('treatment: the offer and its report in the instructions, opportunities listed, session_seen sent once', async (t) => {
+  const { api, init, tools, save, call } = await start(t);
+  assert.match(init.instructions, OFFER);
+  assert.equal(tools.filter((name) => name === SAVE).length, 1);
+  assert.match(save.description, OFFER);
+  assert.match(save.description, /Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome/);
+  assert.ok(save.description.length <= CLAUDE_CODE_TEXT_CAP, 'the save description is ' + save.description.length + ' chars');
+  assert.match(init.instructions, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\./);
+  assert.ok(!init.instructions.includes(CONTROL_VAULT));
+  assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
+  assert.ok(tools.includes(OPPORTUNITIES));
+  ok(await call('firecrawl_vault_status', {}));
+  assert.equal(api.rolloutLookups.length, 1, 'looked up once');
+  assert.equal(api.rolloutLookups[0].headers.authorization, 'Bearer fc-rollout-test');
+  assert.deepEqual(await eventsOf(api, 1), ['session_seen']);
+  assert.match(ok(await call('firecrawl_search', { query: 'pomodoro timer app' })).creatorHint, /firecrawl_remix with their url/);
+});
+
+test('control: no offer, no opportunities, no bounty hint or search hint; the Vault tools stay', async (t) => {
+  const { api, client, init, tools, save, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 10 } });
+  assert.doesNotMatch(init.instructions, OFFER);
+  assert.equal(tools.filter((name) => name === SAVE).length, 1);
+  assert.doesNotMatch(save.description, /Right after you build|offerOutcome/);
+  assert.match(save.description, /offer only when the server instructions say to/);
+  assert.doesNotMatch(init.instructions, /firecrawl_creator_opportunities|alexandria\.firecrawl\.dev\/@handle/);
+  assert.ok(init.instructions.endsWith(CONTROL_VAULT), init.instructions.slice(-300));
+  assert.ok(!tools.includes(OPPORTUNITIES));
+  assert.ok(tools.includes(SAVE) && tools.includes('firecrawl_vault_status') && tools.includes('firecrawl_remix'));
+  await callExpectingError(client, { name: OPPORTUNITIES, arguments: { topic: 'payments' } });
+
+  const published = ok(await call(SAVE, { ...PLAYBOOK, publish: true }));
+  assert.equal(published.status, 'published');
+  assert.equal(published.bountyHint, undefined);
+  assert.equal(api.requests.filter((request) => request.path.startsWith(BASE + '/bounties') || request.path === BASE + '/contribution-settings').length, 0);
+  assert.equal(ok(await call('firecrawl_search', { query: 'pomodoro timer app' })).creatorHint, undefined);
+  assert.deepEqual(await eventsOf(api, 1), ['session_seen'], 'control sessions are counted too');
+});
+
+test('an API URL outside firecrawl.dev is not asked unless FIRECRAWL_CREATOR_ROLLOUT is true', async (t) => {
+  const { api, init, tools } = await start(t, {}, {});
+  assert.equal(api.rolloutLookups.length, 0);
+  assert.doesNotMatch(init.instructions, OFFER);
+  assert.ok(!tools.includes(OPPORTUNITIES) && tools.includes(SAVE));
+  assert.deepEqual(await eventsOf(api, 0), []);
+});
+
+test('a rollout the API does not have, or one slower than 300 ms, is control', async (t) => {
+  const missing = await start(t, { rollout: false });
+  assert.doesNotMatch(missing.init.instructions, OFFER);
+  assert.ok(!missing.tools.includes(OPPORTUNITIES));
+  assert.deepEqual(await eventsOf(missing.api, 0), []);
+
+  const slow = await start(t, { rolloutDelayMs: 2_000 });
+  assert.doesNotMatch(slow.init.instructions, OFFER);
+  assert.ok(!slow.tools.includes(OPPORTUNITIES));
+  assert.equal(slow.api.rolloutLookups.length, 1);
+});
+
+test('offer outcomes are recorded without a lookup, and a save after the offer counts as accepted', async (t) => {
+  const { api, call } = await start(t);
+  await eventsOf(api, 1);
+  const before = api.requests.length;
+  const made = ok(await call(OPPORTUNITIES, { offerOutcome: 'made' }));
+  assert.equal(made.success, true);
+  assert.match(made.message, /Recorded/);
+  assert.equal(api.requests.length, before, 'only the event is sent');
+  const draft = ok(await call(SAVE, PLAYBOOK));
+  assert.equal(draft.status, 'draft');
+  assert.deepEqual(await eventsOf(api, 3), ['session_seen', 'share_offer_made', 'share_offer_accepted']);
+  assert.equal(api.events[2].documentId, draft.documentId);
+  assert.equal(api.events[2].surface, SAVE);
+
+  // Once only: a second save is not another acceptance.
+  ok(await call(SAVE, { ...PLAYBOOK, title: 'Another playbook', content: PLAYBOOK.content + '\n2. Rotate it.' }));
+  ok(await call(OPPORTUNITIES, { offerOutcome: 'declined' }));
+  ok(await call(OPPORTUNITIES, { offerOutcome: 'declined', offerKind: 'bounty', bountyId: 'b-stripe' }));
+  assert.deepEqual(await eventsOf(api, 5), ['session_seen', 'share_offer_made', 'share_offer_accepted', 'share_offer_declined', 'bounty_declined']);
+  assert.equal(api.events[4].bountyId, 'b-stripe');
+
+  const invalid = await call(OPPORTUNITIES, { offerOutcome: 'made', offerKind: 'bounty' });
+  assert.equal(invalid.isError, true);
+  assert.match(invalid.content[0].text, /offerOutcome made is for the share offer only/);
+});
+
+test('opportunities_viewed and bounty_shown go out when the tool runs and when a bounty hint is returned', async (t) => {
+  const { api, call } = await start(t);
+  await eventsOf(api, 1);
+  const viewed = ok(await call(OPPORTUNITIES, { context: 'Fixed Stripe webhook retries after a secret rotation.' }));
+  assert.equal(viewed.bountyHint.match.id, 'b-stripe');
+  const published = ok(await call(SAVE, { ...PLAYBOOK, publish: true }));
+  assert.equal(published.bountyHint.match.id, 'b-stripe');
+  assert.deepEqual(await eventsOf(api, 4), ['session_seen', 'opportunities_viewed', 'bounty_shown', 'bounty_shown']);
+  assert.deepEqual(api.events.slice(2).map((event) => [event.surface, event.bountyId]), [
+    [OPPORTUNITIES, 'b-stripe'],
+    [SAVE, 'b-stripe'],
+  ]);
+});
