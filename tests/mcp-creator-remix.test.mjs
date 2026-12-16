@@ -280,7 +280,7 @@ test('creator rows in data.web pass through firecrawl_search with a hint, and on
   assert.deepEqual(result.data.web[1], { ...CREATOR_ROW, source: 'web', position: 2 });
   assert.match(result.creatorHint, /category "creator"/);
   assert.match(result.creatorHint, /firecrawl_remix with their url/);
-  assert.match(result.creatorHint, /firecrawl_search_feedback, and list any that no longer work in staleResults/);
+  assert.match(result.creatorHint, /Rate them with firecrawl_feedback \(endpoint search, jobId the id of this result\), and list any that no longer work in missingContent\./);
 
   const without = await start(t, searchApi([plain]));
   const none = ok(await without.call('firecrawl_search', { query: 'pomodoro timer app' }));
@@ -308,7 +308,9 @@ test('firecrawl_search_feedback reports stale results as missingContent entries'
   assert.match(tooMany.error, /at most 20/);
   assert.equal(feedback.length, 1, 'an over-long submission is not sent');
   const { tools } = await client.request('tools/list', {});
-  assert.ok(tools.find((tool) => tool.name === 'firecrawl_search_feedback').inputSchema.properties.staleResults);
+  // Where firecrawl_feedback is served it is the one feedback tool listed; the earlier name still takes staleResults.
+  assert.ok(tools.some((tool) => tool.name === 'firecrawl_feedback'));
+  assert.ok(!tools.some((tool) => tool.name === 'firecrawl_search_feedback'));
 });
 
 test('vault status shows agent opens and remixes apart from search impressions, and leaves them out where the API has none', async (t) => {

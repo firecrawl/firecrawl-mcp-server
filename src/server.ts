@@ -2349,7 +2349,12 @@ Returns result groups in \`data\` and an operation \`id\`.
             !isLocalKeylessStartup() &&
             hasCredential(session) &&
             (hooks.toolFilter?.(REMIX_TOOL) ?? true),
-          feedback: config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true),
+          // The one feedback tool listed: firecrawl_feedback rates searches where it is served.
+          feedback: alexandriaFeedbackAvailable()
+            ? ('firecrawl_feedback' as const)
+            : config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true)
+              ? ('firecrawl_search_feedback' as const)
+              : undefined,
         };
         // The hint is added after fitting, so the budget leaves room for it.
         const hintRoom = (creatorSearchHint(shown, hintTools)?.length ?? 0) * 2;
