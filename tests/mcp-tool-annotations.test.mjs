@@ -43,8 +43,8 @@ test('state-changing tools list idempotentHint to a 2.x SDK client', async (t) =
     assert.equal(annotations[name].idempotentHint, idempotent, `${name} idempotentHint`);
     assert.equal(annotations[name].readOnlyHint, READ_ONLY.has(name), `${name} readOnlyHint`);
   }
-  for (const name of ['firecrawl_feedback', 'firecrawl_search_feedback']) {
-    assert.ok(annotations[name], `${name} is listed`);
-    assert.equal(annotations[name].idempotentHint, undefined, `${name} states no idempotentHint`);
-  }
+  assert.ok(annotations.firecrawl_feedback, 'firecrawl_feedback is listed');
+  assert.equal(annotations.firecrawl_feedback.idempotentHint, undefined, 'firecrawl_feedback states no idempotentHint');
+  // firecrawl_feedback rates searches too, so the search-only name is not listed beside it.
+  assert.equal(annotations.firecrawl_search_feedback, undefined, 'firecrawl_search_feedback is not listed');
 });
