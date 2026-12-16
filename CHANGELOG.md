@@ -5,8 +5,11 @@
 ### Added
 
 - A keyed `firecrawl_scrape` of a URL names an Alexandria provider for the page's site in `agent_hints`, when one covers it, with the `alexandria_library_search` call that lists its capabilities and the `alexandria_library_read` call that runs one, or the `firecrawl_find_tools` and `firecrawl_scrape` calls on a surface whose `toolFilter` leaves either library tool out. The lookup runs beside the scrape, sends only the host to `/exchange/skills/resolve`, is cached per credential and host for 10 minutes, and is dropped when it is not back within 500 ms of the scrape starting. `domainTools`, `lockdown` and `zeroDataRetention` skip it. The stdio and local HTTP server turn it on against the Firecrawl cloud; embedders opt in with the `scrapeProviderHints` option. The scrape output schema now declares `agent_hints`.
+- `shopping_search` takes an optional `condition` (`new` or `used`) on a product search, passed to `products/search` as given. A call without it sends the same request as before. When the provider cannot apply it to the query or language, its refusal reaches the agent as written.
 
 ### Changed
+
+- `firecrawl_feedback` is the one feedback tool listed. It takes `valuableResults` (the `{source, position}` stamped on each search result) for `endpoint: "search"`, and its description gives the search rating rules. Where it is registered, `firecrawl_search_feedback` is no longer listed in `tools/list` and still answers calls by that name exactly as before; a server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` still lists it. `firecrawl_search`'s output schema no longer names a feedback tool. A search rating sent to `firecrawl_feedback` with an empty or missing `jobId` is answered with `success: false` and where the ID comes from, as `firecrawl_search_feedback` answers an empty `searchId`, instead of being refused as invalid arguments.
 
 - `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
 

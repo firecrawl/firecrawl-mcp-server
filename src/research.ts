@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { type ContentResult, type McpRuntime, UserError } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
-import { relayBadRequest } from './tool-helpers';
+import { type IndexRefusalContext, relayIndexRefusal } from './tool-helpers';
 import {
   deprecatedToolOutputSchema,
   researchPaperOutputSchema,
@@ -45,6 +45,10 @@ type ClientLike = {
 type GetClient = (session?: SessionData) => unknown;
 
 const BASE = '/v2/search/research';
+
+function researchRefusal(tool: string): IndexRefusalContext {
+  return { tool, subject: 'Research Index request', noun: 'request' };
+}
 
 /** Append a value (or repeated array values) to a URLSearchParams instance. */
 function appendParam(
@@ -175,9 +179,11 @@ function fmtHits(results?: PaperHit[]): string {
  * The research API answers a paper ID it does not know with 404, which the
  * HTTP client raises as a bare "Request failed with status code 404". Inspect
  * and read report it as a paper that was not found, as their output schemas
- * describe, so the agent learns the ID is wrong. Null means not found.
+ * describe, so the agent learns the ID is wrong. Null means not found. Any
+ * other refusal reaches the agent with the API's own message and code.
  */
 async function paperRequest<T>(
+  tool: string,
   request: () => Promise<{ data: T }>
 ): Promise<{ data: T } | null> {
   try {
@@ -192,7 +198,7 @@ async function paperRequest<T>(
       response.data.code === 'NOT_FOUND' &&
       response.data.error === 'paper metadata not found'
     ) return null;
-    throw error;
+    relayIndexRefusal(error, researchRefusal(tool));
   }
 }
 
@@ -595,10 +601,17 @@ Returns ranked papers with canonical IDs, titles, authors, abstracts, and full-t
       appendParam(params, 'to', to);
       appendParam(params, 'sort', sort);
       const client = getClient(session) as ClientLike;
-      const res = await client.http.get<{ results?: PaperHit[] }>(
-        withQuery(`${BASE}/papers`, params),
-        originHeaders(requestOrigin(mcpClient, session))
-      );
+      const res = await client.http
+        .get<{ results?: PaperHit[] }>(
+          withQuery(`${BASE}/papers`, params),
+          originHeaders(requestOrigin(mcpClient, session))
+        )
+        .catch((error: unknown) =>
+          relayIndexRefusal(
+            error,
+            researchRefusal('firecrawl_research_search_papers')
+          )
+        );
       const results = res.data?.results ?? [];
       return withStructured(fmtHits(results), { results });
     },
@@ -631,7 +644,7 @@ Retrieve canonical metadata for one paper ID, such as an arXiv, PMC, PMID, or DO
     ): Promise<ContentResult> => {
       const { paperId } = args as { paperId: string };
       const client = getClient(session) as ClientLike;
-      const res = await paperRequest(() =>
+      const res = await paperRequest('firecrawl_research_inspect_paper', () =>
         client.http.get<{ paper?: PaperHit }>(
           `${BASE}/papers/${encodeURIComponent(paperId)}`,
           originHeaders(requestOrigin(mcpClient, session))
@@ -692,17 +705,24 @@ Returns ranked candidates and the evaluated pool size.
       if (rerank != null) appendParam(params, 'rerank', rerank);
       appendParam(params, 'anchor', anchors);
       const client = getClient(session) as ClientLike;
-      const res = await client.http.get<{
-        results?: PaperHit[];
-        poolSize?: number;
-        note?: string | null;
-      }>(
-        withQuery(
-          `${BASE}/papers/${encodeURIComponent(primary)}/similar`,
-          params
-        ),
-        originHeaders(requestOrigin(mcpClient, session))
-      );
+      const res = await client.http
+        .get<{
+          results?: PaperHit[];
+          poolSize?: number;
+          note?: string | null;
+        }>(
+          withQuery(
+            `${BASE}/papers/${encodeURIComponent(primary)}/similar`,
+            params
+          ),
+          originHeaders(requestOrigin(mcpClient, session))
+        )
+        .catch((error: unknown) =>
+          relayIndexRefusal(
+            error,
+            researchRefusal('firecrawl_research_related_papers')
+          )
+        );
       const results = res.data?.results ?? [];
       const poolSize = res.data?.poolSize ?? 0;
       const note = res.data?.note ? `\nnote: ${res.data.note}` : '';
@@ -775,7 +795,7 @@ Returns matching passages, full-text availability status (\`indexed\`, \`not_lic
       appendParam(params, 'k', k);
       if (offset != null) appendParam(params, 'offset', offset);
       const client = getClient(session) as ClientLike;
-      const res = await paperRequest(() =>
+      const res = await paperRequest('firecrawl_research_read_paper', () =>
         client.http.get<ReadPaperPayload>(
           withQuery(`${BASE}/papers/${encodeURIComponent(paperId)}`, params),
           originHeaders(requestOrigin(mcpClient, session))
@@ -856,7 +876,12 @@ Not for free-text questions, topics, diseases, or lists of proteins (use firecra
           withQuery(`${BASE}/proteins`, params),
           originHeaders(requestOrigin(mcpClient, session))
         )
-        .catch(relayBadRequest);
+        .catch((error: unknown) =>
+          relayIndexRefusal(
+            error,
+            researchRefusal('firecrawl_research_lookup_protein')
+          )
+        );
       return withStructured(fmtProteinLookup(protein, res.data), res.data);
     },
   });

@@ -218,3 +218,75 @@ test('a refusal from the route reaches the agent with its code and retryable', a
   const extras = events.find((event) => event.status === 'error').error.extras;
   assert.deepEqual([extras.code, extras.retryable], ['provider_unavailable', true]);
 });
+
+test('empty strict-mode default placeholders are stripped while real URL validation stays intact', async (t) => {
+  const api = await startApi(t);
+  const client = await connect(t, { apiUrl: api.url });
+
+  const searchResult = await client.callTool({
+    name: 'jobs_search',
+    arguments: {
+      query: 'data engineer',
+      location: '',
+      company: '   ',
+      url: '',
+      urls: [],
+      cursor: '',
+      provider: '',
+    },
+  });
+  assert.notEqual(searchResult.isError, true, JSON.stringify(searchResult));
+  assert.deepEqual(api.calls[0].options, { query: 'data engineer' });
+
+  const postingUrl = 'https://boards.greenhouse.io/example/jobs/1234567';
+  const urlResult = await client.callTool({
+    name: 'jobs_search',
+    arguments: {
+      url: postingUrl,
+      query: '',
+      location: '',
+      company: '',
+      urls: [],
+      cursor: '',
+      provider: '',
+    },
+  });
+  assert.notEqual(urlResult.isError, true, JSON.stringify(urlResult));
+  assert.deepEqual(api.calls[1].options, { url: postingUrl });
+
+  const bothReal = await client.callTool({
+    name: 'jobs_search',
+    arguments: {
+      url: postingUrl,
+      urls: ['https://jobs.ashbyhq.com/example/9a8b'],
+    },
+  });
+  assert.notEqual(bothReal.isError, true, JSON.stringify(bothReal));
+  assert.deepEqual(api.calls[2].options, {
+    url: postingUrl,
+    urls: ['https://jobs.ashbyhq.com/example/9a8b'],
+  });
+
+  const invalidUrl = await client.callTool({
+    name: 'jobs_search',
+    arguments: { query: 'data engineer', url: 'not a url', urls: [] },
+  });
+  assert.equal(invalidUrl.isError, true);
+  assert.match(invalidUrl.content[0].text, /url: Invalid URL/);
+
+  const invalidUrls = await client.callTool({
+    name: 'jobs_search',
+    arguments: { query: 'data engineer', url: '', urls: ['not a url'] },
+  });
+  assert.equal(invalidUrls.isError, true);
+  assert.match(invalidUrls.content[0].text, /urls\.0: Invalid URL/);
+
+  const allEmpty = await client.callTool({
+    name: 'jobs_search',
+    arguments: { query: '', location: '', company: '', url: '', urls: [], cursor: '', provider: '' },
+  });
+  assert.equal(allEmpty.isError, true);
+  assert.match(allEmpty.content[0].text, /Give query \(a role or keywords\), company \(a name or domain\), or a posting url or urls/);
+
+  assert.equal(api.calls.length, 3);
+});

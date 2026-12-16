@@ -1,4 +1,5 @@
 import { UserError } from './mcp/runtime.js';
+import { CoreHttpError } from './core-http-error.js';
 import { z } from 'zod';
 import { searchSourceSchema, hasAlexandria, ALEXANDRIA_READ_TOOL, ALEXANDRIA_LIBRARY_TOOL, ALEXANDRIA_SOURCES_ALWAYS_ON, executeToolCall, type AlexandriaTools } from './alexandria';
 import { MCP_CONNECTION_GUIDE_URL } from './recovery.js';
@@ -304,6 +305,95 @@ export function relayBadRequest(error: unknown): never {
   throw new UserError(message, { status: 400, error: message });
 }
 
+type RefusalResponse = {
+  status?: number;
+  data?: { error?: unknown; code?: unknown } | string;
+  headers?: Record<string, unknown> & { get?: (name: string) => unknown };
+};
+
+/** The seconds a Retry-After header asks for, given as seconds or as an HTTP date. */
+function retryAfterHeader(
+  headers: RefusalResponse['headers']
+): number | undefined {
+  const raw = headers?.get?.('retry-after') ?? headers?.['retry-after'];
+  const value =
+    typeof raw === 'string'
+      ? raw.trim()
+      : typeof raw === 'number'
+        ? String(raw)
+        : '';
+  if (/^\d+$/.test(value)) return Number(value) > 0 ? Number(value) : undefined;
+  const at = Date.parse(value);
+  return Number.isNaN(at)
+    ? undefined
+    : Math.max(1, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** How an index tool names itself and its request in a relayed refusal. */
+export interface IndexRefusalContext {
+  /** The tool the agent called, named in the rate-limit guidance. */
+  tool: string;
+  /** The request as a noun phrase, such as "Government Index search". */
+  subject: string;
+  /** The request in one word, such as "search", for the timeout guidance. */
+  noun: string;
+}
+
+/**
+ * Relays an index endpoint's refusal other than a 400 or 401 with the API's
+ * own message and code, the wait a Retry-After header asks for, and what the
+ * agent should do next. A 400 keeps relayBadRequest's text; a 401 and an error
+ * without an HTTP answer are rethrown unchanged.
+ */
+export function relayIndexRefusal(
+  error: unknown,
+  { tool, subject, noun }: IndexRefusalContext
+): never {
+  const response = (error as { response?: RefusalResponse } | undefined)
+    ?.response;
+  const status = response?.status;
+  if (
+    typeof status !== 'number' ||
+    status < 400 ||
+    status === 400 ||
+    status === 401
+  ) {
+    relayBadRequest(error);
+  }
+  const data =
+    typeof response?.data === 'object' && response.data !== null
+      ? response.data
+      : {};
+  const apiMessage =
+    typeof data.error === 'string' && data.error.trim()
+      ? data.error.trim()
+      : undefined;
+  const code = typeof data.code === 'string' ? data.code : undefined;
+  const retryAfter = retryAfterHeader(response?.headers);
+  const parts = [
+    apiMessage ??
+      (status === 504
+        ? `The ${subject} timed out upstream.`
+        : `The Firecrawl API could not complete this ${subject}.`),
+    `(HTTP ${status}${code ? `, ${code}` : ''})`,
+  ];
+  if (retryAfter !== undefined)
+    parts.push(`Retry after ${retryAfter} seconds.`);
+  if (status === 429) {
+    parts.push(
+      retryAfter !== undefined
+        ? `Do not call ${tool} again before then: calls in the meantime are refused the same way.`
+        : `Do not keep calling ${tool}: calls are refused the same way until the limit resets.`,
+      'Continue with other sources, or tell the user the limit was reached.'
+    );
+  } else if (status === 504) {
+    parts.push(
+      `One later retry of the same ${noun} is reasonable; if it times out again, continue with other sources.`
+    );
+  }
+  throw new CoreHttpError(parts.join(' '), status, code);
+}
+
 // Exchange errors arrive as {success:false, error, code?, chargeId?} with the
 // upstream status (403 without the team flag, 402/409 once billing lands, 5xx
 // when the Exchange is unreachable). Relay the message, code, and any chargeId
@@ -524,7 +614,7 @@ async function postSearchWithDiscoveryFallback(
 export const SEARCH_RESULT_SOURCES = ['web', 'images', 'news'] as const;
 
 // Stamp each search result with its `source` and 1-indexed `position` so the
-// model can copy both straight into `firecrawl_search_feedback.valuableResults`
+// model can copy both straight into search feedback's `valuableResults`
 // without counting array elements (miscounts silently corrupt feedback data).
 // Results come back grouped and each group is numbered from 1 independently, so
 // the position alone does not identify a result — always carry the source with

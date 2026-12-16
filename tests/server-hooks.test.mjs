@@ -779,6 +779,19 @@ async function startStdioEmbedder(t, hooksSource) {
 
 const FEEDBACK_TOOLS = ['firecrawl_search_feedback', 'firecrawl_feedback'];
 
+// firecrawl_feedback is the one feedback tool listed; firecrawl_search_feedback
+// is registered beside it, unlisted, and still answers by name.
+async function assertFeedbackTools({ names, request }) {
+  assert.ok(names.includes('firecrawl_feedback'), 'firecrawl_feedback');
+  assert.equal(names.includes('firecrawl_search_feedback'), false, 'firecrawl_search_feedback');
+  const answered = await request(3, 'tools/call', {
+    name: 'firecrawl_search_feedback',
+    arguments: { searchId: '', rating: 'good' },
+  });
+  assert.equal(answered.structuredContent.success, false);
+  assert.match(answered.structuredContent.error, /^No search was rated, because searchId is empty\./);
+}
+
 test('stdio embedders can register resources with content metadata and tools with icons', async (t) => {
   const client = await startStdioEmbedder(t, `{
     registerResources: ({ addResource }) => addResource({
@@ -802,19 +815,17 @@ test('stdio embedders can register resources with content metadata and tools wit
 });
 
 test('a stdio embedder authenticating through authenticate lists the feedback tools', async (t) => {
-  const { names } = await startStdioEmbedder(
+  await assertFeedbackTools(await startStdioEmbedder(
     t,
     `{ authenticate: async () => ({ authType: 'api-key', firecrawlApiKey: 'fc-embedded' }) }`
-  );
-  for (const name of FEEDBACK_TOOLS) assert.ok(names.includes(name), name);
+  ));
 });
 
 test('a stdio embedder supplying credentials through outboundRequest lists the feedback tools', async (t) => {
-  const { names } = await startStdioEmbedder(
+  await assertFeedbackTools(await startStdioEmbedder(
     t,
     `{ outboundRequest: () => ({ credential: 'fc-per-request' }) }`
-  );
-  for (const name of FEEDBACK_TOOLS) assert.ok(names.includes(name), name);
+  ));
 });
 
 test('a keyless session on a hooked stdio embedder neither lists nor runs the feedback tools', async (t) => {
