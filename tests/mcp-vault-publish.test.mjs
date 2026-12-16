@@ -82,9 +82,8 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /It saves a DRAFT, which only the creator sees\. Publishing is a separate, explicit step/);
   assert.match(save.description, /publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt/);
   assert.match(save.description, /Never publish as part of another request/);
-  // A call only on a yes; when to offer is left to the server instructions, which give it only to the treatment cohort.
-  assert.match(save.description, /Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to\./);
-  assert.doesNotMatch(save.description, /seems satisfied|offer once/);
+  // The treatment cohort's description carries the offer too, for clients that cut server instructions short; a call only on a yes.
+  assert.match(save.description, /Call it only when the user asks or says yes to your offer\. Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task\. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome\./);
   // Honest provenance, and what must never go in.
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
   assert.match(save.description, /Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure/);

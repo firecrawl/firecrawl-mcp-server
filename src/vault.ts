@@ -720,10 +720,10 @@ const saveParameters = z
 
 type SaveArgs = z.infer<typeof saveParameters>;
 
-const SAVE_DESCRIPTION =
+const saveDescription = (when: string) =>
   'Save the user\'s own work to their Firecrawl Vault, where other people\'s agents find and remix it with the creator\'s credit. ' +
   'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. ' +
-  'Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to. ' +
+  when +
   'Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. ' +
   'State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. ' +
   'An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. ' +
@@ -731,6 +731,13 @@ const SAVE_DESCRIPTION =
   'With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. ' +
   'Returns the draft\'s dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. ' +
   'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.';
+const SAVE_DESCRIPTION = saveDescription('Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to. ');
+// For the creator treatment cohort: the offer, here too because some clients cut server instructions short.
+const OFFER_SAVE_DESCRIPTION = saveDescription(
+  'Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable ' +
+    ALEXANDRIA_HOST +
+    `/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with ${OPPORTUNITIES_TOOL} offerOutcome. `
+);
 
 const STATUS_DESCRIPTION =
   'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
@@ -1056,7 +1063,8 @@ function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined
 
 /**
  * The creator cohort of a session's credential, looked up within 300 ms and kept for 15 minutes.
- * An error or a timeout means control, retried after a minute.
+ * An error or a timeout means control, retried after a minute. A stdio session is authenticated
+ * once, so it keeps the cohort it opened with, matching the instructions it was sent.
  */
 export function creatorRollout(api: VaultApiConfig): (session: SessionData | undefined) => Promise<CreatorCohort> {
   const cache = new Map<string, { cohort: Promise<CreatorCohort>; until: number }>();
@@ -1271,7 +1279,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
     if (Date.now() - madeAt < OFFER_WINDOW_MS) sendCreatorEvents(api, session, [{ kind: 'share_offer_accepted', surface: VAULT_SAVE_TOOL, documentId }]);
   };
 
-  server.addTool({
+  const saveTool: Parameters<typeof server.addTool>[0] = {
     name: VAULT_SAVE_TOOL,
     annotations: {
       title: 'Save to Vault',
@@ -1413,7 +1421,10 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       }
       return finish(saveResult(vault, response as Json, { created: false, askedToPublish: a.publish === true, severalVaults, model: a.builtWith?.model }));
     },
-  });
+  };
+  // One definition per cohort: only treatment's description carries the offer.
+  server.addTool({ ...saveTool, canAccess: (session) => !treated(session) });
+  server.addTool({ ...saveTool, description: OFFER_SAVE_DESCRIPTION, canAccess: treated });
 
   server.addTool({
     name: VAULT_STATUS_TOOL,
@@ -1611,8 +1622,13 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
           throw new UserError(message, { success: false, code: 'invalid_arguments', message });
         }
         if (kind === 'share') {
-          if (a.offerOutcome === 'made') offersMade.set(key, Date.now());
-          else offersMade.delete(key);
+          offersMade.delete(key);
+          if (a.offerOutcome === 'made') {
+            const now = Date.now();
+            for (const [other, at] of offersMade) if (now - at >= OFFER_WINDOW_MS) offersMade.delete(other);
+            if (offersMade.size >= OPT_IN_CACHE_SIZE) offersMade.delete(offersMade.keys().next().value as string);
+            offersMade.set(key, now);
+          }
         }
         sendCreatorEvents(api, session, [
           { kind: kind + (kind === 'share' ? '_offer_' : '_') + a.offerOutcome, surface: OPPORTUNITIES_TOOL, bountyId: kind === 'bounty' ? a.bountyId : undefined },

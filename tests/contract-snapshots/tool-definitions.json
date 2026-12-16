@@ -9177,6 +9177,343 @@
       "additionalProperties": false
     }
   },
+  "firecrawl_vault_save@ff280aea5989": {
+    "annotations": {
+      "title": "Save to Vault",
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true
+    },
+    "title": "Save to Vault",
+    "description": "Save the user's own work to their Firecrawl Vault, where other people's agents find and remix it with the creator's credit. It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria.firecrawl.dev/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome. Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. private: true keeps an item off public pages; agents still read it once published. With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. Returns the draft's dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "vault": {
+          "description": "The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "documentId": {
+          "description": "An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "title": {
+          "description": "Title, required for a new item.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "content": {
+          "description": "The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most 250,000 characters, or 256 KB for an app.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 262144,
+          "pattern": "\\S"
+        },
+        "summary": {
+          "description": "Two or three sentences on what it covers; shown in listings and to agents deciding whether to read it.",
+          "type": "string",
+          "maxLength": 1000
+        },
+        "tags": {
+          "description": "Topics, to help agents find it.",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "format": {
+          "description": "How the piece is structured; article when left out. article: an essay, post or explainer in prose under headings; research_brief: one question, the findings, the evidence and method behind them, and the sources; dataset: structured rows (a Markdown table, CSV or JSON) with what each column means, what is covered and how it was collected; playbook: how to get something done: when to use it, what is needed, numbered steps and pitfalls; faq: questions as headings, each with a direct answer; notes: working notes or a short observation, lightly structured; app: an interactive single-file app: one self-contained HTML document that runs with no external network, at most 256 KB; workflow: instructions an agent can run, in Markdown under Goal, Inputs, Steps and Output headings. firecrawl_vault_status with formats: true returns the sections and a starter skeleton for each.",
+          "type": "string",
+          "enum": [
+            "article",
+            "research_brief",
+            "dataset",
+            "playbook",
+            "faq",
+            "notes",
+            "app",
+            "workflow"
+          ]
+        },
+        "provenance": {
+          "description": "Who wrote it, stated truthfully and required for a new item: human (the user wrote it), ai_assisted (the user and an AI wrote it together) or ai_generated (an AI wrote it). Agents see this. Ask the user when unsure.",
+          "type": "string",
+          "enum": [
+            "human",
+            "ai_assisted",
+            "ai_generated"
+          ]
+        },
+        "sources": {
+          "description": "The works the piece draws on, as {url, title}. Needed to publish anything AI-generated; include what was really used, never invented links.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": {
+                "type": "string",
+                "description": "Where the source can be read."
+              },
+              "title": {
+                "description": "Its title.",
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "url"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "contentType": {
+          "description": "What content is written in; markdown when left out, html for an app. csv or json suit a dataset.",
+          "type": "string",
+          "enum": [
+            "markdown",
+            "txt",
+            "csv",
+            "json",
+            "html"
+          ]
+        },
+        "private": {
+          "description": "true keeps the item off public pages and gives it no public link; once published, agents still read it through Firecrawl under the creator's policy. It does not make sensitive material safe to save.",
+          "type": "boolean"
+        },
+        "slug": {
+          "description": "The item's address within the Vault; made from the title when left out, and fixed once the item has been published.",
+          "type": "string",
+          "maxLength": 96,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "url": {
+          "description": "Where the piece is also published, if it is, as its canonical link.",
+          "type": "string"
+        },
+        "builtWith": {
+          "description": "The model and agent app it was built with. Readers see it, and items that stop working on newer models are ranked down. Fill model with your own model name.",
+          "type": "object",
+          "properties": {
+            "model": {
+              "description": "Your own model name, the one you run as, such as claude-opus-5. null when you do not know it.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "harness": {
+              "description": "The agent app it was built in, such as claude-code or cursor; filled from this connection's client when left out.",
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false
+        },
+        "remixPrompt": {
+          "description": "How another agent should adapt it for a new user: what to ask them and what to change. Given to agents that remix it with firecrawl_remix.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "publish": {
+          "description": "true publishes: the item becomes readable by agents and, unless private, gets a public page. Set it only after the user has seen the title, format, provenance and an excerpt and said to publish. Left out, a new item is a draft and an existing item keeps its state.",
+          "type": "boolean"
+        },
+        "unpublish": {
+          "description": "With documentId, true moves a published item back to draft, hiding it from agents and public pages.",
+          "type": "boolean"
+        },
+        "bountyId": {
+          "description": "An open bounty this item answers, as listed by firecrawl_creator_opportunities. With publish: true, the published item is claimed for and submitted to it for review. Only after the user said yes and saw what is shared.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "contactEmail": {
+          "description": "With bountyId: where the user wants to be reached about the bounty. Ask them.",
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "name": "firecrawl_vault_save",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "false when the call was refused.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "code": {
+          "description": "Machine-readable reason for a refusal: no_vault, vault_required, vault_not_found, drafts_unavailable, editing_unavailable, format_unavailable, duplicate_content, sources_required, format_requirements_not_met, publish_rate_limited, insufficient_scope, or the API's own code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "What happened, in a sentence to pass on to the user.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "On a refusal: {code, status, retryAfterSeconds}."
+        },
+        "requiresAction": {
+          "description": "What the user has to do in the dashboard before this can work, such as accepting the creator agreement."
+        },
+        "requiredScope": {
+          "description": "The permission the credential lacks.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dashboardUrl": {
+          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "draft, published, pending_review or flagged.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault": {
+          "description": "The Vault the item is in: {slug, name}."
+        },
+        "vaults": {
+          "description": "The Vaults of the account, when one has to be chosen or none exists."
+        },
+        "documentId": {
+          "description": "The item's id, for later calls.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "created": {
+          "description": "true when this call created the item.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "item": {
+          "description": "The item as stored: title, slug, status, format, provenance, sources (how many), private, builtWith, builtAt, publicUrl, shareUrl."
+        },
+        "publicUrl": {
+          "description": "The public page of a published item that is not private.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shareUrl": {
+          "description": "The link to share a published item that is not private: https://alexandria.firecrawl.dev/@<creator>/<item>, with a live preview and a remix button.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "shareText": {
+          "description": "A ready-to-post line for X with the title, the model it was built with and shareUrl.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agentPreview": {
+          "description": "What an agent receives for this item: an excerpt, its format, provenance and sources, and the creator's credit and policy."
+        },
+        "similarTo": {
+          "description": "Items already in the Vault that are close to this one: {documentId, title, similarity}."
+        },
+        "duplicateOf": {
+          "description": "On duplicate_content: the item that already holds this content."
+        },
+        "findings": {
+          "description": "What a safety review found, when the item is held."
+        },
+        "problems": {
+          "description": "On format_requirements_not_met: what the format still needs."
+        },
+        "skeleton": {
+          "description": "On format_requirements_not_met: a starter template for the format.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "limit": {
+          "description": "On publish_rate_limited: publishes or draft saves allowed per window.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "window": {
+          "description": "On publish_rate_limited: the window the limit counts.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "warnings": {
+          "description": "Things the user should know about the result."
+        },
+        "nextSteps": {
+          "description": "What to do or offer next."
+        },
+        "bounty": {
+          "description": "With bountyId: {id, status, message}, whether the published item was submitted to the bounty for review."
+        },
+        "bountyHint": {
+          "description": "For a user who opted in to bounties: {match, instructions}, a bounty or demand theme this item may answer, and how to raise it."
+        }
+      },
+      "description": "The saved item and what to do next, or why nothing was saved.",
+      "additionalProperties": false
+    }
+  },
   "firecrawl_vault_status@8c6d37510087": {
     "annotations": {
       "title": "Vault status",

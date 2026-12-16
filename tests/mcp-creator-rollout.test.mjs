@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
 import { startFakeVaultApi } from './helpers/vault-api.mjs';
+import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 
 const SAVE = 'firecrawl_vault_save';
 const OPPORTUNITIES = 'firecrawl_creator_opportunities';
@@ -50,7 +51,7 @@ async function start(t, options = {}, env = { FIRECRAWL_CREATOR_ROLLOUT: 'true' 
   const session = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-rollout-test', FIRECRAWL_API_URL: api.url, ...env });
   const call = (name, args = {}) => session.client.request('tools/call', { name, arguments: args });
   const { tools } = await session.client.request('tools/list', {});
-  return { api, call, tools: tools.map((tool) => tool.name), ...session };
+  return { api, call, tools: tools.map((tool) => tool.name), save: tools.find((tool) => tool.name === SAVE), ...session };
 }
 
 function ok(result) {
@@ -65,8 +66,12 @@ async function eventsOf(api, count) {
 }
 
 test('treatment: the offer and its report in the instructions, opportunities listed, session_seen sent once', async (t) => {
-  const { api, init, tools, call } = await start(t);
+  const { api, init, tools, save, call } = await start(t);
   assert.match(init.instructions, OFFER);
+  assert.equal(tools.filter((name) => name === SAVE).length, 1);
+  assert.match(save.description, OFFER);
+  assert.match(save.description, /Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome/);
+  assert.ok(save.description.length <= CLAUDE_CODE_TEXT_CAP, 'the save description is ' + save.description.length + ' chars');
   assert.match(init.instructions, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\./);
   assert.ok(!init.instructions.includes(CONTROL_VAULT));
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
@@ -79,8 +84,11 @@ test('treatment: the offer and its report in the instructions, opportunities lis
 });
 
 test('control: no offer, no opportunities, no bounty hint or search hint; the Vault tools stay', async (t) => {
-  const { api, client, init, tools, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 10 } });
+  const { api, client, init, tools, save, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 10 } });
   assert.doesNotMatch(init.instructions, OFFER);
+  assert.equal(tools.filter((name) => name === SAVE).length, 1);
+  assert.doesNotMatch(save.description, /Right after you build|offerOutcome/);
+  assert.match(save.description, /offer only when the server instructions say to/);
   assert.doesNotMatch(init.instructions, /firecrawl_creator_opportunities|alexandria\.firecrawl\.dev\/@handle/);
   assert.ok(init.instructions.endsWith(CONTROL_VAULT), init.instructions.slice(-300));
   assert.ok(!tools.includes(OPPORTUNITIES));
