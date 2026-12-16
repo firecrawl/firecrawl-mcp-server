@@ -28,10 +28,11 @@ const JOBS_TIMEOUT_MS = 120_000;
 const JOBS_MAX_LIMIT = 100;
 const JOBS_MAX_URLS = 10;
 const DEFAULT_MAX_CREDITS = 200;
+const EMPTY_STRING_FIELDS = ['query', 'location', 'company', 'url', 'cursor', 'provider'] as const;
 
 const jobsParameters = z.strictObject({
-  query: z.string().max(300).optional().describe('Job title or keywords, e.g. "data engineer". With company, the role to look for there.'),
-  location: z.string().optional().describe('City, region or country, e.g. "Berlin" or "Canada".'),
+  query: z.string().max(300).optional().describe('Job title, e.g. "data engineer". Its words are matched against posting titles as each posting writes them, in its own language; a place goes in location. With company, the role to look for there.'),
+  location: z.string().optional().describe('City, region or country, e.g. "Berlin", "Miami, FL" or "Canada". A place is never taken from query. Without location, postings can come from anywhere, and some job sites then search the United States only, so ask the user where when they want jobs nearby.'),
   remote: z.boolean().optional().describe('true returns remote roles only.'),
   posted_within_days: z.number().int().min(1).max(365).optional().describe('Only postings the board dates within this many days, 1 to 365.'),
   company: z.string().optional().describe("Company name or domain, e.g. \"example.com\". Lists that company's open roles from its own job board."),
@@ -169,6 +170,10 @@ export function registerJobsTools(
     beforeValidate: (args: unknown = {}) => {
       if (isPlain(args)) {
         dropSessionFields(args);
+        for (const field of EMPTY_STRING_FIELDS) {
+          if (typeof args[field] === 'string' && args[field].trim() === '') delete args[field];
+        }
+        if (Array.isArray(args.urls) && args.urls.length === 0) delete args.urls;
         repair(jobsParameters, args);
         if (!Object.keys(args).length) throw new UserError('jobs_search finds job postings. ' + JOBS_POINTER, { code: 'invalid_input', example: JOBS_EXAMPLE });
         checkArguments('jobs_search', jobsParameters, args, JOBS_EXAMPLE);

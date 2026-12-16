@@ -568,19 +568,21 @@ For scientific papers, see [Research Tools](#12-research-tools-firecrawl_researc
 
 **Returns:**
 
-- Search results grouped by source (`data.web`, `data.images`, `data.news`), with optional scraped content, plus an `id` field. Every result carries a `source` and a 1-indexed `position`, numbered from 1 within its own group — copy the pair straight into `firecrawl_search_feedback`'s `valuableResults` rather than counting array elements. Pass that `id` to `firecrawl_search_feedback` after you've used the results to refund 1 credit (search costs 2) and improve search quality.
+- Search results grouped by source (`data.web`, `data.images`, `data.news`), with optional scraped content, plus an `id` field. Every result carries a `source` and a 1-indexed `position`, numbered from 1 within its own group — copy the pair straight into `valuableResults` of the search feedback rather than counting array elements. Pass that `id` to `firecrawl_feedback` as `jobId`, with `endpoint: "search"`, after you've used the results to refund 1 credit (search costs 2) and improve search quality.
 
 **Prompt Example:**
 
 > "Compare remote work stipend policies across tech companies."
 
-### 3b. Search Feedback Tool (`firecrawl_search_feedback`)
+### 3b. Search Feedback (`firecrawl_feedback` with `endpoint: "search"`)
 
-Sends structured feedback on a previous `firecrawl_search` result. The first feedback per search id refunds 1 credit and improves Firecrawl's search quality. Idempotent per search id.
+Sends structured feedback on a previous `firecrawl_search` result: call `firecrawl_feedback` with `endpoint: "search"` and the search's `id` as `jobId`. The first feedback per search id refunds 1 credit and improves Firecrawl's search quality. Idempotent per search id.
 
 **Call this after every search you actually use** (or that didn't help). Bad/partial feedback with `missingContent` is just as valuable as good feedback.
 
-**Opt out:** set `FIRECRAWL_NO_SEARCH_FEEDBACK=1` (or `FIRECRAWL_DISABLE_SEARCH_FEEDBACK=1`) in the environment when starting the MCP server. The `firecrawl_search_feedback` tool will not be registered, so agents can't call it. Team admins can also disable feedback server-side; in that case the tool is registered but always returns `feedbackErrorCode: "TEAM_OPTED_OUT"`.
+**Earlier tool name:** `firecrawl_search_feedback` took the same fields with `searchId` in place of `endpoint` and `jobId`. Where `firecrawl_feedback` is registered it is no longer listed in `tools/list`, and a call by that name still works as before. A server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` lists it as its only feedback tool.
+
+**Opt out:** set `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` and `FIRECRAWL_NO_SEARCH_FEEDBACK=1` (or the `FIRECRAWL_DISABLE_*` forms) in the environment when starting the MCP server, so neither feedback tool is registered. Team admins can also disable feedback server-side; in that case the tool is registered but always returns `feedbackErrorCode: "TEAM_OPTED_OUT"`.
 
 **Most important field:** `missingContent`. It's an array of specific pieces of content the agent expected to find but did not. One entry per missing topic; these aggregate across teams and tell us what to index next. For useful results, use `valuableResults` with the `source`/`position` pair stamped on each result — results are grouped and each group is numbered from 1 independently, so both are required. List **every** useful result (unlisted results are treated as not useful), and reserve `valuableSources` for useful URLs that were not among the returned results.
 
@@ -590,9 +592,10 @@ Sends structured feedback on a previous `firecrawl_search` result. The first fee
 
 ```json
 {
-  "name": "firecrawl_search_feedback",
+  "name": "firecrawl_feedback",
   "arguments": {
-    "searchId": "0193f6c5-1234-7890-abcd-1234567890ab",
+    "endpoint": "search",
+    "jobId": "0193f6c5-1234-7890-abcd-1234567890ab",
     "rating": "good",
     "valuableResults": [
       { "source": "web", "position": 1 },
@@ -624,9 +627,9 @@ Sends structured feedback on a previous `firecrawl_search` result. The first fee
 ### 3c. Generic Feedback Tool (`firecrawl_feedback`)
 
 Sends structured feedback for a completed v2 endpoint job through `/v2/feedback`.
-Use this for endpoint-level feedback on `scrape`, `parse`, `map`, or `search`
-jobs. For search-result quality specifically, prefer
-`firecrawl_search_feedback` because it includes search-specific guidance.
+Use this for feedback on `search`, `scrape`, `parse`, or `map` jobs and
+Alexandria sessions. Search ratings take `valuableResults`; see
+[Search Feedback](#3b-search-feedback-firecrawl_feedback-with-endpoint-search).
 
 Keep feedback concise: use issue codes, tags, short notes, URLs, page numbers,
 and small metadata objects. Do not include raw scrape/parse outputs.
@@ -1232,12 +1235,12 @@ HTTP 403 and this body:
 {
   "success": false,
   "code": "THIRD_PARTY_DATA_TERMS_REQUIRED",
-  "error": "An organization admin must accept the benzinga provider's terms (version 2026-09-12-placeholder) before this request can run. Accept them at https://www.firecrawl.dev/app/alexandria/benzinga",
+  "error": "An organization admin must accept the <provider> provider's terms (version <version>) before this request can run. Accept them at https://www.firecrawl.dev/app/alexandria/<provider>",
   "requiresAction": {
     "type": "accept_terms",
-    "terms": "benzinga",
-    "version": "2026-09-12-placeholder",
-    "url": "https://www.firecrawl.dev/app/alexandria/benzinga"
+    "terms": "<provider>",
+    "version": "<version>",
+    "url": "https://www.firecrawl.dev/app/alexandria/<provider>"
   }
 }
 ```
@@ -1307,7 +1310,7 @@ Both tools also accept, and drop, the `conversationId` and `objective` fields ag
 | --- | --- |
 | `url`, or `urls` (up to 10) | Reads each posting and returns its status. One `url` also returns the description |
 | `company` (a name or domain) | Lists the company's open roles from its own job board; add `query` for one role there |
-| `query` (a title or keywords) | Searches postings by role, with `location`, `remote` and `posted_within_days`; `group_by: "employer"` groups them by employer, and `boards_only` searches employers' own boards only |
+| `query` (a job title, matched against posting titles; a place goes in `location`) | Searches postings by role, with `location`, `remote` and `posted_within_days`; `group_by: "employer"` groups them by employer, and `boards_only` searches employers' own boards only |
 
 At least one of `query`, `company`, `url` or `urls` is required. `max_credits` (default 200) and `include_description` apply to every mode. `limit` (1 to 100, default 10) applies to a search by `query` or `company`, and `cursor`, `provider`, `group_by` and `boards_only` to a search by `query` alone; a read by `url` or `urls` takes none of them.
 
@@ -1328,7 +1331,7 @@ The response also carries `mode`, `count`, `next_cursor`, `providers` (each prov
 
 | Input | What it does |
 | --- | --- |
-| `query` (what to shop for), or `filters` (a filter token from an earlier search) | `products/search`: one page of about 40 products with title, store, price, previous price, rating, review count, delivery, a thumbnail and a `product_token`, narrowed by `min_price`, `max_price`, `sort` (`relevance`, `price_low_to_high`, `price_high_to_low`), `free_shipping` and `on_sale`, for a `country` (default `us`), `language` and `location` |
+| `query` (what to shop for), or `filters` (a filter token from an earlier search) | `products/search`: one page of about 40 products with title, store, price, previous price, rating, review count, delivery, a thumbnail and a `product_token`, narrowed by `min_price`, `max_price`, `sort` (`relevance`, `price_low_to_high`, `price_high_to_low`), `free_shipping`, `on_sale` and `condition` (`new` or `used`; English only, and not every query supports it), for a `country` (default `us`), `language` and `location` |
 | `product_token` (from a search result) | `products/offers`: the product's price range, rating and every store's offer (store name and link, price, shipping, tax, total and stock notes); `more_stores` reads up to 13 stores, and `next_page` takes `stores_next_page_token` for more |
 
 A `product_token` call takes only `more_stores` and `next_page`; the search inputs go in a separate call.
@@ -1340,7 +1343,7 @@ A `product_token` call takes only `more_stores` and `next_page`; the search inpu
 }
 ```
 
-The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged 5 credits; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
+The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged the provider's listed price, reported in `credits`; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
 
 ### 16. Credit Usage Tool
 

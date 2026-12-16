@@ -33,9 +33,11 @@ const SHOPPING_TIMEOUT_MS = 60_000;
 const COUNTRIES = ['us', 'uk', 'ca', 'au', 'de', 'fr', 'it', 'es', 'nl', 'in', 'jp', 'br', 'mx'] as const;
 const SORTS = ['relevance', 'price_low_to_high', 'price_high_to_low'] as const;
 
-const SEARCH_FIELDS = ['query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale'] as const;
+const SEARCH_FIELDS = ['query', 'filters', 'country', 'language', 'location', 'min_price', 'max_price', 'sort', 'free_shipping', 'on_sale', 'condition'] as const;
 const OFFERS_FIELDS = ['product_token', 'more_stores', 'next_page'] as const;
 const OFFERS_IGNORED: readonly string[] = ['country', 'language', 'location'];
+const EMPTY_STRING_FIELDS = ['query', 'filters', 'language', 'location', 'product_token', 'next_page'] as const;
+const FALSE_DEFAULT_FIELDS = ['free_shipping', 'on_sale', 'more_stores'] as const;
 
 const shoppingParameters = z.strictObject({
   query: z.string().max(300).optional().describe('What to shop for, e.g. "sony wh-1000xm5" or "standing desk". Up to 300 characters.'),
@@ -54,6 +56,12 @@ const shoppingParameters = z.strictObject({
   sort: z.enum(SORTS).optional().describe('Result order, default relevance.'),
   free_shipping: z.boolean().optional().describe('true returns only products with free shipping.'),
   on_sale: z.boolean().optional().describe('true returns only products on sale.'),
+  condition: z
+    .enum(['new', 'used'])
+    .optional()
+    .describe(
+      'Returns only new or only used products. Send it only when the user asks for new or used items; leave it out otherwise. English only, and not every query supports it: the tool then returns an error saying so, and you retry without condition.'
+    ),
   product_token: z.string().optional().describe("A product_token from an earlier search's results: returns every store's offer on that product. Send it alone, with more_stores or next_page."),
   more_stores: z.boolean().optional().describe('With product_token: read up to 13 stores instead of the first 3 to 5.'),
   next_page: z.string().optional().describe('With product_token: the stores_next_page_token from an earlier answer, for more stores.'),
@@ -181,6 +189,12 @@ export function registerShoppingTools(
       if (isPlain(args)) {
         dropSessionFields(args);
         repair(shoppingParameters, args);
+        for (const field of EMPTY_STRING_FIELDS) {
+          if (typeof args[field] === 'string' && args[field].trim() === '') delete args[field];
+        }
+        for (const field of FALSE_DEFAULT_FIELDS) {
+          if (args[field] === false) delete args[field];
+        }
         if (!Object.keys(args).length) throw new UserError('shopping_search finds products and store offers. ' + SHOPPING_POINTER, { code: 'invalid_input', example: SEARCH_EXAMPLE });
         checkArguments('shopping_search', shoppingParameters, args, SEARCH_EXAMPLE);
         const token = str(args.product_token);
