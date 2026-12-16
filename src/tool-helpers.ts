@@ -614,7 +614,7 @@ async function postSearchWithDiscoveryFallback(
 export const SEARCH_RESULT_SOURCES = ['web', 'images', 'news'] as const;
 
 // Stamp each search result with its `source` and 1-indexed `position` so the
-// model can copy both straight into `firecrawl_search_feedback.valuableResults`
+// model can copy both straight into search feedback's `valuableResults`
 // without counting array elements (miscounts silently corrupt feedback data).
 // Results come back grouped and each group is numbered from 1 independently, so
 // the position alone does not identify a result — always carry the source with
