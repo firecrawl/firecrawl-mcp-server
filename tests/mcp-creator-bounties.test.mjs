@@ -192,6 +192,24 @@ test('bountyId claims and submits the published item, says it is under review, a
   assert.match(missing.bounty.message, /^The item is published, but it was not submitted to the bounty: Bounty not found\. To try again/);
 });
 
+test('an item a safety review holds is not submitted to the bounty, and the result says so', async (t) => {
+  const { api, call } = await start(t, { holdsForReview: true });
+  const result = ok(await call(SAVE, { ...PLAYBOOK, publish: true, bountyId: 'b-stripe', contactEmail: 'ada@example.com' }));
+  assert.notEqual(result.status, 'published');
+  assert.equal(result.bounty.id, 'b-stripe');
+  assert.equal(result.bounty.status, 'not_submitted');
+  assert.match(result.bounty.message, /^The item is not published yet \(\w+\), so it was not submitted to the bounty\. Once it is published, call firecrawl_vault_save with its documentId, publish: true, bountyId and contactEmail\.$/);
+  assert.equal(api.requests.filter((request) => request.path.startsWith('/exchange/publisher/')).length, 0);
+});
+
+test('an explicit opt-out answers the question: it is not asked again', async (t) => {
+  const { call } = await start(t);
+  const saved = ok(await call(OPPORTUNITIES, { optIn: false }));
+  assert.equal(saved.optedIn, false);
+  assert.equal(saved.optInQuestion, undefined);
+  assert.equal(ok(await call(OPPORTUNITIES, {})).optInQuestion, undefined);
+});
+
 test('vault status shows unmet demand and how many bounties are open, and an older API leaves them out', async (t) => {
   const { api, call } = await start(t);
   const status = ok(await call(STATUS, { topic: 'payments' }));
