@@ -9,15 +9,19 @@ export default [
   js.configs.recommended,
   ...tsPlugin.configs['flat/recommended'],
   {
-    files: ['**/*.ts'],
     languageOptions: {
-      parser: tsParser,
       ecmaVersion: 2022,
       sourceType: 'module',
       globals: {
         ...globals.node,
         ...globals.es2022,
       },
+    },
+  },
+  {
+    files: ['**/*.ts'],
+    languageOptions: {
+      parser: tsParser,
       parserOptions: {
         project: './tsconfig.json',
       },
