@@ -280,7 +280,7 @@ test('creator rows in data.web pass through firecrawl_search with a hint, and on
   assert.deepEqual(result.data.web[1], { ...CREATOR_ROW, source: 'web', position: 2 });
   assert.match(result.creatorHint, /category "creator"/);
   assert.match(result.creatorHint, /firecrawl_remix with their url/);
-  assert.match(result.creatorHint, /Rate them with firecrawl_feedback \(endpoint search, jobId the id of this result\), and list any that no longer work in missingContent\./);
+  assert.match(result.creatorHint, /Rate them with firecrawl_feedback \(endpoint search, jobId the id of this result\), and list any that no longer work in missingContent with topic "Stale or broken result: web #<position>"\./);
 
   const without = await start(t, searchApi([plain]));
   const none = ok(await without.call('firecrawl_search', { query: 'pomodoro timer app' }));

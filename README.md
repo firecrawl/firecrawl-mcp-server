@@ -1396,7 +1396,7 @@ When an authenticated session opens against the Firecrawl cloud API or in hosted
 
 Creator events go to `POST /exchange/creator-providers/contribution-events` as `{events: [{kind, surface?, documentId?, bountyId?}]}` without being waited on: `session_seen` with each cohort lookup, `opportunities_viewed`, `bounty_shown` when a `bountyHint` is returned, and `share_offer_made`, `share_offer_declined`, `bounty_accepted` and `bounty_declined` from `firecrawl_creator_opportunities` with `offerOutcome` (`made`, `accepted` or `declined`) and `offerKind` (`share` or `bounty`, with `bountyId`); a call with only `offerOutcome` records it and fetches nothing. `share_offer_accepted` is also sent when `firecrawl_vault_save` creates an item within an hour of a reported offer.
 
-When `firecrawl_search` returns rows with `category: "creator"` in `data.web`, they pass through unchanged. In an authenticated session where `firecrawl_remix` is listed, the result adds `creatorHint`, which points to `firecrawl_remix` and to the listed feedback tool: `firecrawl_feedback` (`endpoint: "search"`, stale items in `missingContent`) where it is served, otherwise `firecrawl_search_feedback` and its `staleResults`.
+When `firecrawl_search` returns rows with `category: "creator"` in `data.web`, they pass through unchanged. In an authenticated session where `firecrawl_remix` is listed, the result adds `creatorHint`, which points to `firecrawl_remix` and to the listed feedback tool: `firecrawl_feedback` (`endpoint: "search"`, stale items in `missingContent` with the topic `Stale or broken result: web #<position>`, as `staleResults` sends them) where it is served, otherwise `firecrawl_search_feedback` and its `staleResults`.
 
 ### 16. Credit Usage Tool
 

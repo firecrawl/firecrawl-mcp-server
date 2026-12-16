@@ -1040,7 +1040,7 @@ export function creatorSearchHint(
     'Rows in data.web with category "creator" are items published with AI agents (apps, workflows, datasets, playbooks), stamped with builtWith and builtAt. ' +
     REMIX_TOOL + ' with their url returns one to adapt in the user\'s workspace.' +
     (tools.feedback === 'firecrawl_feedback'
-      ? ' Rate them with firecrawl_feedback (endpoint search, jobId the id of this result), and list any that no longer work in missingContent.'
+      ? ' Rate them with firecrawl_feedback (endpoint search, jobId the id of this result), and list any that no longer work in missingContent with topic "Stale or broken result: web #<position>".'
       : tools.feedback
         ? ' Rate them with firecrawl_search_feedback, and list any that no longer work in staleResults.'
         : '')
