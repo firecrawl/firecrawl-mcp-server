@@ -14,8 +14,8 @@
       }
     },
     "tools": [
-      "alexandria_library_search@075f67209680",
-      "alexandria_library_read@b3f6f7c22bdf",
+      "alexandria_library_search@ee18e159123f",
+      "alexandria_library_read@a7d0510b03c8",
       "firecrawl_research_search_papers@a8002448b154",
       "firecrawl_research_inspect_paper@fd92f04c5c95",
       "firecrawl_research_related_papers@035d0773873c",
@@ -26,7 +26,7 @@
       "people_company_enrich@fa1668a63c21",
       "jobs_search@4cb483aa0442",
       "firecrawl_search@cd0317d5954e",
-      "firecrawl_scrape@2360dd078439"
+      "firecrawl_scrape@c9cc2ea02d32"
     ]
   },
   "unauthenticated": {
