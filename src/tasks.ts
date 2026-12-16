@@ -191,6 +191,39 @@ function httpStatus(error: unknown): number | undefined {
   return typeof status === 'number' ? status : undefined;
 }
 
+const UNREADABLE_POLL_INTERVAL_MS = 10_000;
+const MAX_RETRY_AFTER_MS = 60_000;
+
+function retryAfterMs(error: unknown): number | undefined {
+  const e = error as {
+    response?: { headers?: Record<string, unknown>; data?: Record<string, unknown> };
+    details?: Record<string, unknown>;
+  } | undefined;
+  const headers = e?.response?.headers;
+  const header = typeof headers?.get === 'function'
+    ? headers.get('retry-after')
+    : headers?.['retry-after'] ?? headers?.['Retry-After'];
+  const first = Array.isArray(header) ? header[0] : header;
+  const raw = typeof first === 'string' ? first.trim() : '';
+  if (/^\d+$/.test(raw)) {
+    const ms = Number(raw) * 1000;
+    if (ms > 0) return ms;
+  } else if (raw) {
+    const parsed = Date.parse(raw) - Date.now();
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+
+  for (const body of [e?.response?.data, e?.details]) {
+    for (const value of [body?.retry_after_seconds, body?.retryAfterSeconds]) {
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0)
+        return Math.ceil(value * 1000);
+      if (typeof value === 'string' && /^\d+$/.test(value.trim()) && Number(value) > 0)
+        return Number(value) * 1000;
+    }
+  }
+  return undefined;
+}
+
 async function conform(
   tool: string,
   schema: StandardSchemaV1,
@@ -220,11 +253,16 @@ function unreadable(
 ): { status: 'working'; statusMessage: string; ttlMs: null; pollIntervalMs: number } | undefined {
   const status = httpStatus(error);
   if (status !== undefined && status !== 429 && status < 500) return undefined;
+  const retryAfter = retryAfterMs(error);
+  const pollIntervalMs =
+    retryAfter !== undefined
+      ? Math.max(base.pollIntervalMs, Math.min(MAX_RETRY_AFTER_MS, retryAfter))
+      : Math.max(base.pollIntervalMs, UNREADABLE_POLL_INTERVAL_MS);
   return {
     status: 'working',
     statusMessage: `Could not read the ${kind} status${status ? ` (HTTP ${status})` : ''}; checking again.`,
     ttlMs: null,
-    pollIntervalMs: Math.max(base.pollIntervalMs, 10_000),
+    pollIntervalMs,
   };
 }
 
