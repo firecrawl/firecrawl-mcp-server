@@ -193,6 +193,8 @@ function httpStatus(error: unknown): number | undefined {
 
 const UNREADABLE_POLL_INTERVAL_MS = 10_000;
 const MAX_RETRY_AFTER_MS = 60_000;
+const HTTP_DATE =
+  /^(?:(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT|(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2} \d{2}:\d{2}:\d{2} GMT|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?: \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4})$/;
 
 function retryAfterMs(error: unknown): number | undefined {
   const e = error as {
@@ -206,7 +208,7 @@ function retryAfterMs(error: unknown): number | undefined {
   const first = Array.isArray(header) ? header[0] : header;
   const raw = typeof first === 'string' ? first.trim() : '';
   if (/^\d+$/.test(raw)) return Number(raw) * 1000;
-  if (raw) {
+  if (HTTP_DATE.test(raw)) {
     const at = Date.parse(raw);
     if (!Number.isNaN(at)) return Math.max(0, at - Date.now());
   }
