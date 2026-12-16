@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  EXOBRAIN_SLUG,
   ORIGIN_SERVER,
   initializeClientSlug,
   isRuntimeUserAgent,
@@ -384,4 +385,31 @@ test('the harness is the client the origin names, read from the signal itself', 
   assert.equal(requestHarness(undefined, { clientUserAgent: 'node' }), null);
   assert.equal(requestHarness(undefined, { clientReferrer: 'https://chat.example.com/' }), null);
   assert.equal(requestHarness(undefined), null);
+});
+
+test('Exobrain, which names itself harness, stamps its own slug in the origin and the harness', () => {
+  const exobrain = { name: 'harness', version: '0.1.0' };
+  assert.equal(EXOBRAIN_SLUG, 'exobrain');
+  assert.equal(originForClient(exobrain, '3.43.1'), `mcp-${EXOBRAIN_SLUG}@3.43.1`);
+  assert.equal(originForClient({ name: 'Harness' }, '3.43.1'), `mcp-${EXOBRAIN_SLUG}@3.43.1`);
+  assert.equal(requestHarness({ version: exobrain }), EXOBRAIN_SLUG);
+  assert.match(requestOrigin({ version: exobrain }), new RegExp(`^mcp-${EXOBRAIN_SLUG}@`));
+  // Stateless calls and 2026-07-28 calls carry it as the initialize client.
+  assert.equal(initializeClientSlug('harness'), EXOBRAIN_SLUG);
+  assert.equal(requestHarness(undefined, { clientUserAgent: 'node', initializeClient: exobrain }), EXOBRAIN_SLUG);
+  assert.equal(requestHarness({ version: exobrain, perRequest: true }), EXOBRAIN_SLUG);
+  // Its OAuth client registers as Harness under a non-URL id.
+  assert.equal(
+    requestOrigin(undefined, { oauthClientId: 'client-123', oauthClientName: 'Harness' }).split('@')[0],
+    `mcp-oauth-${EXOBRAIN_SLUG}`
+  );
+  assert.equal(requestHarness(undefined, { oauthClientId: 'client-123', oauthClientName: 'Harness' }), EXOBRAIN_SLUG);
+});
+
+test('only the exact harness client name reads as Exobrain', () => {
+  assert.equal(requestHarness({ version: { name: 'agent-harness' } }), 'agent-harness');
+  assert.equal(requestHarness({ version: { name: 'harness-forge' } }), 'harness-forge');
+  // A User-Agent product or a declared origin is not a clientInfo name.
+  assert.equal(requestHarness(undefined, { clientUserAgent: 'harness/1.0' }), 'harness');
+  assert.equal(requestHarness(undefined, { clientOrigin: 'harness' }), 'harness');
 });

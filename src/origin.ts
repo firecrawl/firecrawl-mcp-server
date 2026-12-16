@@ -23,6 +23,18 @@ export const DECLARED_ORIGIN_HEADER = 'x-firecrawl-origin';
 const NAME_MAX = 48;
 
 /**
+ * The slug Exobrain stamps, in its origin token and in a creator item's
+ * `builtWith.harness`. Exobrain names itself `harness` in clientInfo and
+ * `Harness` as its OAuth client.
+ */
+export const EXOBRAIN_SLUG = 'exobrain';
+
+/** Client name slugs that stand for a product under another slug. */
+const CLIENT_NAME_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['harness', EXOBRAIN_SLUG],
+]);
+
+/**
  * User-Agent products that name an HTTP runtime or library rather than an MCP
  * client. Their stamp is the last resort, after every other signal.
  */
@@ -95,6 +107,12 @@ function slugOf(name: string | undefined | null): string {
     .replace(/-+$/, '');
 }
 
+/** A client name's slug, with a product that names itself otherwise read as its own slug. */
+function clientNameSlug(name: string | undefined | null): string {
+  const slug = slugOf(name);
+  return CLIENT_NAME_ALIASES.get(slug) ?? slug;
+}
+
 function isOwnSlug(slug: string): boolean {
   return slug === '' || slug === 'fastmcp' || slug === 'firecrawl-fastmcp';
 }
@@ -120,7 +138,7 @@ export function isRuntimeUserAgent(userAgent: string | null | undefined): boolea
  * and the defaults SDKs send when the integration sets none.
  */
 export function initializeClientSlug(name: string | null | undefined): string {
-  const slug = slugOf(name);
+  const slug = clientNameSlug(name);
   return isOwnSlug(slug) || GENERIC_CLIENT_NAMES.has(slug) ? '' : slug;
 }
 
@@ -235,7 +253,7 @@ function clientToken(
   signals: ClientSignals
 ): { base: string; harness: string | null } {
   const declared = slugOf(signals.declaredOrigin);
-  const slug = slugOf(client?.name);
+  const slug = clientNameSlug(client?.name);
   const product = userAgentProduct(userAgent);
   const remembered = initializeClientSlug(signals.initializeClient?.name);
   const oauthClient = oauthClientSlug(
