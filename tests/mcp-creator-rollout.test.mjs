@@ -3,7 +3,7 @@
 // bounty hints and the search hint. Creator events go out without being waited on.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
+import { startStdio } from './helpers/exchange-mcp.mjs';
 import { startFakeVaultApi } from './helpers/vault-api.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 
@@ -11,7 +11,18 @@ const SAVE = 'firecrawl_vault_save';
 const OPPORTUNITIES = 'firecrawl_creator_opportunities';
 const BASE = '/exchange/creator-providers';
 const OFFER = /Right after you build a reusable artifact/;
-const CONTROL_VAULT = ' firecrawl_vault_save saves the user\'s work to their Vault as a private draft only when they ask; publish only when they say so.';
+const CREATOR_TOOLS = [SAVE, 'firecrawl_vault_status', 'firecrawl_remix', OPPORTUNITIES];
+const creatorToolsIn = (tools) => CREATOR_TOOLS.filter((name) => tools.includes(name));
+
+/** A call a control session makes: refused as not available, before anything is sent. */
+async function refusedAsUnavailable(call, api, name, args) {
+  const before = api.requests.length;
+  const result = await call(name, args);
+  assert.equal(result.isError, true, JSON.stringify(result));
+  assert.equal(result.structuredContent?.code, 'creator_tools_unavailable', name + ': ' + JSON.stringify(result));
+  assert.match(result.content[0].text, /^This tool is not available for this account yet\. Firecrawl Vault, remix and creator tools are being rolled out gradually; nothing was sent\.$/);
+  assert.equal(api.requests.length, before, name + ' reaches no API');
+}
 
 const BOUNTIES = [
   {
@@ -73,9 +84,8 @@ test('treatment: the offer and its report in the instructions, opportunities lis
   assert.match(save.description, /Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome/);
   assert.ok(save.description.length <= CLAUDE_CODE_TEXT_CAP, 'the save description is ' + save.description.length + ' chars');
   assert.match(init.instructions, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\./);
-  assert.ok(!init.instructions.includes(CONTROL_VAULT));
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
-  assert.ok(tools.includes(OPPORTUNITIES));
+  assert.deepEqual(CREATOR_TOOLS.map((name) => tools.filter((listed) => listed === name).length), [1, 1, 1, 1], 'each creator tool listed once');
   ok(await call('firecrawl_vault_status', {}));
   assert.equal(api.rolloutLookups.length, 1, 'looked up once');
   assert.equal(api.rolloutLookups[0].headers.authorization, 'Bearer fc-rollout-test');
@@ -83,43 +93,39 @@ test('treatment: the offer and its report in the instructions, opportunities lis
   assert.match(ok(await call('firecrawl_search', { query: 'pomodoro timer app' })).creatorHint, /firecrawl_remix with their url/);
 });
 
-test('control: no offer, no opportunities, no bounty hint or search hint; the Vault tools stay', async (t) => {
-  const { api, client, init, tools, save, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 10 } });
-  assert.doesNotMatch(init.instructions, OFFER);
-  assert.equal(tools.filter((name) => name === SAVE).length, 1);
-  assert.doesNotMatch(save.description, /Right after you build|offerOutcome/);
-  assert.match(save.description, /offer only when the server instructions say to/);
-  assert.doesNotMatch(init.instructions, /firecrawl_creator_opportunities|alexandria\.firecrawl\.dev\/@handle/);
-  assert.ok(init.instructions.endsWith(CONTROL_VAULT), init.instructions.slice(-300));
-  assert.ok(!tools.includes(OPPORTUNITIES));
-  assert.ok(tools.includes(SAVE) && tools.includes('firecrawl_vault_status') && tools.includes('firecrawl_remix'));
-  await callExpectingError(client, { name: OPPORTUNITIES, arguments: { topic: 'payments' } });
-
-  const published = ok(await call(SAVE, { ...PLAYBOOK, publish: true }));
-  assert.equal(published.status, 'published');
-  assert.equal(published.bountyHint, undefined);
-  assert.equal(api.requests.filter((request) => request.path.startsWith(BASE + '/bounties') || request.path === BASE + '/contribution-settings').length, 0);
+test('control: none of the creator tools is listed, a call to one is refused as not available, and nothing creator is sent', async (t) => {
+  const { api, init, tools, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 0 } });
+  assert.deepEqual(creatorToolsIn(tools), []);
+  assert.doesNotMatch(init.instructions, /firecrawl_vault|firecrawl_remix|firecrawl_creator_opportunities|Vault|alexandria\.firecrawl\.dev\/@handle/);
+  await refusedAsUnavailable(call, api, SAVE, { ...PLAYBOOK, publish: true });
+  await refusedAsUnavailable(call, api, SAVE, { title: 'missing everything else' });
+  await refusedAsUnavailable(call, api, 'firecrawl_vault_status', {});
+  await refusedAsUnavailable(call, api, 'firecrawl_remix', { url: 'https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer' });
+  await refusedAsUnavailable(call, api, OPPORTUNITIES, { topic: 'payments' });
+  await refusedAsUnavailable(call, api, OPPORTUNITIES, { offerOutcome: 'made' });
+  assert.equal([...api.items.values()].flat().length, 0, 'nothing saved');
   assert.equal(ok(await call('firecrawl_search', { query: 'pomodoro timer app' })).creatorHint, undefined);
-  assert.deepEqual(await eventsOf(api, 1), ['session_seen'], 'control sessions are counted too');
+  assert.deepEqual(await eventsOf(api, 1), ['session_seen'], 'control sessions are counted, and nothing else is sent');
 });
 
 test('an API URL outside firecrawl.dev is not asked unless FIRECRAWL_CREATOR_ROLLOUT is true', async (t) => {
   const { api, init, tools } = await start(t, {}, {});
   assert.equal(api.rolloutLookups.length, 0);
   assert.doesNotMatch(init.instructions, OFFER);
-  assert.ok(!tools.includes(OPPORTUNITIES) && tools.includes(SAVE));
+  assert.deepEqual(creatorToolsIn(tools), []);
   assert.deepEqual(await eventsOf(api, 0), []);
 });
 
 test('a rollout the API does not have, or one slower than 300 ms, is control', async (t) => {
   const missing = await start(t, { rollout: false });
   assert.doesNotMatch(missing.init.instructions, OFFER);
-  assert.ok(!missing.tools.includes(OPPORTUNITIES));
+  assert.deepEqual(creatorToolsIn(missing.tools), []);
+  await refusedAsUnavailable(missing.call, missing.api, SAVE, PLAYBOOK);
   assert.deepEqual(await eventsOf(missing.api, 0), []);
 
   const slow = await start(t, { rolloutDelayMs: 2_000 });
   assert.doesNotMatch(slow.init.instructions, OFFER);
-  assert.ok(!slow.tools.includes(OPPORTUNITIES));
+  assert.deepEqual(creatorToolsIn(slow.tools), []);
   assert.equal(slow.api.rolloutLookups.length, 1);
 });
 

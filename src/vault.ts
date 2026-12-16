@@ -731,9 +731,8 @@ const saveDescription = (when: string) =>
   'With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. ' +
   'Returns the draft\'s dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. ' +
   'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.';
-const SAVE_DESCRIPTION = saveDescription('Call it only when the user asks to save their work or says yes to an offer to save it; offer only when the server instructions say to. ');
-// For the creator treatment cohort: the offer, here too because some clients cut server instructions short.
-const OFFER_SAVE_DESCRIPTION = saveDescription(
+// The offer is here too because some clients cut server instructions short.
+const SAVE_DESCRIPTION = saveDescription(
   'Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable ' +
     ALEXANDRIA_HOST +
     `/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with ${OPPORTUNITIES_TOOL} offerOutcome. `
@@ -1043,6 +1042,9 @@ export function creatorSearchHint(response: unknown, tools: { remix: boolean; fe
 
 // ---------- Creator rollout ----------
 
+const CREATOR_TOOLS_UNAVAILABLE =
+  'This tool is not available for this account yet. Firecrawl Vault, remix and creator tools are being rolled out gradually; nothing was sent.';
+
 export type CreatorCohort = 'treatment' | 'control';
 type CreatorEvent = { kind: string; surface?: string; documentId?: string; bountyId?: string };
 const ROLLOUT_BUDGET_MS = 300;
@@ -1265,7 +1267,12 @@ function suggestionOf(themes: Json[]): string | undefined {
 }
 
 export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addTool'>, api: VaultApiConfig): void {
-  const canList = (session?: SessionData) => api.hasCredential(session);
+  // Only a session in the creator treatment cohort lists or calls these tools; any other is refused before its arguments are read.
+  const canList = (session?: SessionData) => api.hasCredential(session) && treated(session);
+  const beforeValidate = (_args: unknown, session?: SessionData) => {
+    if (!treated(session)) throw new UserError(CREATOR_TOOLS_UNAVAILABLE, { success: false, code: 'creator_tools_unavailable', message: CREATOR_TOOLS_UNAVAILABLE });
+    return undefined;
+  };
   const optInCache: SettingsCache = new Map();
   // The opt-in question is asked once per credential while this server runs.
   const optInAsked = new Set<string>();
@@ -1293,7 +1300,8 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
     description: SAVE_DESCRIPTION,
     outputSchema: saveOutputSchema,
     parameters: saveParameters,
-    beforeValidate: (args: unknown) => {
+    beforeValidate: (args: unknown, session?: SessionData) => {
+      beforeValidate(args, session);
       repairSaveArguments(args);
       return undefined;
     },
@@ -1422,9 +1430,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       return finish(saveResult(vault, response as Json, { created: false, askedToPublish: a.publish === true, severalVaults, model: a.builtWith?.model }));
     },
   };
-  // One definition per cohort: only treatment's description carries the offer.
-  server.addTool({ ...saveTool, canAccess: (session) => !treated(session) });
-  server.addTool({ ...saveTool, description: OFFER_SAVE_DESCRIPTION, canAccess: treated });
+  server.addTool(saveTool);
 
   server.addTool({
     name: VAULT_STATUS_TOOL,
@@ -1436,6 +1442,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       openWorldHint: false,
     },
     canList,
+    beforeValidate,
     description: STATUS_DESCRIPTION,
     outputSchema: statusOutputSchema,
     parameters: statusParameters,
@@ -1568,6 +1575,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       openWorldHint: true,
     },
     canList,
+    beforeValidate,
     description: REMIX_DESCRIPTION,
     outputSchema: remixOutputSchema,
     parameters: remixParameters,
@@ -1606,8 +1614,8 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       idempotentHint: true,
       openWorldHint: true,
     },
-    canAccess: treated,
     canList,
+    beforeValidate,
     description: OPPORTUNITIES_DESCRIPTION,
     outputSchema: opportunitiesOutputSchema,
     parameters: opportunitiesParameters,
