@@ -569,19 +569,21 @@ For scientific papers, see [Research Tools](#12-research-tools-firecrawl_researc
 
 **Returns:**
 
-- Search results grouped by source (`data.web`, `data.images`, `data.news`), with optional scraped content, plus an `id` field. Every result carries a `source` and a 1-indexed `position`, numbered from 1 within its own group — copy the pair straight into `firecrawl_search_feedback`'s `valuableResults` rather than counting array elements. Pass that `id` to `firecrawl_search_feedback` after you've used the results to refund 1 credit (search costs 2) and improve search quality.
+- Search results grouped by source (`data.web`, `data.images`, `data.news`), with optional scraped content, plus an `id` field. Every result carries a `source` and a 1-indexed `position`, numbered from 1 within its own group — copy the pair straight into `valuableResults` of the search feedback rather than counting array elements. Pass that `id` to `firecrawl_feedback` as `jobId`, with `endpoint: "search"`, after you've used the results to refund 1 credit (search costs 2) and improve search quality.
 
 **Prompt Example:**
 
 > "Compare remote work stipend policies across tech companies."
 
-### 3b. Search Feedback Tool (`firecrawl_search_feedback`)
+### 3b. Search Feedback (`firecrawl_feedback` with `endpoint: "search"`)
 
-Sends structured feedback on a previous `firecrawl_search` result. The first feedback per search id refunds 1 credit and improves Firecrawl's search quality. Idempotent per search id.
+Sends structured feedback on a previous `firecrawl_search` result: call `firecrawl_feedback` with `endpoint: "search"` and the search's `id` as `jobId`. The first feedback per search id refunds 1 credit and improves Firecrawl's search quality. Idempotent per search id.
 
 **Call this after every search you actually use** (or that didn't help). Bad/partial feedback with `missingContent` is just as valuable as good feedback.
 
-**Opt out:** set `FIRECRAWL_NO_SEARCH_FEEDBACK=1` (or `FIRECRAWL_DISABLE_SEARCH_FEEDBACK=1`) in the environment when starting the MCP server. The `firecrawl_search_feedback` tool will not be registered, so agents can't call it. Team admins can also disable feedback server-side; in that case the tool is registered but always returns `feedbackErrorCode: "TEAM_OPTED_OUT"`.
+**Earlier tool name:** `firecrawl_search_feedback` took the same fields with `searchId` in place of `endpoint` and `jobId`. Where `firecrawl_feedback` is registered it is no longer listed in `tools/list`, and a call by that name still works as before. A server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` lists it as its only feedback tool.
+
+**Opt out:** set `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` and `FIRECRAWL_NO_SEARCH_FEEDBACK=1` (or the `FIRECRAWL_DISABLE_*` forms) in the environment when starting the MCP server, so neither feedback tool is registered. Team admins can also disable feedback server-side; in that case the tool is registered but always returns `feedbackErrorCode: "TEAM_OPTED_OUT"`.
 
 **Most important field:** `missingContent`. It's an array of specific pieces of content the agent expected to find but did not. One entry per missing topic; these aggregate across teams and tell us what to index next. For useful results, use `valuableResults` with the `source`/`position` pair stamped on each result — results are grouped and each group is numbered from 1 independently, so both are required. List **every** useful result (unlisted results are treated as not useful), and reserve `valuableSources` for useful URLs that were not among the returned results. A returned result that is stale or broken, such as a creator item that no longer works with the current model, goes in `staleResults` as `{source, position, reason}`; each is sent as a `missingContent` entry with the topic `Stale or broken result: <source> #<position>`, and the two together hold at most 20 entries.
 
@@ -591,9 +593,10 @@ Sends structured feedback on a previous `firecrawl_search` result. The first fee
 
 ```json
 {
-  "name": "firecrawl_search_feedback",
+  "name": "firecrawl_feedback",
   "arguments": {
-    "searchId": "0193f6c5-1234-7890-abcd-1234567890ab",
+    "endpoint": "search",
+    "jobId": "0193f6c5-1234-7890-abcd-1234567890ab",
     "rating": "good",
     "valuableResults": [
       { "source": "web", "position": 1 },
@@ -625,9 +628,9 @@ Sends structured feedback on a previous `firecrawl_search` result. The first fee
 ### 3c. Generic Feedback Tool (`firecrawl_feedback`)
 
 Sends structured feedback for a completed v2 endpoint job through `/v2/feedback`.
-Use this for endpoint-level feedback on `scrape`, `parse`, `map`, or `search`
-jobs. For search-result quality specifically, prefer
-`firecrawl_search_feedback` because it includes search-specific guidance.
+Use this for feedback on `search`, `scrape`, `parse`, or `map` jobs and
+Alexandria sessions. Search ratings take `valuableResults`; see
+[Search Feedback](#3b-search-feedback-firecrawl_feedback-with-endpoint-search).
 
 Keep feedback concise: use issue codes, tags, short notes, URLs, page numbers,
 and small metadata objects. Do not include raw scrape/parse outputs.

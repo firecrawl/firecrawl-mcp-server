@@ -1838,7 +1838,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_feedback@d2913ab9f6f0": {
+  "firecrawl_feedback@db59eea91594": {
     "annotations": {
       "title": "Firecrawl feedback",
       "readOnlyHint": false,
@@ -1846,7 +1846,7 @@
       "destructiveHint": false
     },
     "title": "Firecrawl feedback",
-    "description": "Submit concise quality feedback for a completed search, scrape, parse, or map job. Provide the endpoint, job ID, rating, and relevant issue codes or small contextual fields; omit large page contents and raw outputs.\n\nFor an Alexandria session, set endpoint to `alexandria`, omit jobId, and provide requestedWebsite (url and requestedFunctionality), objective, rationale, and rating. objective is the underlying goal behind the session: what you or your user were ultimately trying to accomplish (for example, \"shortlist federal IT contracts to bid on this quarter\"), not only what was needed from this website. Optional providerFeedback and capabilityFeedback describe gaps or errors. Capability issues: new_capability_request (requires requestedFunctionality), missing_capability, insufficient_functionality, incorrect_result, execution_error, other. Alexandria results carry a feedbackRef per call. The overall rating covers every call in this session; callRatings [{ref, rating}] rate individual calls by feedbackRef. Alexandria feedback must arrive within 20 minutes of the team's latest Alexandria search, discovery, or execution; later feedback is rejected. Eligible feedback can refund 1 credit; refunds are subject to daily caps per website and per team.\n\nReturns submission status, feedback ID, and accounting fields.",
+    "description": "Submit concise quality feedback for a completed search, scrape, parse, or map job. Provide the endpoint, job ID, rating, and relevant issue codes or small contextual fields; omit large page contents and raw outputs.\n\nFor an Alexandria session, set endpoint to `alexandria`, omit jobId, and provide requestedWebsite (url and requestedFunctionality), objective, rationale, and rating. objective is the underlying goal behind the session: what you or your user were ultimately trying to accomplish (for example, \"shortlist federal IT contracts to bid on this quarter\"), not only what was needed from this website. Optional providerFeedback and capabilityFeedback describe gaps or errors. Capability issues: new_capability_request (requires requestedFunctionality), missing_capability, insufficient_functionality, incorrect_result, execution_error, other. Alexandria results carry a feedbackRef per call. The overall rating covers every call in this session; callRatings [{ref, rating}] rate individual calls by feedbackRef. Alexandria feedback must arrive within 20 minutes of the team's latest Alexandria search, discovery, or execution; later feedback is rejected. Eligible feedback can refund 1 credit; refunds are subject to daily caps per website and per team.\n\nFor a search, set endpoint to `search` and jobId to the top-level `id` of the `firecrawl_search` result. List every result that helped in `valuableResults` as its stamped `{\"source\", \"position\"}`; unlisted results count as not useful. Use `valuableSources` only for useful URLs that were not among the results. `good` needs a valuable result or source, `partial` one of those or a `missingContent` entry, and `bad` a `missingContent` entry or a query suggestion. Eligible first feedback for a search can refund 1 credit, subject to the team's daily cap.\n\nReturns submission status, feedback ID, and accounting fields.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1862,6 +1862,7 @@
           ]
         },
         "jobId": {
+          "description": "The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map. Never empty and never a URL. Omit it for alexandria.",
           "type": "string"
         },
         "requestedWebsite": {
@@ -2010,7 +2011,8 @@
             "good",
             "bad",
             "partial"
-          ]
+          ],
+          "description": "Send it with at least one detail: requestedWebsite and rationale for alexandria; for a job, a note, issues, missingContent, valuableResults or valuableSources."
         },
         "issues": {
           "maxItems": 20,
@@ -2053,6 +2055,37 @@
             },
             "required": [
               "url"
+            ]
+          }
+        },
+        "valuableResults": {
+          "description": "Search feedback only: every useful result, as the `source` and `position` stamped on it. Each group is numbered from 1 independently, so `{\"source\":\"web\",\"position\":1}` and `{\"source\":\"news\",\"position\":1}` are different results.",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "web",
+                  "images",
+                  "news"
+                ]
+              },
+              "position": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "reason": {
+                "type": "string",
+                "maxLength": 1000
+              }
+            },
+            "required": [
+              "source",
+              "position"
             ]
           }
         },
@@ -7589,274 +7622,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search_feedback@a4b753fb08a4": {
-    "annotations": {
-      "title": "Firecrawl search feedback",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false
-    },
-    "title": "Firecrawl search feedback",
-    "description": "Records schema-validated quality feedback for a prior `firecrawl_search` UUID `searchId`. A `good` rating requires a valuable result or a valuable source, `partial` either of those or at least one `missingContent` entry, and `bad` at least one `missingContent` entry or a query suggestion; caps are 50 `valuableResults`, 50 `valuableSources`, and 20 `missingContent` entries.\n\nEligibility is limited to successful searches within the feedback age window. The record is idempotent per search ID. Eligible first feedback for a search can refund 1 credit; refunds are subject to the team's daily cap. The response reports whether a refund was applied, along with submission and daily-cap status.\n\nMark useful returned results in `valuableResults` as `{\"source\", \"position\"}` copied off the result. Groups are numbered from 1 independently, so `{\"source\":\"web\",\"position\":1}` and `{\"source\":\"news\",\"position\":1}` are different results. Be exhaustive — results you do not list are treated as not useful. Reserve `valuableSources` for useful URLs that were NOT among the returned results; never report one result in both fields.\n\nList returned results that are stale or broken, such as a creator item that no longer works with the current model, in `staleResults` the same way; each counts as a `missingContent` entry.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "searchId": {
-          "type": "string"
-        },
-        "rating": {
-          "type": "string",
-          "enum": [
-            "good",
-            "bad",
-            "partial"
-          ]
-        },
-        "valuableSources": {
-          "maxItems": 50,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "url": {
-                "type": "string",
-                "format": "uri"
-              },
-              "reason": {
-                "type": "string",
-                "maxLength": 1000
-              }
-            },
-            "required": [
-              "url"
-            ]
-          }
-        },
-        "valuableResults": {
-          "description": "Every result that was actually useful, copied from the `source` and `position` stamped on each result. Each group is numbered from 1 independently, so the source is required — `{\"source\":\"web\",\"position\":1}` and `{\"source\":\"news\",\"position\":1}` are different results. Be exhaustive — unlisted results are treated as not useful. Do not also list the same results in valuableSources.",
-          "maxItems": 50,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string",
-                "enum": [
-                  "web",
-                  "images",
-                  "news"
-                ]
-              },
-              "position": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "reason": {
-                "type": "string",
-                "maxLength": 1000
-              }
-            },
-            "required": [
-              "source",
-              "position"
-            ]
-          }
-        },
-        "missingContent": {
-          "description": "Array of specific pieces of content the agent expected to find but did not. One entry per distinct topic. Each entry has a short `topic` and optional longer `description`.",
-          "maxItems": 20,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "topic": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 200
-              },
-              "description": {
-                "type": "string",
-                "maxLength": 2000
-              }
-            },
-            "required": [
-              "topic"
-            ]
-          }
-        },
-        "staleResults": {
-          "description": "Returned results that are stale or broken, such as a creator item that fails with the current model, as `{\"source\", \"position\", \"reason\"}`. Sent as `missingContent` entries; with missingContent, at most 20 in all.",
-          "maxItems": 20,
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "source": {
-                "type": "string",
-                "enum": [
-                  "web",
-                  "images",
-                  "news"
-                ]
-              },
-              "position": {
-                "type": "integer",
-                "exclusiveMinimum": 0,
-                "maximum": 9007199254740991
-              },
-              "reason": {
-                "type": "string",
-                "maxLength": 1000
-              }
-            },
-            "required": [
-              "source",
-              "position"
-            ]
-          }
-        },
-        "querySuggestions": {
-          "type": "string",
-          "maxLength": 2000
-        }
-      },
-      "required": [
-        "searchId",
-        "rating"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_search_feedback",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "status": {
-          "description": "HTTP status when the submission was rejected.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "feedbackErrorCode": {
-          "description": "Machine-readable reason the submission was rejected.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "retryable": {
-          "description": "Whether retrying the submission can succeed.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "message": {
-          "description": "Human-readable result of the submission.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "feedbackId": {
-          "description": "Identifier of the recorded feedback.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "creditsRefunded": {
-          "description": "Credits refunded for this submission, when eligible.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "creditsRefundedToday": {
-          "description": "Credits refunded to the team so far this UTC day.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "dailyRefundCap": {
-          "description": "The team's daily refund cap in credits.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "dailyCapReached": {
-          "description": "Whether the daily refund cap is reached; further feedback today still records but refunds nothing.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "websiteCapReached": {
-          "description": "Alexandria only: whether this website's daily refund cap is reached; feedback about other websites can still refund.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "alreadySubmitted": {
-          "description": "Whether feedback for this job was already recorded.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "warning": {
-          "description": "Non-fatal warning about the result.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "rejectedTokens": {
-          "description": "Alexandria only: how many call tokens failed verification (expired, other team, or invalid).",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "note": {
-          "description": "Details about parts of the submission that were ignored.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "data": {
-          "description": "Payload returned with the accepted feedback."
-        },
-        "raw": {
-          "description": "Response body when it was not JSON.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "description": "Result of submitting feedback.",
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_search@035aa7ead74f": {
+  "firecrawl_search@939fa69a5898": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8228,7 +7994,7 @@
           ]
         },
         "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback."
         },
         "error": {
           "description": "Error message or error object when the call did not succeed."
@@ -8241,7 +8007,7 @@
           ]
         },
         "id": {
-          "description": "Search identifier, for optional `firecrawl_search_feedback`.",
+          "description": "Search identifier, for optional search feedback.",
           "type": [
             "string",
             "null"
@@ -8278,7 +8044,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@2fb12e9e002e": {
+  "firecrawl_search@dc9bc47eea70": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8598,7 +8364,7 @@
           ]
         },
         "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback."
         },
         "error": {
           "description": "Error message or error object when the call did not succeed."
@@ -8611,7 +8377,7 @@
           ]
         },
         "id": {
-          "description": "Search identifier, for optional `firecrawl_search_feedback`.",
+          "description": "Search identifier, for optional search feedback.",
           "type": [
             "string",
             "null"
@@ -8648,7 +8414,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_search@cd0317d5954e": {
+  "firecrawl_search@fc376583885f": {
     "annotations": {
       "title": "Firecrawl web search",
       "readOnlyHint": true,
@@ -8797,7 +8563,7 @@
           ]
         },
         "data": {
-          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`."
+          "description": "Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback."
         },
         "error": {
           "description": "Error message or error object when the call did not succeed."
@@ -8810,7 +8576,7 @@
           ]
         },
         "id": {
-          "description": "Search identifier, for optional `firecrawl_search_feedback`.",
+          "description": "Search identifier, for optional search feedback.",
           "type": [
             "string",
             "null"
