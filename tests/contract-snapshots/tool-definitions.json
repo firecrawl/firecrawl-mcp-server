@@ -8343,7 +8343,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "jobs_search@4cb483aa0442": {
+  "jobs_search@33b24db1c4c6": {
     "annotations": {
       "title": "Search job postings",
       "readOnlyHint": true,
@@ -8357,12 +8357,12 @@
       "type": "object",
       "properties": {
         "query": {
-          "description": "Job title or keywords, e.g. \"data engineer\". With company, the role to look for there.",
+          "description": "Job title, e.g. \"data engineer\". Its words are matched against posting titles as each posting writes them, in its own language; a place goes in location. With company, the role to look for there.",
           "type": "string",
           "maxLength": 300
         },
         "location": {
-          "description": "City, region or country, e.g. \"Berlin\" or \"Canada\".",
+          "description": "City, region or country, e.g. \"Berlin\", \"Miami, FL\" or \"Canada\". A place is never taken from query. Without location, postings can come from anywhere, and some job sites then search the United States only, so ask the user where when they want jobs nearby.",
           "type": "string"
         },
         "remote": {
