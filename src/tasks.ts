@@ -205,20 +205,18 @@ function retryAfterMs(error: unknown): number | undefined {
     : headers?.['retry-after'] ?? headers?.['Retry-After'];
   const first = Array.isArray(header) ? header[0] : header;
   const raw = typeof first === 'string' ? first.trim() : '';
-  if (/^\d+$/.test(raw)) {
-    const ms = Number(raw) * 1000;
-    if (ms > 0) return ms;
-  } else if (raw) {
-    const parsed = Date.parse(raw) - Date.now();
-    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  if (/^\d+$/.test(raw)) return Number(raw) * 1000;
+  if (raw) {
+    const at = Date.parse(raw);
+    if (!Number.isNaN(at)) return Math.max(0, at - Date.now());
   }
 
   for (const body of [e?.response?.data, e?.details]) {
     for (const value of [body?.retry_after_seconds, body?.retryAfterSeconds]) {
-      if (typeof value === 'number' && Number.isFinite(value) && value > 0)
+      if (typeof value === 'number' && Number.isFinite(value) && value >= 0)
         return Math.ceil(value * 1000);
-      if (typeof value === 'string' && /^\d+$/.test(value.trim()) && Number(value) > 0)
-        return Number(value) * 1000;
+      if (typeof value === 'string' && /^\d+$/.test(value.trim()))
+        return Number(value.trim()) * 1000;
     }
   }
   return undefined;

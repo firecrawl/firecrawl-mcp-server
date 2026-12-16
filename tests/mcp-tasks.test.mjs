@@ -492,11 +492,14 @@ test('tasks/get honors Retry-After on status and paginated result reads', async 
     ['1', undefined, 5000],
     [undefined, { retry_after_seconds: 25 }, 25_000],
     ['invalid', { retry_after_seconds: 25 }, 25_000],
-    ['0', { retryAfterSeconds: ' 12 ' }, 12_000],
+    [undefined, { retryAfterSeconds: ' 12 ' }, 12_000],
     [undefined, { retry_after_seconds: 6.0001 }, 6001],
+    ['0', { retry_after_seconds: 25 }, 5000],
+    ['0', undefined, 5000],
+    ['Wed, 21 Oct 2015 07:28:00 GMT', undefined, 5000],
+    [undefined, { retry_after_seconds: 0 }, 5000],
     [undefined, undefined, 10_000],
-    ['0', undefined, 10_000],
-    ['Wed, 21 Oct 2015 07:28:00 GMT', undefined, 10_000],
+    ['invalid', undefined, 10_000],
   ]) {
     state.agentStatusHeaders = header ? { 'Retry-After': header } : undefined;
     state.agentStatusBody = body;
