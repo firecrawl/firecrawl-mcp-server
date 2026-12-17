@@ -37,7 +37,7 @@
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
     "firecrawl": "4.60.1",
-    "hono": "^4.13.16",
+    "hono": "^4.13.27",
     "xsschema": "^0.4.4",
     "zod": "~4.6.7"
   },
