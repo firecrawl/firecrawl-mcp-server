@@ -2139,7 +2139,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_gov_search@51feefe0f514": {
+  "firecrawl_gov_search@847b09f4e171": {
     "annotations": {
       "title": "Firecrawl Government Index search",
       "readOnlyHint": true,
@@ -2248,6 +2248,13 @@
             "additionalProperties": {}
           },
           "description": "Ranked results, in the order the text block lists them."
+        },
+        "warning": {
+          "description": "Non-fatal warning about the result.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [

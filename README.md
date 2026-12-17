@@ -1142,7 +1142,7 @@ Search primary law and regulatory material from US federal, state, and local gov
 
 The filters are optional and combine: a result must match every filter set. Filters keep only pages the index has labeled, so a filtered search can leave out relevant pages, and no results does not mean none exist. Court labels are most complete for federal courts and case-law collections.
 
-**Returns:** Ranked results. Each result carries a position, a title, a URL, and the matched snippet. The search-only endpoint exposes this tool too.
+**Returns:** Ranked results. Each result carries a position, a title, a URL, the matched snippet, and its jurisdiction when the index has one. A warning from the API, such as one that results span several jurisdictions, follows the results. The search-only endpoint exposes this tool too.
 
 `firecrawl_search` with `categories: ["gov"]` searches the same sources and returns the hits in `data.web` with `category: "gov"`. The `gov` category does not take these filters and cannot be combined with other categories.
 
