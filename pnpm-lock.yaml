@@ -16,8 +16,8 @@ importers:
         specifier: 2.5.0
         version: 2.5.0
       firecrawl:
-        specifier: 4.60.1
-        version: 4.60.1
+        specifier: 4.61.0
+        version: 4.61.0(debug@4.4.3)
       hono:
         specifier: ^4.13.27
         version: 4.13.27
@@ -842,8 +842,8 @@ packages:
     resolution: {integrity: sha512-78/PXT1wlLLDgTzDs7sjq9hzz0vXD+zn+7wypEe4fXQxCmdmqfGsEPQxmiCSQI3ajFV91bVSsvNtrJRiW6nGng==}
     engines: {node: '>=10'}
 
-  firecrawl@4.60.1:
-    resolution: {integrity: sha512-45g7NAYgKaC1NIBU2Z0cnN1rU6+1nUokNlOM0dxSJKLrdb4atEbJorJS64ecqFo1rbyIFfGWOuI+VkZUMreqEw==}
+  firecrawl@4.61.0:
+    resolution: {integrity: sha512-5MZRq17pN0UvrPHu7bU/XiiAbbAcLmHgmqcX89J0lq0rs0AGXoYkcKi5BayHFa+9aKtyxL/B6abZTzXEaGmV9g==}
     engines: {node: '>=18.0.0'}
 
   fix-dts-default-cjs-exports@1.0.1:
@@ -1826,9 +1826,9 @@ snapshots:
 
   asynckit@0.4.0: {}
 
-  axios@1.22.0:
+  axios@1.22.0(debug@4.4.3):
     dependencies:
-      follow-redirects: 1.16.2
+      follow-redirects: 1.16.2(debug@4.4.3)
       form-data: 4.0.6
       https-proxy-agent: 5.0.1
     transitivePeerDependencies:
@@ -2128,9 +2128,9 @@ snapshots:
       locate-path: 6.0.0
       path-exists: 4.0.0
 
-  firecrawl@4.60.1:
+  firecrawl@4.61.0(debug@4.4.3):
     dependencies:
-      axios: 1.22.0
+      axios: 1.22.0(debug@4.4.3)
       zod: 4.6.7
       zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
@@ -2151,7 +2151,9 @@ snapshots:
 
   flatted@3.4.2: {}
 
-  follow-redirects@1.16.2: {}
+  follow-redirects@1.16.2(debug@4.4.3):
+    optionalDependencies:
+      debug: 4.4.3
 
   form-data@4.0.6:
     dependencies:

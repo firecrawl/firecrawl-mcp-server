@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [3.45.0] - 2026-12-17
+
+### Added
+
+- `firecrawl_scrape` and `firecrawl_crawl` accept the `network` format with `networkOptions.urls` (1-10 URL globs) to capture matching browser network responses. `firecrawl_scrape`, `firecrawl_search` and `firecrawl_parse` accept the `parse` format with `parseOptions.rules` (deterministic CSS extraction), plus `emails` and `phoneNumbers`, and `links` takes `linksOptions.includeText` to return anchor text in `linksWithText`. The output schema lists `network`, `parsed`, `emails`, `phoneNumbers` and `linksWithText`.
+
+### Changed
+
+- `firecrawl` SDK dependency bumped to 4.61.0.
+
 ## [3.44.0] - 2026-12-17
 
 ### Added

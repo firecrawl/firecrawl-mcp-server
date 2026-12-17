@@ -1248,6 +1248,34 @@ export function createFirecrawlMcpServer(
   // Use appropriate action types based on safe mode
   const allowedActionTypes = SAFE_MODE ? safeActionTypes : allActionTypes;
 
+  const NETWORK_URL_PATTERN_MAX_LENGTH = 2048;
+  const NETWORK_URLS_MAX_COUNT = 10;
+  const NETWORK_URL_GLOB_SCHEME_REGEX = /^(?:https?|\*):\/\/\S+$/;
+
+  function isValidNetworkUrlGlob(value: string): boolean {
+    if (value.length === 0 || value.length > NETWORK_URL_PATTERN_MAX_LENGTH) {
+      return false;
+    }
+    if (!NETWORK_URL_GLOB_SCHEME_REGEX.test(value)) {
+      return false;
+    }
+    for (let i = 0; i < value.length; i++) {
+      const code = value.charCodeAt(i);
+      if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function isPlainRecord(value: unknown): value is Record<string, unknown> {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return false;
+    }
+    const proto: unknown = Object.getPrototypeOf(value);
+    return proto === null || Object.getPrototypeOf(proto) === null;
+  }
+
   function buildFormatsArray(
     args: Record<string, unknown>
   ): Record<string, unknown>[] | undefined {
@@ -1263,6 +1291,23 @@ export function createFirecrawlMcpServer(
         const queryOpts = args.queryOptions as
           Record<string, unknown> | undefined;
         result.push({ type: 'query', ...queryOpts });
+      } else if (fmt === 'parse') {
+        const parseOpts = args.parseOptions as
+          Record<string, unknown> | undefined;
+        result.push({ type: 'parse', ...parseOpts });
+      } else if (fmt === 'network') {
+        const networkOpts = args.networkOptions as
+          Record<string, unknown> | undefined;
+        result.push({ type: 'network', ...networkOpts });
+      } else if (fmt === 'links' && args.linksOptions) {
+        const linksOpts = removeEmptyTopLevel(
+          args.linksOptions as Record<string, unknown>
+        );
+        if (Object.keys(linksOpts).length > 0) {
+          result.push({ type: 'links', ...linksOpts });
+        } else {
+          result.push(fmt as unknown as Record<string, unknown>);
+        }
       } else if (fmt === 'screenshot' && args.screenshotOptions) {
         const ssOpts = args.screenshotOptions as Record<string, unknown>;
         result.push({ type: 'screenshot', ...ssOpts });
@@ -1273,10 +1318,58 @@ export function createFirecrawlMcpServer(
     return result;
   }
 
-  // The SDK refuses a json format with neither a prompt nor a schema, and a
-  // query format without a prompt, before sending it, with a plain error that
-  // reaches the client as text alone. Agents that hit the json case have often
-  // put their question in queryOptions.
+  const FORBIDDEN_PARSE_RULE_KEYS = new Set([
+    '__proto__',
+    'constructor',
+    'prototype',
+  ]);
+
+  function assertNetworkAndParseFormatOptions(formats: unknown): void {
+    const list = Array.isArray(formats) ? formats : [];
+    const refuse = (message: string) => {
+      throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
+    };
+    if (list.filter((f: any) => f?.type === 'parse').length > 1) {
+      refuse('You may only specify one "parse" format.');
+    }
+    if (
+      list.some(
+        (f: any) =>
+          f?.type === 'parse' &&
+          (!isPlainRecord(f.rules) ||
+            Object.keys(f.rules).length === 0 ||
+            Object.keys(f.rules).some(
+              (key) => key.trim().length === 0 || FORBIDDEN_PARSE_RULE_KEYS.has(key)
+            ))
+      )
+    ) {
+      refuse(
+        'formats "parse" needs parseOptions.rules with a non-empty object mapping valid field names to CSS selector rules.'
+      );
+    }
+    if (list.filter((f: any) => f?.type === 'network').length > 1) {
+      refuse('You may only specify one "network" format.');
+    }
+    if (
+      list.some(
+        (f: any) =>
+          f?.type === 'network' &&
+          (!Array.isArray(f.urls) ||
+            f.urls.length === 0 ||
+            f.urls.length > NETWORK_URLS_MAX_COUNT ||
+            f.urls.some((u: unknown) => typeof u !== 'string' || !isValidNetworkUrlGlob(u)))
+      )
+    ) {
+      refuse(
+        'formats "network" needs networkOptions.urls with 1 to 10 full URL globs starting with http://, https://, or *:// (max 2048 characters, no whitespace or control characters).'
+      );
+    }
+  }
+
+  // The SDK refuses invalid format options before sending them, with a plain
+  // error that reaches the client as text alone. Refuse them here with coded
+  // UserErrors so clients get structured feedback. Agents that hit the json
+  // case have often put their question in queryOptions.
   function assertFormatOptions(formats: unknown): void {
     const list = Array.isArray(formats) ? formats : [];
     const refuse = (message: string) => {
@@ -1290,6 +1383,7 @@ export function createFirecrawlMcpServer(
     if (list.some((f: any) => f?.type === 'query' && !(typeof f.prompt === 'string' && f.prompt.trim()))) {
       refuse('formats "query" needs queryOptions with a non-empty prompt.');
     }
+    assertNetworkAndParseFormatOptions(formats);
   }
 
   // The API parses PDFs unless `parsers` leaves them out, so pdfOptions apply
@@ -1353,6 +1447,9 @@ export function createFirecrawlMcpServer(
 
     delete out.jsonOptions;
     delete out.queryOptions;
+    delete out.parseOptions;
+    delete out.linksOptions;
+    delete out.networkOptions;
     delete out.screenshotOptions;
     delete out.pdfOptions;
 
@@ -1371,6 +1468,40 @@ export function createFirecrawlMcpServer(
     }
   }
 
+  const parseOptionsSchema = z
+    .preprocess(
+      parseJsonObjectString,
+      z.object({
+        rules: z.record(z.string(), z.unknown()),
+      })
+    )
+    .describe(
+      'Options for formats "parse": deterministic CSS extraction rules mapping field names to selectors (e.g. "h1", "a@href", or { selector, type: "item"|"list", output }).'
+    );
+
+  const linksOptionsSchema = z
+    .object({
+      includeText: z
+        .boolean()
+        .optional()
+        .describe('Return anchor text alongside each URL in linksWithText.'),
+    })
+    .describe('Options for formats "links".');
+
+  const networkOptionsSchema = z
+    .object({
+      urls: z
+        .array(z.string().min(1).max(NETWORK_URL_PATTERN_MAX_LENGTH))
+        .min(1)
+        .max(NETWORK_URLS_MAX_COUNT)
+        .describe(
+          '1-10 full URL globs starting with http://, https://, or *:// (e.g. "https://api.example.com/*").'
+        ),
+    })
+    .describe(
+      'Options for formats "network": capture matching browser network responses during the scrape.'
+    );
+
   const scrapeParamsSchema = z.object({
     url: httpUrl(),
     formats: z
@@ -1382,10 +1513,13 @@ export function createFirecrawlMcpServer(
           'screenshot',
           'links',
           'images',
+          'emails',
+          'phoneNumbers',
           'summary',
           'changeTracking',
           'branding',
           'json',
+          'parse',
           'query',
           'audio',
         ])
@@ -1397,6 +1531,8 @@ export function createFirecrawlMcpServer(
         schema: z.record(z.string(), z.any()).optional(),
       })
       .optional(),
+    parseOptions: parseOptionsSchema.optional(),
+    linksOptions: linksOptionsSchema.optional(),
     queryOptions: z
       .preprocess(
         parseJsonObjectString,
@@ -1500,12 +1636,23 @@ export function createFirecrawlMcpServer(
     .extend({
       ...(SAFE_MODE ? { profile: readOnlyProfileSchema.optional() } : {}),
       url: httpUrl().optional(),
-      // Only firecrawl_scrape returns the original file; nested scrapeOptions keep the API's formats.
+      // Only firecrawl_scrape returns the original file; network capture is
+      // supported on scrape/crawl and excluded from search/parse/interact.
       // "pdf" is the earlier name of "file" and stays accepted, unlisted.
       formats: z
-        .array(z.enum([...scrapeParamsSchema.shape.formats.unwrap().element.options, 'file', 'pdf']))
+        .array(
+          z.enum([
+            ...scrapeParamsSchema.shape.formats.unwrap().element.options,
+            'network',
+            'file',
+            'pdf',
+          ])
+        )
         .optional()
-        .describe('"file", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.'),
+        .describe(
+          'Output formats to return (defaults to ["markdown"]). Supports "emails", "phoneNumbers", "links" (with linksOptions.includeText for anchor text in linksWithText), "parse" (deterministic CSS extraction with parseOptions.rules), and "network" (capture browser responses matching networkOptions.urls). "file", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.'
+        ),
+      networkOptions: networkOptionsSchema.optional(),
       timeout: z.number().int().positive().optional().describe("Execution timeout in milliseconds."),
       requestId: z
         .string()
@@ -1565,8 +1712,11 @@ export function createFirecrawlMcpServer(
           'html',
           'rawHtml',
           'links',
+          'emails',
+          'phoneNumbers',
           'summary',
           'json',
+          'parse',
           'query',
         ])
       )
@@ -1577,6 +1727,8 @@ export function createFirecrawlMcpServer(
         schema: z.record(z.string(), z.any()).optional(),
       })
       .optional(),
+    parseOptions: parseOptionsSchema.optional(),
+    linksOptions: linksOptionsSchema.optional(),
     queryOptions: z
       .object({
         prompt: z.string().max(10000),
@@ -1711,6 +1863,7 @@ export function createFirecrawlMcpServer(
   ): Record<string, unknown> {
     const transformed = transformScrapeParams(options);
     const cleaned = removeEmptyTopLevel(transformed) as Record<string, unknown>;
+    assertFormatOptions(cleaned.formats);
     return withIntegration('/v2/parse', { origin, ...cleaned }, config.integration);
   }
 
@@ -1877,6 +2030,7 @@ export function createFirecrawlMcpServer(
     const options = extractParseOptions(args);
 
     if (hasFilePath && args.filePath) {
+      assertFormatOptions(buildFormatsArray(options));
       const filename = path.basename(args.filePath);
       const contentType =
         typeof args.contentType === 'string' && args.contentType.length > 0
@@ -2075,7 +2229,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via \`linksOptions.includeText\`), emails, phoneNumbers, deterministic CSS \`parse\` rules, captured \`network\` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -2160,6 +2314,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
       } else {
         log.info('Scraping URL', { url: String(url) });
       }
+      assertNetworkAndParseFormatOptions(cleaned.formats);
       if (isKeylessMode(session)) {
         const json = await keylessPost(
           '/v2/scrape',
@@ -2373,6 +2528,9 @@ Returns result groups in \`data\` and an operation \`id\`.
       const exchangeSource = hasAlexandria(searchBody.sources);
       if (exchangeSource || searchBody.domainTools)
         assertExchangeCredential(session);
+      assertNetworkAndParseFormatOptions(
+        (searchBody.scrapeOptions as Record<string, unknown> | undefined)?.formats
+      );
       if (isKeylessMode(session)) {
         const json = await keylessPost('/v2/search', searchBody, session);
         // Search feedback requires an authenticated account. Do not expose its
@@ -2382,6 +2540,9 @@ Returns result groups in \`data\` and an operation \`id\`.
         delete keylessResponse.id;
         return searchResult(keylessResponse);
       }
+      assertFormatOptions(
+        (searchBody.scrapeOptions as Record<string, unknown> | undefined)?.formats
+      );
       // Call /v2/search through the SDK's HTTP layer (auth + retries) instead
       // of `client.search()` so we preserve the full response envelope. The
       // high-level `search()` helper strips `id` and `creditsUsed`, which
@@ -3637,6 +3798,17 @@ Crawl results can be large; use conservative limits when full-site coverage is u
       zeroDataRetention: z.boolean().optional(),
       scrapeOptions: scrapeParamsSchema
         .omit({ url: true, zeroDataRetention: true })
+        .extend({
+          formats: z
+            .array(
+              z.enum([
+                ...scrapeParamsSchema.shape.formats.unwrap().element.options,
+                'network',
+              ])
+            )
+            .optional(),
+          networkOptions: networkOptionsSchema.optional(),
+        })
         .partial()
         .optional(),
     }),
@@ -3663,6 +3835,9 @@ Crawl results can be large; use conservative limits when full-site coverage is u
       delete opts.webhookHeaders;
 
       const cleaned = removeEmptyTopLevel(opts);
+      assertFormatOptions(
+        (cleaned.scrapeOptions as Record<string, unknown> | undefined)?.formats
+      );
       const pollInterval =
         typeof cleaned.pollInterval === 'number'
           ? (cleaned.pollInterval as number)
