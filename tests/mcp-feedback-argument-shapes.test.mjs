@@ -300,7 +300,7 @@ test('each refusal of a rating names the field to add or drop, and a corrected r
   );
   // Enum refusals name the valid values.
   const enums = await refusal('firecrawl_feedback', { endpoint: 'firecrawl_scrape', jobId: SEARCH_ID, rating: 'excellent', note: 'x' });
-  assert.match(enums, /endpoint: endpoint is the kind of result rated: "search", "scrape", "parse" or "map", or "alexandria" for an Alexandria session/);
+  assert.match(enums, /endpoint: endpoint is the kind of result rated: "search", "scrape", "parse", "map", "jobs", or "alexandria" for an Alexandria session/);
   assert.match(enums, /rating: rating is "good", "partial" or "bad" \(one word\)/);
   assert.match(
     await refusal('firecrawl_feedback', { endpoint: 'scrape', jobId: SEARCH_ID, rating: 'bad', issues: ['Page was empty'] }),
@@ -311,6 +311,76 @@ test('each refusal of a rating names the field to add or drop, and a corrected r
   const props = tools.find((tool) => tool.name === 'firecrawl_feedback').inputSchema.properties;
   assert.match(props.jobId.description, /copied exactly.*Never empty and never a URL\. Omit it for alexandria\./s);
   assert.match(props.rating.description, /^Send it with at least one detail: requestedWebsite and rationale for alexandria/);
+});
+
+test('firecrawl_feedback supports endpoint "jobs" with opaque job_... IDs while keeping UUID validation for other endpoints', async (t) => {
+  const { api, validate, call, refusal } = await start(t);
+
+  for (const jobId of [
+    'job_0123456789abcdef',
+    'job_0123456789abcdef01234567',
+    'job_0123456789abcdef0123456789abcdef',
+  ]) {
+    const args = {
+      endpoint: 'jobs',
+      jobId,
+      rating: 'good',
+      note: 'Parallel batch completed cleanly.',
+    };
+    assert.equal(validate('firecrawl_feedback', args).valid, true, jobId);
+    const result = await call('firecrawl_feedback', args);
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(result.structuredContent.success, true);
+    const sent = api.requests.at(-1);
+    assert.equal(sent.url, '/v2/feedback');
+    assert.equal(sent.body.endpoint, 'jobs');
+    assert.equal(sent.body.jobId, jobId);
+    assert.equal(sent.body.rating, 'good');
+    assert.equal(sent.body.note, 'Parallel batch completed cleanly.');
+  }
+
+  const beforeRefusals = api.requests.length;
+  // Missing or empty jobId is refused for jobs.
+  for (const args of [
+    { endpoint: 'jobs', rating: 'good', note: 'Missing id' },
+    { endpoint: 'jobs', jobId: '', rating: 'good', note: 'Empty id' },
+  ]) {
+    assert.match(
+      await refusal('firecrawl_feedback', args),
+      /jobId: jobId is required for jobs feedback: send the job\.id \(job_\.\.\.\)/
+    );
+  }
+
+  // UUIDs and malformed job_... handles are refused for endpoint "jobs".
+  for (const badJobId of [
+    SEARCH_ID,
+    'job_short',
+    'job_0123456789abcdef0123456789abcdef0',
+    'job_0123456789ABCDEF',
+    'job_0123456789abcdeg',
+    'https://example.com',
+  ]) {
+    assert.match(
+      await refusal('firecrawl_feedback', { endpoint: 'jobs', jobId: badJobId, rating: 'bad', note: 'bad id' }),
+      /jobId: jobId for jobs feedback must be the opaque job_... ID/,
+      badJobId
+    );
+  }
+
+  // Opaque job_... IDs remain refused on UUID-based endpoints.
+  for (const endpoint of ['search', 'scrape', 'parse', 'map']) {
+    assert.match(
+      await refusal('firecrawl_feedback', {
+        endpoint,
+        jobId: 'job_0123456789abcdef01234567',
+        rating: 'good',
+        note: 'wrong endpoint',
+      }),
+      /jobId: jobId is copied exactly from the result you rate/,
+      endpoint
+    );
+  }
+  assert.equal(api.requests.length, beforeRefusals);
 });
 
 test('firecrawl_search_feedback says what a missingContent entry and a rating are', async (t) => {

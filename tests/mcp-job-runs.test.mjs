@@ -364,3 +364,218 @@ test('firecrawl_job_create, firecrawl_job_run, firecrawl_job_status (including p
   assert.equal(cancelRes.structuredContent.cancelledOps, 2);
   assert.equal(cancelRes.structuredContent.job.status, 'cancelled');
 });
+
+test('firecrawl_job_status clamps timeoutMs, coerces boolean/JSON string args, and preserves clean JSON Schema', async (t) => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url);
+  const { tools } = await client.listTools();
+
+  const createTool = tools.find((entry) => entry.name === 'firecrawl_job_create');
+  const runTool = tools.find((entry) => entry.name === 'firecrawl_job_run');
+  const statusTool = tools.find((entry) => entry.name === 'firecrawl_job_status');
+
+  // Advertised JSON Schemas stay clean (native array/boolean/integer types, no maximum on timeoutMs).
+  assert.equal(createTool.inputSchema.properties.ops.type, 'array');
+  assert.equal(createTool.inputSchema.properties.async.type, 'boolean');
+  assert.equal(runTool.inputSchema.properties.ops.type, 'array');
+  assert.equal(runTool.inputSchema.properties.async.type, 'boolean');
+  assert.equal(statusTool.inputSchema.properties.wait.type, 'boolean');
+  assert.equal(statusTool.inputSchema.properties.includeData.type, 'boolean');
+  assert.ok(
+    statusTool.inputSchema.properties.timeoutMs.maximum === undefined ||
+      statusTool.inputSchema.properties.timeoutMs.maximum > 30_000
+  );
+  assert.match(statusTool.inputSchema.properties.timeoutMs.description, /clamped to 30000/);
+
+  // timeoutMs > 30000 is accepted and clamped to 30000; < 100 is clamped to 100.
+  const highTimeout = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: { jobId: 'job_0123456789abcdef01234567', wait: true, timeoutMs: 60_000 },
+  });
+  assert.equal(highTimeout.isError, undefined);
+  assert.ok(api.seen.at(-1).url.includes('timeoutMs=30000'), api.seen.at(-1).url);
+
+  const lowTimeout = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: { jobId: 'job_0123456789abcdef01234567', wait: true, timeoutMs: 50 },
+  });
+  assert.equal(lowTimeout.isError, undefined);
+  assert.ok(api.seen.at(-1).url.includes('timeoutMs=100'), api.seen.at(-1).url);
+
+  // Non-positive timeoutMs still fails validation.
+  await assert.rejects(
+    client.callTool({
+      name: 'firecrawl_job_status',
+      arguments: { jobId: 'job_0123456789abcdef01234567', wait: true, timeoutMs: 0 },
+    }),
+    /parameter validation failed/
+  );
+
+  // Coercion of stringified JSON ops and boolean/number strings across create, run, and status.
+  const coercedCreate = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: {
+      label: 'coerced',
+      ops: JSON.stringify([{ op: 'scrape', url: 'https://example.com', onlyMainContent: 'true' }]),
+      async: 'true',
+    },
+  });
+  assert.equal(coercedCreate.isError, undefined);
+  assert.equal(api.seen.at(-1).body.async, true);
+  assert.deepEqual(api.seen.at(-1).body.ops, [
+    { op: 'scrape', url: 'https://example.com', onlyMainContent: true },
+  ]);
+
+  const coercedRun = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      ops: JSON.stringify([{ op: 'search', query: 'firecrawl', limit: '5' }]),
+      async: 'false',
+    },
+  });
+  assert.equal(coercedRun.isError, undefined);
+  assert.equal(api.seen.at(-1).body.async, false);
+  assert.deepEqual(api.seen.at(-1).body.ops, [
+    { op: 'search', query: 'firecrawl', limit: 5 },
+  ]);
+
+  const coercedStatus = await client.callTool({
+    name: 'firecrawl_job_status',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      wait: 'true',
+      includeData: 'false',
+      timeoutMs: '45000',
+    },
+  });
+  assert.equal(coercedStatus.isError, undefined);
+  assert.ok(api.seen.at(-1).url.includes('wait=true'), api.seen.at(-1).url);
+  assert.ok(api.seen.at(-1).url.includes('includeData=false'), api.seen.at(-1).url);
+  assert.ok(api.seen.at(-1).url.includes('timeoutMs=30000'), api.seen.at(-1).url);
+
+  // Malformed JSON ops and non-boolean strings still fail validation cleanly.
+  await assert.rejects(
+    client.callTool({
+      name: 'firecrawl_job_create',
+      arguments: { ops: 'not-json' },
+    }),
+    /parameter validation failed/
+  );
+  await assert.rejects(
+    client.callTool({
+      name: 'firecrawl_job_status',
+      arguments: { jobId: 'job_0123456789abcdef01234567', wait: 'yes' },
+    }),
+    /parameter validation failed/
+  );
+});
+
+test('firecrawl_job_run clarifies jobId ("job_..." or "new"), auto-asyncs batches > 20 ops, and keeps UserError on export + async', async (t) => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url);
+  const { tools } = await client.listTools();
+
+  const runTool = tools.find((entry) => entry.name === 'firecrawl_job_run');
+  assert.match(runTool.description, /job_.../);
+  assert.match(runTool.description, /"new"/);
+  assert.match(runTool.inputSchema.properties.jobId.description, /job_.../);
+  assert.match(runTool.inputSchema.properties.jobId.description, /"new"/);
+
+  // Passing jobId: "new" mints a job and runs ops (plus inline export using minted job.id).
+  const newRun = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'new',
+      ops: [{ op: 'scrape', url: 'https://example.com/new' }],
+      export: { format: 'markdown' },
+    },
+  });
+  assert.equal(newRun.isError, undefined);
+  assert.equal(api.seen.at(-2).url, '/v2/jobs/new/ops');
+  assert.equal(api.seen.at(-1).url, '/v2/jobs/job_0123456789abcdef01234567/export');
+
+  // Invented slugs are refused before calling the API.
+  const beforeSlug = api.seen.length;
+  await assert.rejects(
+    client.callTool({
+      name: 'firecrawl_job_run',
+      arguments: {
+        jobId: 'my-invented-slug',
+        ops: [{ op: 'scrape', url: 'https://example.com' }],
+      },
+    }),
+    /opaque job_... handle returned by firecrawl_job_create, or "new"/
+  );
+  assert.equal(api.seen.length, beforeSlug);
+
+  // Auto-async when async is omitted on batches > 20 ops without inline export.
+  const makeOps = (n) =>
+    Array.from({ length: n }, (_, i) => ({ op: 'scrape', url: `https://example.com/p/${i}` }));
+
+  const create20 = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { ops: makeOps(20) },
+  });
+  assert.equal(create20.isError, undefined);
+  assert.equal(api.seen.at(-1).body.async, undefined);
+
+  const create21 = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { ops: makeOps(21) },
+  });
+  assert.equal(create21.isError, undefined);
+  assert.equal(api.seen.at(-1).body.async, true);
+
+  const run21 = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: { jobId: 'job_0123456789abcdef01234567', ops: makeOps(21) },
+  });
+  assert.equal(run21.isError, undefined);
+  assert.equal(api.seen.at(-1).body.async, true);
+
+  // Explicit async: false on > 20 ops preserves caller intent.
+  const run21Sync = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: { jobId: 'job_0123456789abcdef01234567', ops: makeOps(21), async: false },
+  });
+  assert.equal(run21Sync.isError, undefined);
+  assert.equal(api.seen.at(-1).body.async, false);
+
+  // Inline export on > 20 ops with async omitted stays synchronous and runs export.
+  const create21Export = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { ops: makeOps(21), export: { format: 'csv' } },
+  });
+  assert.equal(create21Export.isError, undefined);
+  assert.equal(api.seen.at(-2).body.async, undefined);
+  assert.equal(create21Export.structuredContent.export.format, 'csv');
+
+  // export + async: "true" on firecrawl_job_create returns a clear UserError.
+  const badCreateAsyncExport = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { ops: makeOps(1), async: 'true', export: {} },
+  });
+  assert.equal(badCreateAsyncExport.isError, true);
+  assert.match(badCreateAsyncExport.content[0].text, /export cannot be combined with async: true/);
+});
+
+test('firecrawl_scrape, firecrawl_search, and alexandria_library_read include concise firecrawl_job_create pointers within budget', async (t) => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url);
+  const { tools } = await client.listTools();
+
+  for (const name of ['firecrawl_scrape', 'firecrawl_search', 'alexandria_library_read']) {
+    const tool = tools.find((entry) => entry.name === name);
+    assert.ok(tool, name + ' is listed');
+    assert.ok(
+      tool.description.length <= CLAUDE_CODE_TEXT_CAP,
+      `${name} description exceeds cap: ${tool.description.length}`
+    );
+    assert.match(tool.description, /firecrawl_job_create/);
+    assert.match(tool.description, /parallel/);
+    assert.match(tool.description, /deduplication/);
+    assert.match(tool.description, /volume discounts/);
+    assert.match(tool.description, /multi-format export/);
+  }
+});

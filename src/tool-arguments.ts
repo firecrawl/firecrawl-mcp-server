@@ -3,7 +3,9 @@ import { z } from 'zod';
 /**
  * Normalizes argument shapes agents commonly send before schema validation,
  * in place: an optional field sent as null is dropped, a numeric string in a
- * number field becomes a number, and a format or parser object the API accepts
+ * number field becomes a number, a boolean string ("true"/"false") in a
+ * boolean field becomes a boolean, a JSON-encoded array string in an array
+ * field is parsed, a format or parser object the API accepts
  * ({type: 'markdown'}, {type: 'json', schema}) becomes the tool's own form,
  * and an `httpUrl()` field sent without a scheme gets `https://`.
  * Validation still runs afterwards, so bounds and enums are unchanged.
@@ -137,6 +139,24 @@ function normalizeValue(schema: Schema, value: unknown): unknown {
     NUMERIC_STRING.test(value.trim())
   ) {
     return Number(value);
+  }
+  if (def.type === 'boolean' && typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+  }
+  if (def.type === 'array' && typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          return parsed.map((item) => normalizeValue(def.element, item));
+        }
+      } catch {
+        return value;
+      }
+    }
   }
   if (def.type === 'array' && Array.isArray(value)) {
     return value.map((item) => normalizeValue(def.element, item));

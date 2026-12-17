@@ -153,6 +153,22 @@ test('numeric strings become numbers within the same bounds', async (t) => {
   assert.equal(body.maxAge, 0);
 });
 
+test('boolean strings become booleans while non-boolean strings are refused', async (t) => {
+  const { api, full } = await startHosted(t);
+  assertAccepted(
+    await full('firecrawl_scrape', { url: 'https://example.com', onlyMainContent: 'false' }),
+    'scrape boolean string'
+  );
+  assert.equal(lastBody(api, '/v2/scrape').onlyMainContent, false);
+
+  const before = api.requests.length;
+  for (const value of ['yes', '1', '']) {
+    const refused = await full('firecrawl_scrape', { url: 'https://example.com', onlyMainContent: value });
+    assert.notEqual(rejectionText(refused), '', `onlyMainContent ${JSON.stringify(value)} is refused`);
+  }
+  assert.equal(api.requests.length, before, 'refused booleans never reach the API');
+});
+
 test('format and parser objects the API accepts are read as the tool form', async (t) => {
   const { api, full, search } = await startHosted(t);
 
