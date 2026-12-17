@@ -9109,7 +9109,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_vault_save@ff280aea5989": {
+  "firecrawl_vault_save@bfad829d9069": {
     "annotations": {
       "title": "Save to Vault",
       "readOnlyHint": false,
@@ -9142,10 +9142,10 @@
           "maxLength": 300
         },
         "content": {
-          "description": "The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most 250,000 characters, or 256 KB for an app.",
+          "description": "The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most 250,000 characters, or 1 MB for an app.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 262144,
+          "maxLength": 1048576,
           "pattern": "\\S"
         },
         "summary": {
@@ -9164,7 +9164,7 @@
           }
         },
         "format": {
-          "description": "How the piece is structured; article when left out. article: an essay, post or explainer in prose under headings; research_brief: one question, the findings, the evidence and method behind them, and the sources; dataset: structured rows (a Markdown table, CSV or JSON) with what each column means, what is covered and how it was collected; playbook: how to get something done: when to use it, what is needed, numbered steps and pitfalls; faq: questions as headings, each with a direct answer; notes: working notes or a short observation, lightly structured; app: an interactive single-file app: one self-contained HTML document that runs with no external network, at most 256 KB; workflow: instructions an agent can run, in Markdown under Goal, Inputs, Steps and Output headings. firecrawl_vault_status with formats: true returns the sections and a starter skeleton for each.",
+          "description": "How the piece is structured; article when left out. article: an essay, post or explainer in prose under headings; research_brief: one question, the findings, the evidence and method behind them, and the sources; dataset: structured rows (a Markdown table, CSV or JSON) with what each column means, what is covered and how it was collected; playbook: how to get something done: when to use it, what is needed, numbered steps and pitfalls; faq: questions as headings, each with a direct answer; notes: working notes or a short observation, lightly structured; app: an interactive single-file app: one self-contained HTML document that runs with no external network, at most 1 MB; workflow: instructions an agent can run, in Markdown under Goal, Inputs, Steps and Output headings. firecrawl_vault_status with formats: true returns the sections and a starter skeleton for each.",
           "type": "string",
           "enum": [
             "article",
