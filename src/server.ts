@@ -3391,8 +3391,6 @@ For an Alexandria session, set endpoint to \`alexandria\`, omit jobId, and provi
 
 For a search, set endpoint to \`search\` and jobId to the top-level \`id\` of the \`firecrawl_search\` result. List every result that helped in \`valuableResults\` as its stamped \`{"source", "position"}\`; unlisted results count as not useful. Use \`valuableSources\` only for useful URLs that were not among the results. \`good\` needs a valuable result or source, \`partial\` one of those or a \`missingContent\` entry, and \`bad\` a \`missingContent\` entry or a query suggestion. Eligible first feedback for a search can refund 1 credit, subject to the team's daily cap.
 
-For a batched job, set endpoint to \`jobs\` and jobId to its \`job_...\` handle.
-
 Returns submission status, feedback ID, and accounting fields.
 `,
       outputSchema: feedbackOutputSchema,
