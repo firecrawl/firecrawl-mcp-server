@@ -58,7 +58,7 @@ same index beside ordinary web results. Both are available here.
 with `categories: ["gov"]` reaches the same sources in the web group, does not
 take these filters, and cannot be combined with other categories.
 
-## `firecrawl_search` fetches no page content
+## `firecrawl_search` takes no `scrapeOptions`
 
 The search surface's `firecrawl_search` takes **no `scrapeOptions`**. Its input
 schema is strict (unknown fields are rejected after legacy `objective` and
@@ -67,10 +67,30 @@ outbound `/v2/search` body from an explicit list of allowed fields
 (`query`, `limit`, `includeDomains`,
 `excludeDomains`, `tbs`, `filter`, `location`, `sources`, `categories`,
 `highlights`, `enterprise`, `toolDetail`, `domainTools`) plus `origin`.
-It never spreads raw arguments, so
-no request from this surface can ask the API to fetch third-party page content.
-The schema and body construction enforce this directly, and contract tests guard
-the behavior. No runtime filter is involved.
+It never spreads raw arguments, so a caller cannot ask the API to fetch every
+result's page. The schema and body construction enforce this directly, and
+contract tests guard the behavior.
+
+### Page passages
+
+A result's `description` comes from the index and can lag the live page (after
+a US market close, quote pages still showed the prior day's close in their
+descriptions while the page body held the new one). So an authenticated search
+fetches the live text of its **first three HTML results** and adds to each one
+`passages`, the 600-character windows with the most query terms (at most 4,000
+characters a result, in page order, no model), and `passagesFetchedAt`.
+`description` is left as it was.
+
+- Each page is a separate `/v2/scrape` with `formats: ["markdown"]`,
+  `onlyMainContent`, `proxy: "basic"`, `parsers: []` (no PDF parsing) and
+  `maxAge` 10 minutes: 1 credit a page, so at most 3 credits on top of the
+  search. Their credits are added to the response's `creditsUsed`.
+- Documents and media (`.pdf`, Office files, archives, images) and developer or
+  gov results are never fetched. A page not back within 8 seconds keeps its
+  description only; a failed page is skipped.
+- None for keyless sessions, `enterprise: ["zdr"]` or `["anon"]`, or when
+  `FIRECRAWL_SEARCH_PASSAGES=false`. The full surface does the same, and skips
+  it when `scrapeOptions` already fetches the pages.
 
 `firecrawl_scrape` on this surface retrieves a URL or executes Alexandria
 capabilities, and is registered with a description that names only tools this

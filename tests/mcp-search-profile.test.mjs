@@ -239,6 +239,19 @@ async function startFakeBackend(options = {}) {
       return;
     }
 
+    if (req.method === 'POST' && req.url === '/v2/scrape' && typeof body?.url === 'string' && options.pages) {
+      const markdown = options.pages[body.url];
+      res.writeHead(markdown === undefined ? 500 : 200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify(
+          markdown === undefined
+            ? { success: false, error: 'fetch failed' }
+            : { success: true, data: { markdown, metadata: { creditsUsed: 1, sourceURL: body.url } } }
+        )
+      );
+      return;
+    }
+
     if (req.method === 'POST' && req.url === '/v2/scrape') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
@@ -275,7 +288,7 @@ async function startFakeBackend(options = {}) {
         JSON.stringify({
           creditsUsed: 1,
           data: {
-            web: wantsDeveloper
+            web: options.searchWeb ?? (wantsDeveloper
               ? [
                   {
                     category: 'developer',
@@ -284,7 +297,7 @@ async function startFakeBackend(options = {}) {
                     url: 'https://github.com/firecrawl/firecrawl/issues/1',
                   },
                 ]
-              : [{ title: 'Example Domain', url: 'https://example.com/' }],
+              : [{ title: 'Example Domain', url: 'https://example.com/' }]),
           },
           id: '00000000-0000-4000-8000-000000000000',
           success: true,
@@ -523,7 +536,7 @@ test('search surface does not expose an excluded tool', async (t) => {
   assert.equal(backend.requests.some((r) => r.url === '/v2/map'), false);
 });
 
-test('search firecrawl_search rejects scrapeOptions and never fetches page content', async (t) => {
+test('search firecrawl_search rejects scrapeOptions before calling the API', async (t) => {
   const backend = await startFakeBackend();
   t.after(() => backend.close());
   const { searchPort } = await startHostedServer(t, {
@@ -1597,4 +1610,114 @@ test('search surface executes an Alexandria capability through firecrawl_scrape 
   assert.match(delivered, /particle/);
   assert.match(delivered, /podcasts\/episodes\/search/);
   assert.doesNotMatch(delivered, /firecrawl_feedback/);
+});
+
+// Passages: the live page text of the first three HTML results, cut to the
+// windows with the most query terms. The /v2/search body is unchanged; the
+// pages are separate /v2/scrape calls on the basic proxy with PDF parsing off.
+const QUOTE_PAGE = [
+  '# Apple Inc. (AAPL)',
+  'Navigation and other links. '.repeat(40),
+  'AAPL stock closing price today: 328.73 at close, as of Dec 17 4:00 PM EST.',
+  'Unrelated footer text. '.repeat(40),
+].join('\n');
+const PASSAGE_WEB = [
+  { title: 'AAPL quote', url: 'https://quotes.example/aapl', description: 'Close 322.10 (stale)' },
+  { title: 'AAPL annual report', url: 'https://ir.example/aapl-10k.pdf', description: 'Annual report.' },
+  { title: 'AAPL news', url: 'https://news.example/aapl', description: 'News.' },
+  { title: 'AAPL broken', url: 'https://broken.example/aapl', description: 'Fails.' },
+  { title: 'AAPL fourth html', url: 'https://late.example/aapl', description: 'Not fetched.' },
+];
+
+async function searchWithPassages(t, { backendOptions = {}, env = {}, args = {} } = {}) {
+  const backend = await startFakeBackend({
+    searchWeb: PASSAGE_WEB,
+    pages: {
+      'https://quotes.example/aapl': QUOTE_PAGE,
+      'https://news.example/aapl': 'Markets wrap. Nothing about the ticker here.',
+      'https://late.example/aapl': QUOTE_PAGE,
+    },
+    ...backendOptions,
+  });
+  t.after(() => backend.close());
+  const { searchPort } = await startHostedServer(t, { FIRECRAWL_API_URL: backend.url, ...env });
+  const res = await jsonRpc(searchPort, SEARCH_ENDPOINT, {
+    id: 41,
+    method: 'tools/call',
+    params: { name: 'firecrawl_search', arguments: { query: 'AAPL stock closing price today', ...args } },
+    headers: { 'x-api-key': 'fc-passages' },
+  });
+  assert.equal(res.status, 200);
+  const message = parseSseJson(await res.text());
+  assert.notEqual(message.result?.isError, true, JSON.stringify(message));
+  const pageCalls = backend.requests.filter((r) => r.url === '/v2/scrape' && typeof r.body?.url === 'string');
+  return { message, pageCalls, backend };
+}
+
+test('search firecrawl_search adds live page passages to the first three HTML results', async (t) => {
+  const { message, pageCalls, backend } = await searchWithPassages(t);
+  // The search body itself still asks for no page content.
+  const search = backend.requests.find((r) => r.url === '/v2/search');
+  assert.equal('scrapeOptions' in search.body, false);
+  // Three HTML pages, in rank order; the PDF and the fourth HTML page are never fetched.
+  assert.deepEqual(
+    pageCalls.map((r) => r.body.url).sort(),
+    ['https://broken.example/aapl', 'https://news.example/aapl', 'https://quotes.example/aapl']
+  );
+  for (const call of pageCalls) {
+    assert.deepEqual(call.body.formats, ['markdown']);
+    assert.equal(call.body.onlyMainContent, true);
+    assert.equal(call.body.proxy, 'basic');
+    assert.deepEqual(call.body.parsers, []);
+    assert.equal(call.body.maxAge, 600000);
+    assert.equal(call.headers.authorization, 'Bearer fc-passages');
+  }
+  const out = message.result.structuredContent;
+  const [quote, pdf, news, broken, late] = out.data.web;
+  assert.equal(quote.description, 'Close 322.10 (stale)');
+  assert.ok(quote.passages.some((p) => p.includes('328.73 at close')), JSON.stringify(quote.passages));
+  assert.ok(quote.passages.join('').length <= 4000);
+  assert.match(quote.passagesFetchedAt, /^\d{4}-\d{2}-\d{2}T/);
+  assert.ok(!('passages' in pdf));
+  // A page with no query terms beyond "aapl"-free filler still gets nothing it does not contain.
+  assert.ok(!news.passages || news.passages.every((p) => /markets wrap/i.test(p)));
+  assert.ok(!('passages' in broken));
+  assert.ok(!('passages' in late));
+  // Search credits plus one credit per page that answered.
+  assert.equal(out.creditsUsed, 1 + 2);
+  assert.equal(quote.position, 1);
+});
+
+test('search firecrawl_search fetches no pages for zero data retention or when passages are off', async (t) => {
+  for (const run of [{ args: { enterprise: ['zdr'] } }, { args: { enterprise: ['anon'] } }, { env: { FIRECRAWL_SEARCH_PASSAGES: 'false' } }]) {
+    const { message, pageCalls } = await searchWithPassages(t, run);
+    assert.equal(pageCalls.length, 0, JSON.stringify(run));
+    assert.ok(message.result.structuredContent.data.web.every((r) => !('passages' in r)));
+  }
+});
+
+test('full surface firecrawl_search adds the same passages, and none when scrapeOptions fetches pages', async (t) => {
+  const backend = await startFakeBackend({
+    searchWeb: PASSAGE_WEB,
+    pages: { 'https://quotes.example/aapl': QUOTE_PAGE, 'https://news.example/aapl': 'x', 'https://late.example/aapl': 'x' },
+  });
+  t.after(() => backend.close());
+  const { fullPort } = await startHostedServer(t, { FIRECRAWL_API_URL: backend.url });
+  const call = async (id, extra) => {
+    const res = await jsonRpc(fullPort, '/v2/mcp', {
+      id,
+      method: 'tools/call',
+      params: { name: 'firecrawl_search', arguments: { query: 'AAPL stock closing price today', ...extra } },
+      headers: { 'x-api-key': 'fc-passages' },
+    });
+    const message = parseSseJson(await res.text());
+    assert.notEqual(message.result?.isError, true, JSON.stringify(message));
+    return message.result.structuredContent;
+  };
+  const plain = await call(51, {});
+  assert.ok(plain.data.web[0].passages.some((p) => p.includes('328.73 at close')));
+  const before = backend.requests.filter((r) => r.url === '/v2/scrape').length;
+  const fetched = await call(52, { scrapeOptions: { formats: ['markdown'] } });
+  assert.equal(backend.requests.filter((r) => r.url === '/v2/scrape').length, before);
+  assert.ok(fetched.data.web.every((r) => !('passages' in r)));
 });

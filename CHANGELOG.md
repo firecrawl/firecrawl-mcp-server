@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `firecrawl_search` adds `passages` and `passagesFetchedAt` to its first three HTML results on authenticated searches: the 600-character windows of the live page text with the most query terms, up to 4,000 characters a result. Each page is a basic-proxy markdown scrape without PDF parsing (1 credit), added to `creditsUsed`; documents, developer and gov results, keyless, ZDR and anonymous searches, and searches with `scrapeOptions` get none. `FIRECRAWL_SEARCH_PASSAGES=false` turns it off.
+
 ### Changed
 
 - `firecrawl_vault_save` now accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
