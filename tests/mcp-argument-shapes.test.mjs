@@ -213,6 +213,25 @@ test('format and parser objects the API accepts are read as the tool form', asyn
     assert.equal('parsers' in lastBody(api, '/v2/scrape'), false, `${type} format object`);
   }
 
+  // Stringified JSON arrays of format/parser objects are parsed before lifting.
+  assertAccepted(
+    await full('firecrawl_scrape', {
+      url: 'https://example.com',
+      formats: JSON.stringify([
+        { type: 'network', urls: ['https://api.example.com/*'] },
+        { type: 'parse', rules: { title: 'h1' } },
+      ]),
+      parsers: JSON.stringify([{ type: 'pdf', maxPages: 3 }]),
+    }),
+    'stringified format and parser objects'
+  );
+  const stringifiedBody = lastBody(api, '/v2/scrape');
+  assert.deepEqual(stringifiedBody.formats, [
+    { type: 'network', urls: ['https://api.example.com/*'] },
+    { type: 'parse', rules: { title: 'h1' } },
+  ]);
+  assert.deepEqual(stringifiedBody.parsers, [{ type: 'pdf', maxPages: 3 }]);
+
   const before = api.requests.length;
   for (const formats of [
     [{ type: 'markdown', extra: true }],

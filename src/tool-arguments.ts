@@ -69,6 +69,18 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function parseJsonArrayString(value: unknown): unknown[] | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('[')) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function unwrap(schema: Schema | undefined): Schema | undefined {
   let current = schema;
   while (current?._zod?.def) {
@@ -97,8 +109,10 @@ function liftTypedObjects(
   shape: Record<string, Schema>
 ): void {
   for (const [listKey, optionFields] of Object.entries(OPTION_FIELDS)) {
-    const list = value[listKey];
-    if (!(listKey in shape) || !Array.isArray(list)) continue;
+    if (!(listKey in shape)) continue;
+    const raw = value[listKey];
+    const list = Array.isArray(raw) ? raw : parseJsonArrayString(raw);
+    if (!list) continue;
     value[listKey] = list.map((item) => {
       if (!isPlainObject(item) || typeof item.type !== 'string') return item;
       const { type, ...options } = item;
@@ -155,21 +169,11 @@ function normalizeValue(schema: Schema, value: unknown): unknown {
     if (normalized === 'true') return true;
     if (normalized === 'false') return false;
   }
-  if (def.type === 'array' && typeof value === 'string') {
-    const trimmed = value.trim();
-    if (trimmed.startsWith('[')) {
-      try {
-        const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed)) {
-          return parsed.map((item) => normalizeValue(def.element, item));
-        }
-      } catch {
-        return value;
-      }
+  if (def.type === 'array') {
+    const list = Array.isArray(value) ? value : parseJsonArrayString(value);
+    if (list) {
+      return list.map((item) => normalizeValue(def.element, item));
     }
-  }
-  if (def.type === 'array' && Array.isArray(value)) {
-    return value.map((item) => normalizeValue(def.element, item));
   }
   if (def.type === 'object' && isPlainObject(value)) {
     normalizeObject(def.shape, value);
