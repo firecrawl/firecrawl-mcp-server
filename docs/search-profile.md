@@ -72,6 +72,21 @@ no request from this surface can ask the API to fetch third-party page content.
 The schema and body construction enforce this directly, and contract tests guard
 the behavior. No runtime filter is involved.
 
+### Live-price providers first
+
+For a question about a security's current or closing price (price, quote or
+close words, with a stock or share word or a ticker, and no history, chart,
+target or year), an authenticated search with Alexandria puts
+`finance-yahoo-com` `equities/quote` and `twelvedata` `prices/quote` first in
+`data.tools`, in that order. Index descriptions lag the market after a close;
+these two answer from a live quote. An entry the search matched keeps its
+fields; one it missed is added in compact form from a free catalogue read
+(`find-tools`), made beside the search and dropped after 4 seconds. The other
+tools keep their order. Nothing runs a provider, and no credits are spent.
+Searches with `categories`, without a `tools` group, or with
+`FIRECRAWL_SEARCH_PRICE_PROVIDERS=false` are left alone. The full surface does
+the same.
+
 `firecrawl_scrape` on this surface retrieves a URL or executes Alexandria
 capabilities, and is registered with a description that names only tools this
 surface exposes. `firecrawl_find_tools` is registered the same way. Alexandria
