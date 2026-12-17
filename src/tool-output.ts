@@ -188,6 +188,11 @@ export const searchOutputSchema = z
   })
   .describe('Ranked search results grouped by source.');
 
+/** The full surface's search output, which also carries the hint for creator rows. */
+export const fullSearchOutputSchema = searchOutputSchema
+  .extend({ creatorHint: str('For a session in the creator rollout, when data.web holds rows with category "creator": how to remix them and, where search feedback is on, rate them.') })
+  .describe('Ranked search results grouped by source.');
+
 export const findToolsOutputSchema = z
   .object({
     success,
@@ -569,6 +574,7 @@ export const govSearchOutputSchema = z
         })
       )
       .describe('Ranked results, in the order the text block lists them.'),
+    warning,
   })
   .describe('Ranked Government Index results with their matched snippets.');
 

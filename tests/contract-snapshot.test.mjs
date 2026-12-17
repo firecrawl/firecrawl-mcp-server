@@ -337,6 +337,21 @@ test('contract: stdio with an API key', async (t) => {
   );
 });
 
+test('contract: stdio with an API key in the creator treatment cohort', async (t) => {
+  // Serves only the rollout lookup; creator events and everything else get a 404.
+  const api = createServer((req, res) => {
+    const rollout = req.method === 'GET' && req.url === '/exchange/creator-providers/rollout';
+    res.writeHead(rollout ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(rollout ? { cohort: 'treatment', reason: 'percent', percent: 100 } : { success: false }));
+  });
+  await new Promise((resolve) => api.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => api.close(resolve)));
+  await matchSnapshot(
+    'stdio-creator-treatment',
+    await stdioContract(t, { FIRECRAWL_API_KEY: 'fc-contract', FIRECRAWL_API_URL: `http://127.0.0.1:${api.address().port}`, FIRECRAWL_CREATOR_ROLLOUT: 'true' })
+  );
+});
+
 test('contract: stdio without credentials (keyless)', async (t) => {
   await matchSnapshot(
     'stdio-keyless',
