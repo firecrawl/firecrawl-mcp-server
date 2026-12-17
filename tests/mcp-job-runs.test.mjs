@@ -374,17 +374,14 @@ test('firecrawl_job_status clamps timeoutMs, coerces boolean/JSON string args, a
   const runTool = tools.find((entry) => entry.name === 'firecrawl_job_run');
   const statusTool = tools.find((entry) => entry.name === 'firecrawl_job_status');
 
-  // Advertised JSON Schemas stay clean (native array/boolean/integer types, no maximum on timeoutMs).
+  // Advertised JSON Schemas stay clean (native array/boolean/integer types, no 30000 cap on timeoutMs).
   assert.equal(createTool.inputSchema.properties.ops.type, 'array');
   assert.equal(createTool.inputSchema.properties.async.type, 'boolean');
   assert.equal(runTool.inputSchema.properties.ops.type, 'array');
   assert.equal(runTool.inputSchema.properties.async.type, 'boolean');
   assert.equal(statusTool.inputSchema.properties.wait.type, 'boolean');
   assert.equal(statusTool.inputSchema.properties.includeData.type, 'boolean');
-  assert.ok(
-    statusTool.inputSchema.properties.timeoutMs.maximum === undefined ||
-      statusTool.inputSchema.properties.timeoutMs.maximum > 30_000
-  );
+  assert.equal(statusTool.inputSchema.properties.timeoutMs.maximum, Number.MAX_SAFE_INTEGER);
   assert.match(statusTool.inputSchema.properties.timeoutMs.description, /clamped to 30000/);
 
   // timeoutMs > 30000 is accepted and clamped to 30000; < 100 is clamped to 100.
@@ -477,9 +474,9 @@ test('firecrawl_job_run clarifies jobId ("job_..." or "new"), auto-asyncs batche
   const { tools } = await client.listTools();
 
   const runTool = tools.find((entry) => entry.name === 'firecrawl_job_run');
-  assert.match(runTool.description, /job_.../);
+  assert.match(runTool.description, /job_\.\.\./);
   assert.match(runTool.description, /"new"/);
-  assert.match(runTool.inputSchema.properties.jobId.description, /job_.../);
+  assert.match(runTool.inputSchema.properties.jobId.description, /job_\.\.\./);
   assert.match(runTool.inputSchema.properties.jobId.description, /"new"/);
 
   // Passing jobId: "new" mints a job and runs ops (plus inline export using minted job.id).
@@ -505,7 +502,7 @@ test('firecrawl_job_run clarifies jobId ("job_..." or "new"), auto-asyncs batche
         ops: [{ op: 'scrape', url: 'https://example.com' }],
       },
     }),
-    /opaque job_... handle returned by firecrawl_job_create, or "new"/
+    /opaque job_\.\.\. handle returned by firecrawl_job_create, or "new"/
   );
   assert.equal(api.seen.length, beforeSlug);
 
@@ -577,5 +574,93 @@ test('firecrawl_scrape, firecrawl_search, and alexandria_library_read include co
     assert.match(tool.description, /deduplication/);
     assert.match(tool.description, /volume discounts/);
     assert.match(tool.description, /multi-format export/);
+  }
+});
+
+test('jobsRequest leaves sync POST batches unbounded and turns stalled header or body timeouts into UserError', async (t) => {
+  let mode = 'ok';
+  const stalledRes = [];
+  const server = createServer((req, res) => {
+    if (mode === 'stall-headers') {
+      stalledRes.push(res);
+      return;
+    }
+    if (mode === 'stall-body') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.write('{"success":true');
+      stalledRes.push(res);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        success: true,
+        job: { id: 'job_0123456789abcdef01234567', status: 'completed' },
+        ops: [{ id: 'op_1', op: 'scrape', status: 'completed' }],
+        data: [{ markdown: '# Ok' }],
+      })
+    );
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    for (const res of stalledRes) res.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  const apiUrl = 'http://127.0.0.1:' + server.address().port;
+  const client = await connect(t, apiUrl);
+
+  const originalTimeout = AbortSignal.timeout;
+  const recordedTimeouts = [];
+  let forceShortTimeout = false;
+  AbortSignal.timeout = (ms) => {
+    recordedTimeouts.push(ms);
+    return originalTimeout.call(AbortSignal, forceShortTimeout ? 50 : ms);
+  };
+  t.after(() => {
+    AbortSignal.timeout = originalTimeout;
+  });
+
+  // Sync POST batches do not pass a bounded AbortSignal.timeout.
+  recordedTimeouts.length = 0;
+  const syncCreate = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { ops: [{ op: 'scrape', url: 'https://example.com' }] },
+  });
+  assert.equal(syncCreate.isError, undefined);
+  assert.deepEqual(recordedTimeouts, []);
+
+  const syncRun = await client.callTool({
+    name: 'firecrawl_job_run',
+    arguments: {
+      jobId: 'job_0123456789abcdef01234567',
+      ops: [{ op: 'scrape', url: 'https://example.com' }],
+    },
+  });
+  assert.equal(syncRun.isError, undefined);
+  assert.deepEqual(recordedTimeouts, []);
+
+  // Non-sync calls (e.g. async enqueue and status) apply bounded timeouts.
+  const asyncCreate = await client.callTool({
+    name: 'firecrawl_job_create',
+    arguments: { ops: [{ op: 'scrape', url: 'https://example.com' }], async: true },
+  });
+  assert.equal(asyncCreate.isError, undefined);
+  assert.equal(recordedTimeouts.length, 1);
+
+  // Stalled headers and stalled response bodies both return a structured timeout UserError.
+  forceShortTimeout = true;
+  for (const stallMode of ['stall-headers', 'stall-body']) {
+    mode = stallMode;
+    const timedOut = await client.callTool({
+      name: 'firecrawl_job_status',
+      arguments: { jobId: 'job_0123456789abcdef01234567', wait: true, timeoutMs: 1000 },
+    });
+    assert.equal(timedOut.isError, true, stallMode);
+    assert.match(
+      timedOut.content[0].text,
+      /Jobs API request timed out after 16000ms. For large batches/,
+      stallMode
+    );
   }
 });

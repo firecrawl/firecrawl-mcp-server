@@ -319,7 +319,7 @@ test('firecrawl_feedback supports endpoint "jobs" with opaque job_... IDs while 
   for (const jobId of [
     'job_0123456789abcdef',
     'job_0123456789abcdef01234567',
-    'job_0123456789abcdef0123456789abcdef',
+    'job_01J9XYZ_abc-123',
   ]) {
     const args = {
       endpoint: 'jobs',
@@ -354,10 +354,9 @@ test('firecrawl_feedback supports endpoint "jobs" with opaque job_... IDs while 
   // UUIDs and malformed job_... handles are refused for endpoint "jobs".
   for (const badJobId of [
     SEARCH_ID,
-    'job_short',
-    'job_0123456789abcdef0123456789abcdef0',
-    'job_0123456789ABCDEF',
-    'job_0123456789abcdeg',
+    'job_',
+    'job_with space',
+    'not-a-job-id',
     'https://example.com',
   ]) {
     assert.match(

@@ -89,7 +89,7 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
-import { registerJobRunTools } from './job-runs';
+import { OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
@@ -2056,7 +2056,13 @@ export function createFirecrawlMcpServer(
     };
   }
 
-  const jobToolsAvailable = hooks.toolFilter?.('firecrawl_job_create') ?? true;
+  const jobToolsAvailable =
+    Boolean(
+      config.apiKey ||
+        config.transport === 'httpStream' ||
+        hooks.authenticate ||
+        hooks.outboundRequest
+    ) && (hooks.toolFilter?.('firecrawl_job_create') ?? true);
 
   const scrapeTool: RegisteredTool = {
     name: 'firecrawl_scrape',
@@ -2069,7 +2075,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.${jobToolsAvailable ? ' For 3 or more URLs in one task, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
+Scrape one URL and return its content: markdown by default, or HTML, links, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.${jobToolsAvailable ? ' For 3 or more URLs in authenticated sessions, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -2258,7 +2264,7 @@ For a legal or regulatory question, \`categories: ["gov"]\` returns results in \
 
 ${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SEARCH_INSTRUCTIONS}
 
-Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? ' For 3 or more queries in one task, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
+Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? ' For 3 or more queries in authenticated sessions, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
 `,
     outputSchema: fullSearchOutputSchema,
     parameters: z
@@ -2724,7 +2730,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         destructiveHint: false,
       },
       description: jobToolsAvailable
-        ? `${ALEXANDRIA_READ_DESCRIPTION} For 3 or more calls in one task, \`firecrawl_job_create\` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.`
+        ? `${ALEXANDRIA_READ_DESCRIPTION} For 3 or more calls in authenticated sessions, \`firecrawl_job_create\` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.`
         : ALEXANDRIA_READ_DESCRIPTION,
       outputSchema: alexandriaReadOutputSchema,
       parameters: alexandriaReadSchema,
@@ -3266,8 +3272,6 @@ List returned results that are stale or broken, such as a creator item that no l
     });
   }
 
-  const OPAQUE_JOB_ID_PATTERN = /^job_[0-9a-f]{16,32}$/;
-
   function isUuid(value: string): boolean {
     return z.uuid().safeParse(value).success;
   }
@@ -3381,11 +3385,13 @@ List returned results that are stale or broken, such as a creator item that no l
         destructiveHint: false, // Additive only; submits ratings and notes and may refund credits, does not delete jobs or external content.
       },
       description: `
-Submit concise quality feedback for a completed search, scrape, parse, map, or jobs run. Provide the endpoint, job ID, rating, and relevant issue codes or small contextual fields; omit large page contents and raw outputs.
+Submit concise quality feedback for a completed search, scrape, parse, or map job. Provide the endpoint, job ID, rating, and relevant issue codes or small contextual fields; omit large page contents and raw outputs.
 
 For an Alexandria session, set endpoint to \`alexandria\`, omit jobId, and provide requestedWebsite (url and requestedFunctionality), objective, rationale, and rating. objective is the underlying goal behind the session: what you or your user were ultimately trying to accomplish (for example, "shortlist federal IT contracts to bid on this quarter"), not only what was needed from this website. Optional providerFeedback and capabilityFeedback describe gaps or errors. Capability issues: new_capability_request (requires requestedFunctionality), missing_capability, insufficient_functionality, incorrect_result, execution_error, other. Alexandria results carry a feedbackRef per call. The overall rating covers every call in this session; callRatings [{ref, rating}] rate individual calls by feedbackRef. Alexandria feedback must arrive within 20 minutes of the team's latest Alexandria search, discovery, or execution; later feedback is rejected. Eligible feedback can refund 1 credit; refunds are subject to daily caps per website and per team.
 
 For a search, set endpoint to \`search\` and jobId to the top-level \`id\` of the \`firecrawl_search\` result. List every result that helped in \`valuableResults\` as its stamped \`{"source", "position"}\`; unlisted results count as not useful. Use \`valuableSources\` only for useful URLs that were not among the results. \`good\` needs a valuable result or source, \`partial\` one of those or a \`missingContent\` entry, and \`bad\` a \`missingContent\` entry or a query suggestion. Eligible first feedback for a search can refund 1 credit, subject to the team's daily cap.
+
+For a batched job, set endpoint to \`jobs\` and jobId to its \`job_...\` handle.
 
 Returns submission status, feedback ID, and accounting fields.
 `,

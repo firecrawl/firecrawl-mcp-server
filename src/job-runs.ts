@@ -41,6 +41,7 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const AUTO_ASYNC_OPS_THRESHOLD = 20;
 const MIN_WAIT_TIMEOUT_MS = 100;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
+export const OPAQUE_JOB_ID_PATTERN = /^job_[a-zA-Z0-9_-]+$/;
 const JOB_RUN_ID_ERROR =
   'jobId must be an opaque job_... handle returned by firecrawl_job_create, or "new" to create a new job and run ops in one call (never an invented name or slug).';
 
@@ -178,6 +179,7 @@ async function runInlineExport(
           columns: options.columns,
           inline: options.inline,
         },
+        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
       }
     );
     return isPlainRecord(exported) ? exported.export : undefined;
@@ -229,15 +231,17 @@ async function jobsRequest(
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const timeoutMs = init.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+  const timeoutMs = init.timeoutMs;
   let response: Response;
+  let text: string;
   try {
     response = await fetch(url, {
       method: init.method ?? 'GET',
       headers,
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(timeoutMs),
+      ...(timeoutMs !== undefined ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
+    text = await response.text();
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') {
       throw new UserError(
@@ -247,8 +251,6 @@ async function jobsRequest(
     }
     throw error;
   }
-
-  const text = await response.text();
   let parsed: Record<string, unknown> | undefined;
   try {
     parsed = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
@@ -354,9 +356,11 @@ export function registerJobRunTools(
       if (ops !== undefined) body.ops = ops;
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      const isSyncBatch = ops !== undefined && ops.length > 0 && effectiveAsync !== true;
       const data = await jobsRequest(api, session, origin, '/jobs', {
         method: 'POST',
         body,
+        ...(isSyncBatch ? {} : { timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       if (exportOptions && isPlainRecord(data)) {
         const jobObj = isPlainRecord(data.job) ? data.job : undefined;
@@ -396,7 +400,7 @@ export function registerJobRunTools(
         .string()
         .min(1)
         .refine(
-          (value) => value === 'new' || /^job_[a-zA-Z0-9_-]+$/.test(value),
+          (value) => value === 'new' || OPAQUE_JOB_ID_PATTERN.test(value),
           JOB_RUN_ID_ERROR
         )
         .describe(
@@ -449,6 +453,7 @@ export function registerJobRunTools(
       const body: Record<string, unknown> = { ops };
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      const isSyncBatch = effectiveAsync !== true;
       const data = await jobsRequest(
         api,
         session,
@@ -457,6 +462,7 @@ export function registerJobRunTools(
         {
           method: 'POST',
           body,
+          ...(isSyncBatch ? {} : { timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
         }
       );
       if (exportOptions && isPlainRecord(data)) {
@@ -549,6 +555,7 @@ export function registerJobRunTools(
         const data = await jobsRequest(api, session, origin, '/jobs', {
           method: 'GET',
           query: { limit },
+          timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         });
         return structuredText(data);
       }
@@ -624,6 +631,7 @@ export function registerJobRunTools(
         {
           method: 'POST',
           body: { format, tag, status, columns, inline },
+          timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         }
       );
       return structuredText(data);
@@ -656,7 +664,7 @@ export function registerJobRunTools(
         session,
         origin,
         `/jobs/${encodeURIComponent(args.jobId)}/cancel`,
-        { method: 'POST' }
+        { method: 'POST', timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }
       );
       return structuredText(data);
     },
