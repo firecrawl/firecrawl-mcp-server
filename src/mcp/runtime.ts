@@ -119,6 +119,7 @@ const ContentResultSchema = z
     content: ContentSchema.array(),
     isError: z.boolean().optional(),
     structuredContent: z.record(z.string(), z.unknown()).optional(),
+    _meta: z.record(z.string(), z.unknown()).optional(),
   })
   .strict();
 
