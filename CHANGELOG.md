@@ -6,6 +6,10 @@
 
 - `firecrawl_vault_save` now accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
 
+### Fixed
+
+- A `firecrawl_scrape` page result stays under 900,000 bytes for every client. It used to carry the page twice, in the text block and in `structuredContent`, so a page of about 500 KB of markdown or more failed in clients that refuse a message over 1 MiB (the Python MCP SDK's default Server-Sent Event limit). A result within the budget is unchanged. Above it the page is sent once, in `structuredContent`, and the text block keeps the small fields with a pointer for each large one; a page too large to send once has its content fields cut to one shared length, marked `[Truncated: ...]`, with a `warning` on how to read the rest. An unparsed file in `rawHtml` too large to send is left out (null) rather than cut.
+
 ## [3.45.0] - 2026-12-17
 
 ### Added
