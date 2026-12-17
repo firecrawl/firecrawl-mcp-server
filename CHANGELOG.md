@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [3.44.0] - 2026-12-17
+
 ### Added
 
 - `outboundRequest` may return `identity`, a stable id for the caller where its credential changes per request (such as a freshly signed token). The creator cohort, opt-in and offer caches are keyed on it instead of the credential.
