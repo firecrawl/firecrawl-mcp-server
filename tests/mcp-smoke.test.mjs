@@ -1083,8 +1083,10 @@ test('HTTP cloud transport calls Firecrawl API with authenticated session', asyn
   assert.notEqual(result.isError, true);
   assert.equal(result.content.length, 1);
   assert.equal(result.content[0].type, 'text');
+  // The cloud search also fetched the one HTML result's page for passages
+  // (1 credit; the fixture page holds no query term, so it adds no passage).
   assert.deepEqual(JSON.parse(result.content[0].text), {
-    creditsUsed: 1,
+    creditsUsed: 2,
     data: {
       // Stamped by annotateResultPositions so the model can cite results in
       // firecrawl_search_feedback.valuableResults without counting.
@@ -1113,6 +1115,10 @@ test('HTTP cloud transport calls Firecrawl API with authenticated session', asyn
     toolDetail: 'compact',
     query: 'example domain',
   });
+  const pageRequests = fakeApi.requests.filter((request) => request.url === '/v2/scrape');
+  assert.deepEqual(pageRequests.map((request) => request.body.url), ['https://example.com/']);
+  assert.equal(pageRequests[0].body.proxy, 'basic');
+  assert.deepEqual(pageRequests[0].body.parsers, []);
   assert.equal(
     fakeApi.requests.filter((request) => request.url === '/api/oauth/introspect').length,
     0,

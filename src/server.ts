@@ -162,6 +162,8 @@ import {
   termsWriteError,
 } from './tool-helpers.js';
 import { REDACTED_URL_MESSAGE, hasRedactedUrlHost, httpUrl, normalizeToolArguments } from './tool-arguments.js';
+import { addPagePassages, httpScrapePage, passagesAllowed } from './search-passages.js';
+export { addPagePassages, httpScrapePage, isHtmlCandidate, passagesAllowed, plainPageText, queryTerms, selectPassages } from './search-passages.js';
 
 /**
  * Library entry point: `import { createFirecrawlMcpServer } from 'firecrawl-mcp/server'`.
@@ -2660,7 +2662,11 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
-      return searchResult(httpRes?.data ?? {}, true);
+      const envelope = httpRes?.data ?? {};
+      if (passagesAllowed({ authenticated: true, enterprise: opts.enterprise, scrapeOptions: searchBody.scrapeOptions, selfHosted: cloudSearchFields.selfHostedApi })) {
+        await addPagePassages(envelope, searchQuery, httpScrapePage(client, searchBody.origin));
+      }
+      return searchResult(envelope, true);
     },
   } satisfies RegisteredTool;
   server.addTool(searchTool);
