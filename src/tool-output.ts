@@ -177,15 +177,20 @@ export const mapOutputSchema = z
 export const searchOutputSchema = z
   .object({
     success,
-    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`.'),
+    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback.'),
     error,
     warning,
-    id: str('Search identifier, for optional `firecrawl_search_feedback`.'),
+    id: str('Search identifier, for optional search feedback.'),
     creditsUsed: num('Credits this search consumed.'),
     tools: unknown('Domain-matched Alexandria tools for the results. ' + ALEXANDRIA_ENRICH_ROUTING),
     nextTool: unknown('A follow-up tool call that continues this search.'),
     feedbackTool: unknown('Pointer to the feedback tool for this search.'),
   })
+  .describe('Ranked search results grouped by source.');
+
+/** The full surface's search output, which also carries the hint for creator rows. */
+export const fullSearchOutputSchema = searchOutputSchema
+  .extend({ creatorHint: str('For a session in the creator rollout, when data.web holds rows with category "creator": how to remix them and, where search feedback is on, rate them.') })
   .describe('Ranked search results grouped by source.');
 
 export const findToolsOutputSchema = z
@@ -569,6 +574,7 @@ export const govSearchOutputSchema = z
         })
       )
       .describe('Ranked results, in the order the text block lists them.'),
+    warning,
   })
   .describe('Ranked Government Index results with their matched snippets.');
 

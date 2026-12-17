@@ -15,12 +15,11 @@
   "tools": [
     "firecrawl_scrape@dfb9ea355288",
     "firecrawl_map@ae737748a26d",
-    "firecrawl_search@d38d18ea7806",
+    "firecrawl_search@939fa69a5898",
     "alexandria_library_search@075f67209680",
     "alexandria_library_read@b3f6f7c22bdf",
     "firecrawl_save_skill@233ef6fb6655",
-    "firecrawl_search_feedback@8fa661022cdb",
-    "firecrawl_feedback@d2913ab9f6f0",
+    "firecrawl_feedback@db59eea91594",
     "firecrawl_crawl@c3afc6e71033",
     "firecrawl_check_crawl_status@0bb816a2b782",
     "firecrawl_agent@0d947d35caf5",
@@ -42,7 +41,7 @@
     "firecrawl_research_read_paper@1c1801357da9",
     "firecrawl_research_lookup_protein@a281d82ccaf4",
     "firecrawl_developer_search@b4171f0e2429",
-    "firecrawl_gov_search@51feefe0f514",
+    "firecrawl_gov_search@847b09f4e171",
     "firecrawl_credit_usage@f487e70dc483"
   ],
   "calls": {

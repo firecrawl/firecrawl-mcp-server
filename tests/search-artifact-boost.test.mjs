@@ -27,8 +27,8 @@ function artifact(n, relevance = 0.9, extra = {}) {
     title: `Tool ${n}`,
     description: `Artifact ${n}.`,
     handle: 'maker',
-    model: 'claude-opus-5',
-    publishedAt: '2026-12-14',
+    builtWith: { model: 'claude-opus-5' },
+    builtAt: '2026-12-14',
     relevance,
     ...extra,
   };
@@ -115,8 +115,8 @@ test('mirrored, unstamped, duplicate and excluded-domain artifacts are skipped',
     envelope(),
     [
       artifact(1, 0.9, { mirrored: true }),
-      artifact(2, 0.9, { model: '' }),
-      artifact(3, 0.9, { publishedAt: '' }),
+      artifact(2, 0.9, { builtWith: { model: '' } }),
+      artifact(3, 0.9, { builtAt: '' }),
       artifact(4, 0.9, { url: 'https://one.example/' }),
       artifact(5, 0.9, { url: 'https://blocked.example/x' }),
       artifact(6, 0.8),
@@ -136,7 +136,7 @@ test('the boost never adds more than three artifacts', async () => {
       plainSearch
     );
     const result = await run.apply(envelope());
-    const added = result.data.web.filter((r) => r.category === 'artifact');
+    const added = result.data.web.filter((r) => r.category === 'creator');
     assert.equal(added.length, ARTIFACT_BOOST_MAX);
     assert.ok(seen.request.limit <= ARTIFACT_BOOST_MAX);
     assert.deepEqual(added.map((r) => r.title), ['Tool 8', 'Tool 7', 'Tool 6'], 'strongest matches first');
@@ -146,6 +146,20 @@ test('the boost never adds more than three artifacts', async () => {
     plainSearch
   );
   assert.equal((await one.apply(envelope())).data.web.length, WEB.length + 1);
+});
+
+test('creator rows already in data.web count against the cap of three', () => {
+  const withCreators = envelope();
+  withCreators.data.web.push(
+    { title: 'API creator 1', url: 'https://firecrawl.dev/@a/x', category: 'creator' },
+    { title: 'API creator 2', url: 'https://firecrawl.dev/@b/y', category: 'creator' }
+  );
+  const many = Array.from({ length: 5 }, (_, i) => artifact(i + 1));
+  const { envelope: out, added } = appendArtifacts(withCreators, many);
+  assert.equal(added.length, 1);
+  assert.equal(out.data.web.filter((r) => r.category === 'creator').length, ARTIFACT_BOOST_MAX);
+  withCreators.data.web.push({ title: 'API creator 3', url: 'https://firecrawl.dev/@c/z', category: 'creator' });
+  assert.deepEqual(appendArtifacts(withCreators, many).added, []);
 });
 
 test('appended artifacts keep the web results in place and get the next positions', async () => {
@@ -168,10 +182,10 @@ test('appended artifacts keep the web results in place and get the next position
     url: 'https://firecrawl.dev/@maker/tool-2',
     title: 'Tool 2',
     description: 'Artifact 2.',
-    category: 'artifact',
+    category: 'creator',
     creator: '@maker',
-    model: 'claude-opus-5',
-    publishedAt: '2026-12-14',
+    builtWith: { model: 'claude-opus-5' },
+    builtAt: '2026-12-14',
     source: 'web',
     position: 3,
   });
@@ -246,8 +260,8 @@ test('firecrawl_search appends artifacts after the web results with stamped posi
   const result = await searchThrough(t, { source: sourceOf(many), trafficPercent: 100, sample: () => 0 });
   assert.deepEqual(
     result.data.web.map((r) => [r.position, r.category ?? null]),
-    [[1, null], [2, null], [3, 'artifact'], [4, 'artifact'], [5, 'artifact']]
+    [[1, null], [2, null], [3, 'creator'], [4, 'creator'], [5, 'creator']]
   );
-  assert.ok(result.data.web.slice(2).every((r) => r.source === 'web' && r.model && r.publishedAt));
+  assert.ok(result.data.web.slice(2).every((r) => r.source === 'web' && r.builtWith.model && r.builtAt));
   assert.equal(result.id, 'search_e2e');
 });

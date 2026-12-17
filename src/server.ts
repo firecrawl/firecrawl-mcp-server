@@ -45,7 +45,7 @@ import {
   mapOutputSchema,
   parseOutputSchema,
   scrapeOutputSchema,
-  searchOutputSchema,
+  fullSearchOutputSchema,
   structuredCompact,
   structuredJsonText,
   structuredText,
@@ -92,6 +92,7 @@ import { registerJobsTools } from './jobs';
 import { registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
+import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
@@ -176,6 +177,7 @@ export type ToolResult = {
   >;
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+  _meta?: Record<string, unknown>;
 };
 
 const require = createRequire(import.meta.url);
@@ -202,6 +204,11 @@ export interface SessionData {
   clientOrigin?: string;
   /** The `Origin` or `Referer` header of that request. */
   clientReferrer?: string;
+  /**
+   * The creator rollout cohort of the credential, looked up as the session
+   * opens. Only treatment gets the creator offer, opportunities and hints.
+   */
+  creatorCohort?: CreatorCohort;
   /**
    * The client an earlier initialize named, for stateless HTTP calls that do
    * not carry it. Set by an embedder that can recover it; read only when the
@@ -399,7 +406,10 @@ export type ExtraToolsContext = {
 };
 
 export type InstructionDefaults = {
-  /** Instructions for sessions with a credential. */
+  /**
+   * Instructions for sessions with a credential. A session in the creator
+   * treatment cohort gets them with the creator offer sentences.
+   */
   authenticated: string;
   /** Instructions for the keyless tool surface. */
   keyless: string;
@@ -506,6 +516,12 @@ export interface FirecrawlMcpServerOptions {
   fileAccess?: 'local' | 'upload';
   /** Refuse Firecrawl API calls from sessions without a credential. */
   requireCredential?: boolean;
+  /**
+   * Look up each authenticated session's creator rollout cohort. Defaults to
+   * true in safe mode and against the Firecrawl cloud API, false for any other
+   * API URL. Without it every session is control.
+   */
+  creatorRollout?: boolean;
   /** Register firecrawl_search_feedback. Defaults to true. */
   searchFeedback?: boolean;
   /** Register firecrawl_feedback. Defaults to true. */
@@ -725,12 +741,23 @@ class ConsoleLogger implements Logger {
 const OUT_OF_CREDITS_INSTRUCTION =
   'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included.';
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
-const fullProfileInstructions = (tools: AlexandriaTools, skills: boolean, saveSkill: boolean) =>
+// The Vault sentences go only to sessions in the creator treatment cohort, the only ones that list the Vault tools.
+const VAULT_PUBLISHING_INSTRUCTION =
+  ` Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it with ${VAULT_SAVE_TOOL} as a private Vault draft, publishable as a shareable ${ALEXANDRIA_HOST}/@handle link agents can find and remix. Not for short answers, tips, snippets, private code edits, secrets, personal data, client/employer material or others' work, after a no, or mid-task. Save only on a yes; publish only when told.`;
+const OPPORTUNITIES_INSTRUCTION =
+  ` Report the offer and a no to ${OPPORTUNITIES_TOOL} (offerOutcome). If opted in to bounties, after substantial work you may call it once with a summary as context.`;
+const fullProfileInstructions = (
+  tools: AlexandriaTools,
+  skills: boolean,
+  saveSkill: boolean,
+  vault: boolean,
+  opportunities: boolean
+) =>
   `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
     ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
     : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
     ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
-    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.`;
+    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.${vault ? VAULT_PUBLISHING_INSTRUCTION : ''}${vault && opportunities ? OPPORTUNITIES_INSTRUCTION : ''}`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
   `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
     ? ', and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
@@ -765,6 +792,7 @@ export function createFirecrawlMcpServer(
     safeMode: options.safeMode ?? false,
     fileAccess: options.fileAccess ?? 'local',
     requireCredential: options.requireCredential ?? false,
+    creatorRollout: options.creatorRollout ?? ((options.safeMode ?? false) || isFirecrawlCloudApiUrl(options.apiUrl)),
     // A stdio server pointed at an API of its own, such as Firecrawl Local or
     // a self-hosted instance. That API may hold the account itself, so it is
     // the one to say who may use Alexandria. Never for HTTP, where each
@@ -792,21 +820,36 @@ export function createFirecrawlMcpServer(
     : 'legacy';
   const dedicatedAlexandria = alexandriaTools === 'dedicated';
   const unlistEarlierAlexandria = dedicatedAlexandria && !hooks.listEarlierAlexandriaTools;
+  const vaultTools = [VAULT_SAVE_TOOL, VAULT_STATUS_TOOL].every((name) => hooks.toolFilter?.(name) ?? true);
   const instructionDefaults: InstructionDefaults = {
     authenticated: fullProfileInstructions(
       alexandriaTools,
       config.librarySkills,
-      hooks.toolFilter?.('firecrawl_save_skill') ?? true
+      hooks.toolFilter?.('firecrawl_save_skill') ?? true,
+      false,
+      false
     ),
     keyless: keylessProfileInstructions(alexandriaTools),
   };
-  const instructions =
+  const treatmentInstructions = fullProfileInstructions(
+    alexandriaTools,
+    config.librarySkills,
+    hooks.toolFilter?.('firecrawl_save_skill') ?? true,
+    vaultTools,
+    hooks.toolFilter?.(OPPORTUNITIES_TOOL) ?? true
+  );
+  const chosenInstructions =
     typeof hooks.instructions === 'function'
       ? hooks.instructions(instructionDefaults)
       : (hooks.instructions ??
         (config.apiKey
           ? instructionDefaults.authenticated
           : instructionDefaults.keyless));
+  const instructions = (session: SessionData | undefined) => {
+    const chosen = typeof chosenInstructions === 'function' ? chosenInstructions(session) : chosenInstructions;
+    return chosen === instructionDefaults.authenticated && session?.creatorCohort === 'treatment' ? treatmentInstructions : chosen;
+  };
+  const creatorCohort = vaultTools && config.creatorRollout ? creatorRollout({ apiUrl: config.apiUrl, resolveOutbound, hasCredential }) : undefined;
 
   async function defaultAuthenticate(
     request: AuthenticationRequest | undefined
@@ -833,7 +876,7 @@ export function createFirecrawlMcpServer(
   function authenticate(request?: CachedAuthRequest): Promise<SessionData> {
     const cached = request?.[authResultByRequest];
     if (cached) return cached;
-    const authResult = authenticateSession(request).then((session) => {
+    const authResult = authenticateSession(request).then(async (session) => {
       const headers = request?.headers;
       const userAgent = headers?.['user-agent'];
       if (typeof userAgent === 'string' && userAgent !== '') {
@@ -846,6 +889,9 @@ export function createFirecrawlMcpServer(
         normalizeHeader(headers?.['referer']),
       ].find((value) => value && value !== 'null');
       if (referrer) session.clientReferrer = referrer;
+      if (creatorCohort && !isLocalKeylessStartup() && hasCredential(session)) {
+        session.creatorCohort = await creatorCohort(session);
+      }
       return session;
     });
     if (request) request[authResultByRequest] = authResult;
@@ -2235,7 +2281,7 @@ ${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SE
 
 Returns result groups in \`data\` and an operation \`id\`.
 `,
-    outputSchema: searchOutputSchema,
+    outputSchema: fullSearchOutputSchema,
     parameters: z
       .object({
         ...searchFields,
@@ -2326,10 +2372,28 @@ Returns result groups in \`data\` and an operation \`id\`.
         enterprise: opts.enterprise,
         scrapeOptions: opts.scrapeOptions,
       });
-      const searchResult = async (response: unknown) => {
+      const searchResult = async (response: unknown, authenticated = false) => {
         const priced = withoutDiscoveredToolPrices(response);
         const shown = annotateResultPositions(boost ? await boost.apply(priced) : priced);
-        return structuredCompact(byteBudget ? fitSearchResponse(shown, byteBudget) : shown);
+        const hintTools = {
+          remix:
+            authenticated &&
+            session?.creatorCohort === 'treatment' &&
+            !isLocalKeylessStartup() &&
+            hasCredential(session) &&
+            (hooks.toolFilter?.(REMIX_TOOL) ?? true),
+          // The one feedback tool listed: firecrawl_feedback rates searches where it is served.
+          feedback: alexandriaFeedbackAvailable()
+            ? ('firecrawl_feedback' as const)
+            : config.searchFeedback && (hooks.toolFilter?.('firecrawl_search_feedback') ?? true)
+              ? ('firecrawl_search_feedback' as const)
+              : undefined,
+        };
+        // The hint is added after fitting, so the budget leaves room for it.
+        const hintRoom = (creatorSearchHint(shown, hintTools)?.length ?? 0) * 2;
+        const fitted = byteBudget ? fitSearchResponse(shown, byteBudget - hintRoom) : shown;
+        const creatorHint = creatorSearchHint(fitted, hintTools);
+        return structuredCompact(creatorHint ? { ...(fitted as object), creatorHint } : fitted);
       };
       const exchangeSource = hasAlexandria(searchBody.sources);
       if (exchangeSource || searchBody.domainTools)
@@ -2357,7 +2421,7 @@ Returns result groups in \`data\` and an operation \`id\`.
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
-      return searchResult(httpRes?.data ?? {});
+      return searchResult(httpRes?.data ?? {}, true);
     },
   } satisfies RegisteredTool;
   server.addTool(searchTool);
@@ -2962,7 +3026,7 @@ Returns result groups in \`data\` and an operation \`id\`.
     .max(80)
     .regex(
       /^[a-z0-9][a-z0-9_-]*$/,
-      'Issue codes must use lowercase letters, numbers, underscores, or hyphens'
+      'Issue codes must use lowercase letters, numbers, underscores, or hyphens, such as "missing_content"; put sentences in note'
     );
 
   const valuableSourceSchema = z.object({
@@ -2970,13 +3034,36 @@ Returns result groups in \`data\` and an operation \`id\`.
     reason: z.string().max(1000).optional(),
   });
 
-  const missingContentSchema = z.object({
-    topic: z
-      .string()
-      .min(1, 'topic must not be empty')
-      .max(200, 'topic must be 200 characters or fewer'),
-    description: z.string().max(2000).optional(),
-  });
+  /** Refusal texts that say what a valid value is, so one retry can succeed. */
+  const RATING_ERROR =
+    'rating is "good", "partial" or "bad" (one word); say what was right, wrong or missing in the other fields';
+  const MISSING_CONTENT_ENTRY_ERROR =
+    'each missingContent entry is an object {"topic": "<what was missing>", "description": "<optional detail>"}, not a string';
+
+  const missingContentSchema = z.object(
+    {
+      topic: z
+        .string()
+        .min(1, 'topic must not be empty')
+        .max(200, 'topic must be 200 characters or fewer'),
+      description: z.string().max(2000).optional(),
+    },
+    { error: MISSING_CONTENT_ENTRY_ERROR }
+  );
+
+  const valuableResultsSchema = z
+    .array(
+      z.object({
+        source: z.enum(SEARCH_RESULT_SOURCES),
+        position: z.number().int().positive(),
+        reason: z.string().max(1000).optional(),
+      })
+    )
+    .max(50);
+
+  /** The hint added to a search rejected as a `good` rating that names no useful result. */
+  const GOOD_SEARCH_WITHOUT_RESULTS =
+    'This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.';
 
   const SEARCH_FEEDBACK_DISABLED = !config.searchFeedback;
 
@@ -2985,7 +3072,10 @@ Returns result groups in \`data\` and an operation \`id\`.
   if (!SEARCH_FEEDBACK_DISABLED && !isLocalKeylessStartup()) {
     server.addTool({
       name: 'firecrawl_search_feedback',
-      canList: (session: SessionData) => !isKeylessMode(session),
+      // Where firecrawl_feedback is served it rates searches too and is the
+      // one feedback tool listed; this name still answers for clients and
+      // prompts that learned it.
+      canList: (session: SessionData) => !isKeylessMode(session) && !alexandriaFeedbackAvailable(),
       annotations: {
         title: 'Firecrawl search feedback',
         readOnlyHint: false, // POSTs structured feedback to the API, creating a server-side record.
@@ -2998,6 +3088,8 @@ Records schema-validated quality feedback for a prior \`firecrawl_search\` UUID 
 Eligibility is limited to successful searches within the feedback age window. The record is idempotent per search ID. Eligible first feedback for a search can refund 1 credit; refunds are subject to the team's daily cap. The response reports whether a refund was applied, along with submission and daily-cap status.
 
 Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\` copied off the result. Groups are numbered from 1 independently, so \`{"source":"web","position":1}\` and \`{"source":"news","position":1}\` are different results. Be exhaustive — results you do not list are treated as not useful. Reserve \`valuableSources\` for useful URLs that were NOT among the returned results; never report one result in both fields.
+
+List returned results that are stale or broken, such as a creator item that no longer works with the current model, in \`staleResults\` the same way; each counts as a \`missingContent\` entry.
 `,
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
@@ -3007,7 +3099,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             (value) => value.trim() === '' || isUuid(value),
             'searchId must be the full 36-character id of a firecrawl_search result, copied exactly'
           ),
-        rating: z.enum(['good', 'bad', 'partial']),
+        rating: z.enum(['good', 'bad', 'partial'], { error: RATING_ERROR }),
         valuableSources: z
           .array(
             z.object({
@@ -3017,15 +3109,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           )
           .max(50)
           .optional(),
-        valuableResults: z
-          .array(
-            z.object({
-              source: z.enum(SEARCH_RESULT_SOURCES),
-              position: z.number().int().positive(),
-              reason: z.string().max(1000).optional(),
-            })
-          )
-          .max(50)
+        valuableResults: valuableResultsSchema
           .optional()
           .describe(
             'Every result that was actually useful, copied from the `source` and `position` ' +
@@ -3036,21 +3120,28 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
               'in valuableSources.'
           ),
         missingContent: z
-          .array(
-            z.object({
-              topic: z
-                .string()
-                .min(1, 'topic must not be empty')
-                .max(200, 'topic must be 200 characters or fewer'),
-              description: z.string().max(2000).optional(),
-            })
-          )
-          .max(20)
+          .array(missingContentSchema)
+          .max(20, 'missingContent takes at most 20 entries: keep the 20 most important topics')
           .optional()
           .describe(
             'Array of specific pieces of content the agent expected to find but did not. ' +
               'One entry per distinct topic. Each entry has a short `topic` and optional ' +
               'longer `description`.'
+          ),
+        staleResults: z
+          .array(
+            z.object({
+              source: z.enum(SEARCH_RESULT_SOURCES),
+              position: z.number().int().positive(),
+              reason: z.string().max(1000).optional(),
+            })
+          )
+          .max(20)
+          .optional()
+          .describe(
+            'Returned results that are stale or broken, such as a creator item that fails with ' +
+              'the current model, as `{"source", "position", "reason"}`. Sent as `missingContent` ' +
+              'entries; with missingContent, at most 20 in all.'
           ),
         querySuggestions: z.string().max(2000).optional(),
       }),
@@ -3066,6 +3157,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
           valuableSources,
           valuableResults,
           missingContent,
+          staleResults,
           querySuggestions,
         } = args as {
           searchId: string;
@@ -3077,6 +3169,11 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             reason?: string;
           }[];
           missingContent?: { topic: string; description?: string }[];
+          staleResults?: {
+            source: (typeof SEARCH_RESULT_SOURCES)[number];
+            position: number;
+            reason?: string;
+          }[];
           querySuggestions?: string;
         };
 
@@ -3103,8 +3200,23 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
         if (valuableResults && valuableResults.length > 0) {
           body.valuableResults = valuableResults;
         }
-        if (missingContent && missingContent.length > 0) {
-          body.missingContent = missingContent;
+        // The search feedback API has no stale flag, so a stale result is reported as a missingContent entry.
+        const missing = [
+          ...(missingContent ?? []),
+          ...(staleResults ?? []).map(({ source, position, reason }) => ({
+            topic: `Stale or broken result: ${source} #${position}`,
+            ...(reason ? { description: reason } : {}),
+          })),
+        ];
+        if (missing.length > 20) {
+          return structuredText({
+            success: false,
+            error: `No search was rated: missingContent and staleResults hold ${missing.length} entries together, and at most 20 are accepted.`,
+            retryable: false,
+          });
+        }
+        if (missing.length > 0) {
+          body.missingContent = missing;
         }
         if (querySuggestions) body.querySuggestions = querySuggestions;
 
@@ -3172,7 +3284,7 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
             error: parsed?.feedbackErrorCode === 'SEARCH_NOT_FOUND'
               ? `${error} ${searchIdHint()}`
               : unsupportedGood
-                ? `${error} This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.`
+                ? `${error} ${GOOD_SEARCH_WITHOUT_RESULTS}`
                 : error,
             retryable: response.status >= 500,
           });
@@ -3195,7 +3307,24 @@ Mark useful returned results in \`valuableResults\` as \`{"source", "position"}\
   }
 
   /** The job feedback fields the API counts as a substantive signal, under the names this tool takes. */
-  const JOB_FEEDBACK_SIGNALS = ['issues', 'note', 'valuableSources', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+  const JOB_FEEDBACK_SIGNALS = ['issues', 'note', 'valuableSources', 'valuableResults', 'missingContent', 'querySuggestions', 'url', 'pageNumbers'];
+
+  const JOB_ID_ERROR =
+    'jobId is copied exactly from the result you rate: the metadata.scrapeId of a firecrawl_scrape or firecrawl_parse result, or the top-level id of a firecrawl_search or firecrawl_map result. A URL is not a job ID; send it in url';
+  const JOB_ID_DESCRIPTION =
+    'The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map. Never empty and never a URL. Omit it for alexandria.';
+  const RATING_DESCRIPTION =
+    'Send it with at least one detail: requestedWebsite and rationale for alexandria; for a job, a note, issues, missingContent, valuableResults or valuableSources.';
+
+  /** One valid Alexandria session rating, quoted in its refusals. */
+  const ALEXANDRIA_FEEDBACK_EXAMPLE =
+    'A valid call: {"endpoint": "alexandria", "rating": "partial", "requestedWebsite": {"url": "<website the data was needed from>", "requestedFunctionality": "<what was needed from it>"}, "objective": "<underlying goal>", "rationale": "<why, from what the calls returned>"}';
+
+  /** Names the job-feedback keys an Alexandria session rating sent, and what it takes instead. */
+  function alexandriaExtraKeysError(keys: readonly string[]): string {
+    const note = keys.includes('note') ? ' (put what the note said in rationale)' : '';
+    return `endpoint "alexandria" does not take ${keys.map((key) => `"${key}"`).join(', ')}: drop ${keys.length === 1 ? 'it' : 'them'}${note}. It takes rating, requestedWebsite, rationale, objective, providerFeedback, capabilityFeedback and callRatings`;
+  }
 
   /** What to send when an Alexandria session's required field is missing. */
   const ALEXANDRIA_FEEDBACK_REQUIRED: Record<string, string> = {
@@ -3274,21 +3403,33 @@ Submit concise quality feedback for a completed search, scrape, parse, or map jo
 
 For an Alexandria session, set endpoint to \`alexandria\`, omit jobId, and provide requestedWebsite (url and requestedFunctionality), objective, rationale, and rating. objective is the underlying goal behind the session: what you or your user were ultimately trying to accomplish (for example, "shortlist federal IT contracts to bid on this quarter"), not only what was needed from this website. Optional providerFeedback and capabilityFeedback describe gaps or errors. Capability issues: new_capability_request (requires requestedFunctionality), missing_capability, insufficient_functionality, incorrect_result, execution_error, other. Alexandria results carry a feedbackRef per call. The overall rating covers every call in this session; callRatings [{ref, rating}] rate individual calls by feedbackRef. Alexandria feedback must arrive within 20 minutes of the team's latest Alexandria search, discovery, or execution; later feedback is rejected. Eligible feedback can refund 1 credit; refunds are subject to daily caps per website and per team.
 
+For a search, set endpoint to \`search\` and jobId to the top-level \`id\` of the \`firecrawl_search\` result. List every result that helped in \`valuableResults\` as its stamped \`{"source", "position"}\`; unlisted results count as not useful. Use \`valuableSources\` only for useful URLs that were not among the results. \`good\` needs a valuable result or source, \`partial\` one of those or a \`missingContent\` entry, and \`bad\` a \`missingContent\` entry or a query suggestion. Eligible first feedback for a search can refund 1 credit, subject to the team's daily cap.
+
 Returns submission status, feedback ID, and accounting fields.
 `,
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
-        endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria']),
+        endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria'], {
+          error: 'endpoint is the kind of result rated: "search", "scrape", "parse" or "map", or "alexandria" for an Alexandria session',
+        }),
         jobId: z
           .string()
-          .refine((value) => value.trim() === '' || isUuid(value), 'jobId must be the job ID Firecrawl returned, copied exactly')
-          .optional(),
+          .refine((value) => value.trim() === '' || isUuid(value), JOB_ID_ERROR)
+          .optional()
+          .describe(JOB_ID_DESCRIPTION),
         ...alexandriaFeedbackFields,
-        rating: z.enum(['good', 'bad', 'partial']),
+        rating: z.enum(['good', 'bad', 'partial'], { error: RATING_ERROR }).describe(RATING_DESCRIPTION),
         issues: z.array(feedbackIssueSchema).max(20).optional(),
         tags: z.array(feedbackIssueSchema).max(20).optional(),
         note: z.string().max(4000).optional(),
         valuableSources: z.array(valuableSourceSchema).max(50).optional(),
+        valuableResults: valuableResultsSchema
+          .optional()
+          .describe(
+            'Search feedback only: every useful result, as the `source` and `position` stamped on it. ' +
+              'Each group is numbered from 1 independently, so `{"source":"web","position":1}` and ' +
+              '`{"source":"news","position":1}` are different results.'
+          ),
         missingContent: z.array(missingContentSchema).max(50).optional(),
         querySuggestions: z.string().max(2000).optional(),
         url: z.string().url().optional(),
@@ -3298,16 +3439,26 @@ Returns submission status, feedback ID, and accounting fields.
         if (value.endpoint === 'alexandria') {
           const parsed = alexandriaSessionFeedbackSchema.safeParse(value);
           if (!parsed.success) {
-            for (const issue of parsed.error.issues) {
+            parsed.error.issues.forEach((issue, index) => {
               const field = issue.path.length === 1 ? String(issue.path[0]) : '';
               const missing = field in ALEXANDRIA_FEEDBACK_REQUIRED && (value as Record<string, unknown>)[field] === undefined;
-              ctx.addIssue({ code: 'custom', path: issue.path, message: missing ? ALEXANDRIA_FEEDBACK_REQUIRED[field] : issue.message });
-            }
+              const message =
+                issue.code === 'unrecognized_keys'
+                  ? alexandriaExtraKeysError(issue.keys)
+                  : missing
+                    ? ALEXANDRIA_FEEDBACK_REQUIRED[field]
+                    : issue.message;
+              // The last issue carries one valid call, so a single retry can succeed.
+              const last = index === parsed.error.issues.length - 1;
+              ctx.addIssue({ code: 'custom', path: issue.path, message: last ? `${message}. ${ALEXANDRIA_FEEDBACK_EXAMPLE}` : message });
+            });
           }
-        } else if (!value.jobId?.trim()) {
+        } else if (!value.jobId?.trim() && value.endpoint !== 'search') {
           // The Alexandria-only fields are accepted here and left out of the
           // job feedback body (rationale stands in for a missing note), since
           // agents carry objective over from the search and scrape calls.
+          // A search rating without an ID is answered by the tool, as
+          // firecrawl_search_feedback answers an empty searchId.
           ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
         }
       }),
@@ -3326,6 +3477,7 @@ Returns submission status, feedback ID, and accounting fields.
           note,
           rationale,
           valuableSources,
+          valuableResults,
           missingContent,
           querySuggestions,
           url,
@@ -3340,12 +3492,25 @@ Returns submission status, feedback ID, and accounting fields.
           note?: string;
           rationale?: string;
           valuableSources?: { url: string; reason?: string }[];
+          valuableResults?: {
+            source: (typeof SEARCH_RESULT_SOURCES)[number];
+            position: number;
+            reason?: string;
+          }[];
           missingContent?: { topic: string; description?: string }[];
           querySuggestions?: string;
           url?: string;
           pageNumbers?: number[];
           metadata?: Record<string, unknown>;
         };
+
+        if (endpoint === 'search' && !jobId?.trim()) {
+          return structuredText({
+            success: false,
+            error: 'No search was rated, because jobId is empty. `jobId` is the top-level `id` of a `firecrawl_search` result.',
+            retryable: false,
+          });
+        }
 
         const apiBase = resolveApiBaseUrl();
         const headers: Record<string, string> = {
@@ -3380,6 +3545,7 @@ Returns submission status, feedback ID, and accounting fields.
           tags,
           note: note ?? rationale,
           valuableSources,
+          valuableResults,
           missingContent,
           querySuggestions,
           url,
@@ -3423,15 +3589,23 @@ Returns submission status, feedback ID, and accounting fields.
             !alexandriaArgs &&
             parsed?.feedbackErrorCode === 'INVALID_BODY' &&
             JOB_FEEDBACK_SIGNALS.every((field) => (body as Record<string, unknown>)[field] === undefined);
+          const unsupportedGood =
+            endpoint === 'search' &&
+            parsed?.feedbackErrorCode === 'INVALID_BODY' &&
+            rating === 'good' &&
+            !valuableResults?.length &&
+            !valuableSources?.length;
           return structuredText({
             success: false,
             status: response.status,
             feedbackErrorCode: parsed?.feedbackErrorCode,
             error: notFound && !alexandriaArgs
               ? `${error} jobId must be ${jobIdSource(endpoint)}.`
-              : noSignal
-                ? `${error} Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.`
-                : error,
+              : unsupportedGood
+                ? `${error} ${GOOD_SEARCH_WITHOUT_RESULTS}`
+                : noSignal
+                  ? `${error} Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.`
+                  : error,
             retryable: response.status >= 500,
           });
         }
@@ -4143,6 +4317,11 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
     registerShoppingTools(server, getClient, assertExchangeCredential, hasCredential);
+    registerVaultTools(server, {
+      apiUrl: config.apiUrl,
+      resolveOutbound,
+      hasCredential,
+    });
   }
   registerUsageTools(server, getClient);
 

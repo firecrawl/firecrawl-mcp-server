@@ -29,7 +29,7 @@ async function startRefusingApi(t, status, body) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-async function connect(t, { apiUrl, session, registerExtraTools, onToolResult, fileAccess, legacySurface }) {
+async function connect(t, { apiUrl, session, registerExtraTools, onToolResult, fileAccess, legacySurface, toolFilter }) {
   const port = await getFreePort();
   const instance = createFirecrawlMcpServer({
     transport: 'httpStream',
@@ -41,6 +41,7 @@ async function connect(t, { apiUrl, session, registerExtraTools, onToolResult, f
       onToolResult,
       // A surface with a fixed tool list keeps firecrawl_find_tools listed.
       ...(legacySurface ? { toolFilter: (name) => !name.startsWith('alexandria_') } : {}),
+      ...(toolFilter ? { toolFilter } : {}),
     },
   });
   await instance.start({
@@ -55,8 +56,8 @@ async function connect(t, { apiUrl, session, registerExtraTools, onToolResult, f
   return { client, tools };
 }
 
-async function assertReadableError(t, { apiUrl, session, name, args, includes, registerExtraTools, onToolResult, fileAccess, legacySurface }) {
-  const { client, tools } = await connect(t, { apiUrl, session, registerExtraTools, onToolResult, fileAccess, legacySurface });
+async function assertReadableError(t, { apiUrl, session, name, args, includes, registerExtraTools, onToolResult, fileAccess, legacySurface, toolFilter }) {
+  const { client, tools } = await connect(t, { apiUrl, session, registerExtraTools, onToolResult, fileAccess, legacySurface, toolFilter });
   assert.ok(tools.find((tool) => tool.name === name)?.outputSchema, `${name} declares an outputSchema`);
   const result = await client.callTool({ name, arguments: args });
   assert.equal(result.isError, true, JSON.stringify(result));
@@ -263,6 +264,8 @@ for (const { drop, sdk, fetch } of DROPS) {
       name: 'firecrawl_search_feedback',
       args: { searchId: '123e4567-e89b-42d3-a456-426614174000', rating: 'good', valuableResults: [{ source: 'web', position: 1 }] },
       includes: 'not known whether the request ran',
+      // Listed only where firecrawl_feedback is not served.
+      toolFilter: (name) => name !== 'firecrawl_feedback',
     });
     const { message } = result.structuredContent.error;
     assert.ok(message.includes(`(${fetch})`), message);

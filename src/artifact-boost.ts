@@ -8,10 +8,10 @@ export type PublishedArtifact = {
   description: string;
   /** Creator handle, without the `@`. */
   handle: string;
-  /** Model the artifact was built and last verified with. */
-  model: string;
-  /** ISO 8601 date the artifact was published or last re-verified. */
-  publishedAt: string;
+  /** Model and agent app the artifact was built with. */
+  builtWith: { model: string; harness?: string };
+  /** ISO 8601 date the artifact was built or last re-verified. */
+  builtAt: string;
   /** Query relevance in [0, 1], computed by the store. */
   relevance: number;
   /** Auto-mirrored copies of content already on the web; never boosted. */
@@ -123,9 +123,9 @@ function excludedHost(host: string, excludeDomains: unknown): boolean {
 }
 
 /**
- * Appends up to `max` qualifying artifacts to the end of `data.web`, as compact
- * results with `category: "artifact"`, the creator, model and date. Existing
- * results keep their order, so stamped positions stay valid.
+ * Appends qualifying artifacts to the end of `data.web` as `category: "creator"`
+ * rows, so `data.web` holds at most `max` creator rows in all. Existing results
+ * keep their order, so stamped positions stay valid.
  */
 export function appendArtifacts<T>(
   envelope: T,
@@ -144,17 +144,21 @@ export function appendArtifacts<T>(
   const seen = new Set(
     web.map((result) => (result as { url?: unknown } | null)?.url).filter((url): url is string => typeof url === 'string')
   );
+  const room =
+    Math.min(ARTIFACT_BOOST_MAX, max) -
+    web.filter((result) => (result as { category?: unknown } | null)?.category === 'creator').length;
+  if (room <= 0) return { envelope, added: [] };
   const picked = artifacts
     .filter((artifact) => {
       if (artifact.mirrored) return false;
       if (!(artifact.relevance >= minRelevance)) return false;
-      if (!artifact.model || !artifact.publishedAt || seen.has(artifact.url)) return false;
+      if (!artifact.builtWith?.model || !artifact.builtAt || seen.has(artifact.url)) return false;
       const host = hostOf(artifact.url);
       return host !== undefined && !excludedHost(host, excludeDomains);
     })
     .sort((a, b) => b.relevance - a.relevance)
     .filter((artifact) => !seen.has(artifact.url) && (seen.add(artifact.url), true))
-    .slice(0, Math.min(ARTIFACT_BOOST_MAX, max));
+    .slice(0, room);
   if (!picked.length) return { envelope, added: [] };
 
   const added = picked.map((artifact, i) => ({ id: artifact.id, position: web.length + i + 1 }));
@@ -168,10 +172,10 @@ export function appendArtifacts<T>(
           url: artifact.url,
           title: artifact.title,
           description: artifact.description,
-          category: 'artifact',
+          category: 'creator',
           creator: `@${artifact.handle}`,
-          model: artifact.model,
-          publishedAt: artifact.publishedAt,
+          builtWith: artifact.builtWith,
+          builtAt: artifact.builtAt,
         })),
       ],
     },
