@@ -33,6 +33,7 @@ export interface VaultApiConfig {
   resolveOutbound(session?: SessionData): {
     credential?: string;
     headers: Record<string, string>;
+    identity?: string;
   };
   hasCredential(session?: SessionData): boolean;
 }
@@ -1107,9 +1108,10 @@ const OPT_IN_TTL_MS = 15 * 60_000;
 const MAX_MATCH_CHARS = 1_000;
 const OPT_IN_CACHE_SIZE = 1_000;
 
-/** One cache entry per credential, kept as a hash. */
+/** One cache entry per caller, kept as a hash: its stable identity where the embedder gives one, else its credential. */
 function optInKey(api: VaultApiConfig, session: SessionData | undefined): string {
-  return createHash('sha256').update(api.resolveOutbound(session).credential ?? '').digest('hex');
+  const { identity, credential } = api.resolveOutbound(session);
+  return createHash('sha256').update(identity ? 'identity:' + identity : 'credential:' + (credential ?? '')).digest('hex');
 }
 
 function rememberOptIn(cache: SettingsCache, key: string, optedIn: boolean): void {
@@ -1281,7 +1283,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
     return undefined;
   };
   const optInCache: SettingsCache = new Map();
-  // The opt-in question is asked once per credential while this server runs.
+  // The opt-in question is asked once per caller while this server runs.
   const optInAsked = new Set<string>();
   // When each credential's agent last reported offering to save the user's work.
   const offersMade = new Map<string, number>();

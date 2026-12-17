@@ -371,6 +371,12 @@ export type OutboundRequest = {
   /** Replaces the session's API key as the bearer credential. */
   credential?: string;
   headers?: Record<string, string>;
+  /**
+   * A stable id for the caller, such as its team and user, where the
+   * credential changes from one request to the next. Per-caller caches, such
+   * as the creator cohort, are keyed on it instead of the credential.
+   */
+  identity?: string;
 };
 
 /** OAuth 2.0 protected-resource metadata (RFC 9728) served by the instance. */
@@ -948,11 +954,13 @@ export function createFirecrawlMcpServer(
   function resolveOutbound(session?: SessionData): {
     credential?: string;
     headers: Record<string, string>;
+    identity?: string;
   } {
     const outbound = hooks.outboundRequest?.(session);
     return {
       credential: outbound?.credential ?? session?.firecrawlApiKey,
       headers: outbound?.headers ?? {},
+      ...(outbound?.identity ? { identity: outbound.identity } : {}),
     };
   }
 
