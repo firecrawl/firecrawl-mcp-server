@@ -6,8 +6,10 @@
  */
 
 import { z } from 'zod';
+import { dropSessionFields, isPlain } from './enrich';
 import { type ContentResult, type McpRuntime } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
+import { normalizeToolArguments } from './tool-arguments';
 import { relayIndexRefusal } from './tool-helpers';
 import { govSearchOutputSchema, withStructured } from './tool-output';
 
@@ -180,6 +182,16 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
 `,
     outputSchema: govSearchOutputSchema,
     parameters: govSearchParameters,
+    beforeValidate: (args: unknown) => {
+      if (isPlain(args)) {
+        dropSessionFields(args);
+        if (args.k === undefined && Object.hasOwn(args, 'limit')) {
+          if (args.limit !== undefined) args.k = args.limit;
+          delete args.limit;
+          normalizeToolArguments(govSearchParameters, args);
+        }
+      }
+    },
     execute: async (
       args: unknown,
       { session, client: mcpClient }
