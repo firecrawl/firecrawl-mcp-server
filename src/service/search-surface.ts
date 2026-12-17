@@ -8,11 +8,14 @@ import {
   dedicatedSearchToolFields,
   defaultDomainTools,
   enterpriseAllowsAlexandria,
+  fetchLivePriceEntries,
   type ExtraToolsContext,
   type FirecrawlMcpServerHooks,
   hasAlexandria,
+  livePriceRankingAllowed,
   normalizeSearchSources,
   postSearchWithFallback,
+  rankLivePriceProviders,
   relayExchangeError,
   removeEmptyTopLevel,
   requestOrigin,
@@ -165,6 +168,12 @@ Returns result groups in \`data\` and an operation \`id\`.
       if (exchangeSource || searchBody.domainTools)
         assertExchangeCredential(hasCredential(session));
       const client = getClientFn(session);
+      // A live-price question reads the price providers' catalogue entries beside the search.
+      const priceEntries = livePriceRankingAllowed({ query: searchQuery, alexandria: exchangeSource, categories })
+        ? searchBody.toolDetail === 'compact'
+          ? fetchLivePriceEntries(client, searchBody.origin)
+          : Promise.resolve([])
+        : undefined;
       const postSearch = () =>
         postSearchWithFallback(
           client,
@@ -174,7 +183,9 @@ Returns result groups in \`data\` and an operation \`id\`.
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool: 'firecrawl_search' });
-      return structuredCompact(annotateResultPositions(httpRes?.data ?? {}));
+      const envelope = httpRes?.data ?? {};
+      if (priceEntries) rankLivePriceProviders(envelope, await priceEntries);
+      return structuredCompact(annotateResultPositions(envelope));
     },
   });
 }

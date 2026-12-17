@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- A live-price `firecrawl_search` (a security's current or closing price) lists `finance-yahoo-com` `equities/quote` and `twelvedata` `prices/quote` first in `data.tools`, adding either from a free catalogue read when the search did not match it. `FIRECRAWL_SEARCH_PRICE_PROVIDERS=false` turns it off.
+
 ## [3.46.0] - 2026-12-18
 
 ### Added
