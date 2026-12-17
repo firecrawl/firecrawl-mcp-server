@@ -17,7 +17,7 @@
       "tools": [
         "firecrawl_scrape@a66ab0307ec2",
         "firecrawl_map@ae737748a26d",
-        "firecrawl_search@85c43b1d5137",
+        "firecrawl_search@aa52493787f3",
         "alexandria_library_search@075f67209680",
         "alexandria_library_read@b3f6f7c22bdf",
         "firecrawl_save_skill@233ef6fb6655",
@@ -72,7 +72,7 @@
       },
       "tools": [
         "firecrawl_scrape@a66ab0307ec2",
-        "firecrawl_search@85c43b1d5137",
+        "firecrawl_search@aa52493787f3",
         "firecrawl_parse@8eb51c124117"
       ]
     }
