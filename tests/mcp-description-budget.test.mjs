@@ -18,6 +18,8 @@ test('every tool description fits the 2,048-character cap and keeps the routing 
   }
   const byName = new Map(tools.map((tool) => [tool.name, tool.description.trim()]));
   const search = byName.get('firecrawl_search');
+  assert.doesNotMatch(search, /prices, people and companies, statistics/i);
+  assert.match(search, /people_company_enrich.*people_company_search.*when listed; otherwise use web search/i);
   assert.match(search, /tool matches describe available structured-data capabilities/i);
   assert.match(search, /Authenticated searches always add alexandria to the sources, so sources: \["web"\] also returns providers/);
   const scrape = byName.get('firecrawl_scrape');
