@@ -159,7 +159,7 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
   for (const [args, message] of [
     [{ ...APP, contentType: 'markdown' }, /An app is one HTML document: send contentType html/],
     [{ ...APP, format: 'article', contentType: 'html' }, /HTML content is published as an app: send format app/],
-    [{ ...APP, content: '<html>' + 'x'.repeat(256 * 1024) + '</html>' }, /content is too large: at most 250,000 characters, or 256 KB of HTML for an app\./],
+    [{ ...APP, content: '<html>' + 'x'.repeat(1024 * 1024) + '</html>' }, /content is too large: at most 250,000 characters, or 1 MB of HTML for an app\./],
     [{ ...APP, format: 'notes', content: 'x'.repeat(250_001) }, /250000/],
     [{ ...APP, remixPrompt: 'x'.repeat(2001) }, /2000/],
     [{ ...APP, builtWith: { model: 'm', extra: true } }, /extra|Unrecognized/i],
@@ -168,13 +168,13 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
   }
   assert.equal(api.requests.length, 0, 'a refused call reaches no API');
 
-  // An app may be larger than any other item, up to 256 KB.
-  const big = '<!doctype html><html><body>' + 'x'.repeat(255_000) + '</body></html>';
+  // An app may be larger than any other item, up to 1 MB.
+  const big = '<!doctype html><html><body>' + 'x'.repeat(768_000) + '</body></html>';
   const savedApp = ok(await call(SAVE, { ...APP, content: big }));
   assert.equal(api.writes()[0].body.markdown.length, big.length);
 
   // Partial edits of an existing app over 250 KB work without repeating format: "app".
-  const updatedBig = '<!doctype html><html><body>' + 'y'.repeat(255_000) + '</body></html>';
+  const updatedBig = '<!doctype html><html><body>' + 'y'.repeat(768_000) + '</body></html>';
   ok(await call(SAVE, { documentId: savedApp.documentId, content: updatedBig }));
   assert.equal(api.writes().at(-1).body.markdown.length, updatedBig.length);
 
@@ -183,13 +183,13 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
   assert.match(await invalid(client, SAVE, { documentId: savedApp.documentId, format: 'article', contentType: 'html' }), /HTML content is published as an app/);
   assert.match(await invalid(client, SAVE, { title: 'No format', content: '<html></html>', provenance: 'human', contentType: 'html' }), /HTML content is published as an app/);
 
-  // >256 KB ASCII emits a single validation message, and multi-byte UTF-8 still checks byte length.
-  const overAscii = await invalid(client, SAVE, { ...APP, content: '<html>' + 'x'.repeat(256 * 1024) + '</html>' });
-  assert.match(overAscii, /256 KB/);
-  assert.doesNotMatch(overAscii, /<=262144/);
-  assert.equal((overAscii.match(/256 KB/g) ?? []).length, 1);
-  const overUtf8 = await invalid(client, SAVE, { ...APP, content: '中'.repeat(87_382) });
-  assert.match(overUtf8, /An app is at most 256 KB of HTML through this connection, so it fits in one tool call\. Nothing was sent\./);
+  // >1 MB ASCII emits a single validation message, and multi-byte UTF-8 still checks byte length.
+  const overAscii = await invalid(client, SAVE, { ...APP, content: '<html>' + 'x'.repeat(1024 * 1024) + '</html>' });
+  assert.match(overAscii, /1 MB/);
+  assert.doesNotMatch(overAscii, /<=1048576/);
+  assert.equal((overAscii.match(/1 MB/g) ?? []).length, 1);
+  const overUtf8 = await invalid(client, SAVE, { ...APP, content: '中'.repeat(349_526) });
+  assert.match(overUtf8, /An app is at most 1 MB of HTML\. Nothing was sent\./);
 
   // Multiple placeholder sources emit the guidance once rather than repeating per entry.
   const dupPlaceholders = await invalid(client, SAVE, {
@@ -553,7 +553,7 @@ test('firecrawl_remix sanitizes colon-slug and HTML-fragment 404s and uses fetch
   assert.equal(down.text, 'Firecrawl could not fetch the item to remix (HTTP 502). Nothing was fetched. Try again shortly.');
 });
 
-test('HTTP 413 on firecrawl_vault_save reports 256 KB for apps and both limits for formatless edits', async (t) => {
+test('HTTP 413 on firecrawl_vault_save reports 1 MB for apps and both limits for formatless edits', async (t) => {
   const { call } = await start(t, {
     respond: ({ method, path }) =>
       (method === 'POST' && path === BASE + '/ada-example/content') || (method === 'PATCH' && path === BASE + '/ada-example/content/doc-1')
@@ -562,13 +562,13 @@ test('HTTP 413 on firecrawl_vault_save reports 256 KB for apps and both limits f
   });
 
   const app413 = refused(await call(SAVE, APP), 'payload_too_large');
-  assert.match(app413.text, /at most 256 KB of HTML for an app through this connection\).*Nothing was saved/);
+  assert.match(app413.text, /at most 1 MB of HTML for an app\).*Nothing was saved/);
 
   const edit413 = refused(await call(SAVE, { documentId: 'doc-1', content: 'Updated body.' }), 'payload_too_large');
-  assert.match(edit413.text, /at most 250,000 characters, or 256 KB of HTML for an app.*The item was not changed/);
+  assert.match(edit413.text, /at most 250,000 characters, or 1 MB of HTML for an app.*The item was not changed/);
 
   const editApp413 = refused(await call(SAVE, { documentId: 'doc-1', content: '<html></html>', format: 'app' }), 'payload_too_large');
-  assert.match(editApp413.text, /at most 256 KB of HTML for an app through this connection\).*The item was not changed/);
+  assert.match(editApp413.text, /at most 1 MB of HTML for an app\).*The item was not changed/);
 });
 
 test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability', async (t) => {
