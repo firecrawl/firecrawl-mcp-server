@@ -1072,7 +1072,7 @@ function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined
 }
 
 /**
- * The creator cohort of a session's credential, looked up within 300 ms and kept for 15 minutes.
+ * The creator cohort of a session's caller, looked up within 300 ms and kept for 15 minutes.
  * An error or a timeout means control, retried after a minute. A stdio session is authenticated
  * once, so it keeps the cohort it opened with, matching the instructions it was sent.
  */
@@ -1285,7 +1285,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
   const optInCache: SettingsCache = new Map();
   // The opt-in question is asked once per caller while this server runs.
   const optInAsked = new Set<string>();
-  // When each credential's agent last reported offering to save the user's work.
+  // When each caller's agent last reported offering to save the user's work.
   const offersMade = new Map<string, number>();
   const offerAccepted = (session: SessionData | undefined, documentId: string | undefined) => {
     const key = optInKey(api, session);
