@@ -57,6 +57,9 @@ const OPTION_FIELDS: Record<string, Record<string, string>> = {
   formats: {
     json: 'jsonOptions',
     query: 'queryOptions',
+    parse: 'parseOptions',
+    links: 'linksOptions',
+    network: 'networkOptions',
     screenshot: 'screenshotOptions',
   },
   parsers: { pdf: 'pdfOptions' },
@@ -68,8 +71,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function unwrap(schema: Schema | undefined): Schema | undefined {
   let current = schema;
-  while (current?._zod?.def && WRAPPER_TYPES.has(current._zod.def.type)) {
-    current = current._zod.def.innerType;
+  while (current?._zod?.def) {
+    const def = current._zod.def;
+    if (WRAPPER_TYPES.has(def.type)) {
+      current = def.innerType;
+    } else if (def.type === 'pipe' && def.in?._zod?.def?.type === 'transform') {
+      current = def.out;
+    } else {
+      break;
+    }
   }
   return current;
 }
