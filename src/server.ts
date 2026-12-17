@@ -1265,6 +1265,66 @@ export function createFirecrawlMcpServer(
         return false;
       }
     }
+    // A glob without a host (https://?, https:///path, https://:80/x) can
+    // never match a request, so refuse it here.
+    const authority = value.slice(value.indexOf('://') + 3).split(/[/?#]/)[0];
+    const host = authority.slice(authority.lastIndexOf('@') + 1).replace(/:\d*$/, '');
+    return host.length > 0;
+  }
+
+  const MAX_PARSE_DEPTH = 5;
+  const MAX_PARSE_FIELDS = 100;
+  const MAX_PARSE_SELECTOR_LENGTH = 1000;
+  const PARSE_ATTR_NAME_REGEX = /^[a-zA-Z_][a-zA-Z0-9_.:-]*$/;
+  const ALLOWED_PARSE_RULE_OBJECT_KEYS = new Set(['selector', 'type', 'output']);
+
+  function isValidParseSelector(selector: unknown): boolean {
+    if (typeof selector !== 'string') return false;
+    const trimmed = selector.trim();
+    return trimmed.length > 0 && trimmed.length <= MAX_PARSE_SELECTOR_LENGTH && !trimmed.startsWith('<');
+  }
+
+  // Shape check of a parseOptions.rules tree, following the SDK's rules: a
+  // field maps to a selector string ("h1", "a@href") or an object with only
+  // selector, type ("item"|"list") and output ("text", "html", "@attr" or a
+  // nested rules object). CSS syntax itself is left to the SDK and API.
+  function isValidParseRules(
+    rules: unknown,
+    depth: number,
+    state: { fieldCount: number }
+  ): boolean {
+    if (!isPlainRecord(rules)) return false;
+    const entries = Object.entries(rules);
+    if (entries.length === 0) return false;
+    for (const [key, rule] of entries) {
+      if (key.trim().length === 0 || FORBIDDEN_PARSE_RULE_KEYS.has(key)) return false;
+      if (++state.fieldCount > MAX_PARSE_FIELDS) return false;
+      if (typeof rule === 'string') {
+        const at = rule.lastIndexOf('@');
+        if (at === -1) {
+          if (!isValidParseSelector(rule)) return false;
+        } else {
+          const attr = rule.slice(at + 1).trim();
+          if (!isValidParseSelector(rule.slice(0, at)) || !PARSE_ATTR_NAME_REGEX.test(attr)) {
+            return false;
+          }
+        }
+        continue;
+      }
+      if (!isPlainRecord(rule)) return false;
+      if (Object.keys(rule).some((k) => !ALLOWED_PARSE_RULE_OBJECT_KEYS.has(k))) return false;
+      if (!isValidParseSelector(rule.selector)) return false;
+      if (rule.type !== undefined && rule.type !== 'item' && rule.type !== 'list') return false;
+      const output = rule.output;
+      if (output === undefined || output === 'text' || output === 'html') continue;
+      if (typeof output === 'string') {
+        if (!output.startsWith('@') || !PARSE_ATTR_NAME_REGEX.test(output.slice(1))) return false;
+      } else if (isPlainRecord(output)) {
+        if (depth >= MAX_PARSE_DEPTH || !isValidParseRules(output, depth + 1, state)) return false;
+      } else {
+        return false;
+      }
+    }
     return true;
   }
 
@@ -1336,15 +1396,11 @@ export function createFirecrawlMcpServer(
       list.some(
         (f: any) =>
           f?.type === 'parse' &&
-          (!isPlainRecord(f.rules) ||
-            Object.keys(f.rules).length === 0 ||
-            Object.keys(f.rules).some(
-              (key) => key.trim().length === 0 || FORBIDDEN_PARSE_RULE_KEYS.has(key)
-            ))
+          !isValidParseRules(f.rules, 1, { fieldCount: 0 })
       )
     ) {
       refuse(
-        'formats "parse" needs parseOptions.rules with a non-empty object mapping valid field names to CSS selector rules.'
+        'formats "parse" needs parseOptions.rules with a non-empty object mapping valid field names to CSS selector strings (e.g. "h1", "a@href") or { selector, type: "item"|"list", output } objects.'
       );
     }
     if (list.filter((f: any) => f?.type === 'network').length > 1) {

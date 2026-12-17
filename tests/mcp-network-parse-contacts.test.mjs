@@ -262,6 +262,44 @@ test('firecrawl_scrape translates network, parse, emails, phoneNumbers, and link
       [{ type: 'parse', rules: { title: 'h1' } }],
     ],
     [
+      {
+        url: 'https://example.com',
+        formats: ['parse', 'network'],
+        parseOptions: {
+          rules: {
+            title: 'h1',
+            link: 'a.cta@href',
+            price: { selector: '.price', output: 'text' },
+            items: {
+              selector: 'li',
+              type: 'list',
+              output: { name: 'span.name', url: 'a@href', img: { selector: 'img', output: '@src' } },
+            },
+          },
+        },
+        networkOptions: { urls: ['https://api.example.com/*', '*://*.example.com:8080/v1/**?q=*', 'https://user@example.com/x'] },
+      },
+      [
+        {
+          type: 'parse',
+          rules: {
+            title: 'h1',
+            link: 'a.cta@href',
+            price: { selector: '.price', output: 'text' },
+            items: {
+              selector: 'li',
+              type: 'list',
+              output: { name: 'span.name', url: 'a@href', img: { selector: 'img', output: '@src' } },
+            },
+          },
+        },
+        {
+          type: 'network',
+          urls: ['https://api.example.com/*', '*://*.example.com:8080/v1/**?q=*', 'https://user@example.com/x'],
+        },
+      ],
+    ],
+    [
       { url: 'https://example.com', formats: ['links'], linksOptions: {} },
       ['links'],
     ],
@@ -342,6 +380,76 @@ test('assertFormatOptions refuses missing or invalid network and parse options w
       name: 'firecrawl_scrape',
       args: { url: 'https://example.com', formats: ['network'], networkOptions: { urls: ['https://example.com/\n'] } },
       match: /formats "network" needs networkOptions\.urls/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['network'], networkOptions: { urls: ['https://?'] } },
+      match: /formats "network" needs networkOptions\.urls/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['network'], networkOptions: { urls: ['https:///path'] } },
+      match: /formats "network" needs networkOptions\.urls/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['network'], networkOptions: { urls: ['https://:80/x'] } },
+      match: /formats "network" needs networkOptions\.urls/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['network'], networkOptions: { urls: ['*://user@/x'] } },
+      match: /formats "network" needs networkOptions\.urls/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: 42 } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: '' } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: { selector: 'h1', bogus: true } } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: { selector: 7 } } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: { selector: 'h1', type: 'many' } } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: { selector: 'h1', output: 'markdown' } } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: { selector: 'h1', output: 42 } } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: 'h1@bad attr' } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: ['h1'] } } },
+      match: /formats "parse" needs parseOptions\.rules/,
+    },
+    {
+      name: 'firecrawl_scrape',
+      args: { url: 'https://example.com', formats: ['parse'], parseOptions: { rules: { title: { selector: 'h1', output: { nested: 7 } } } } },
+      match: /formats "parse" needs parseOptions\.rules/,
     },
     {
       name: 'firecrawl_scrape',
