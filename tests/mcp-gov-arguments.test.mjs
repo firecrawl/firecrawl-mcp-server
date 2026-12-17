@@ -99,7 +99,31 @@ test('drops conversationId and objective and maps limit to k when k is unset', a
   assert.equal(qs1.get('conversationId'), null);
   assert.equal(qs1.get('objective'), null);
 
-  assert.equal(requests.length, 2);
+  const withStringLimit = await client.callTool({
+    name: 'firecrawl_gov_search',
+    arguments: {
+      query: 'clean air act',
+      limit: '5',
+    },
+  });
+  assert.notEqual(withStringLimit.isError, true, JSON.stringify(withStringLimit));
+  const qs2 = new URL(requests[2], 'http://localhost').searchParams;
+  assert.equal(qs2.get('k'), '5');
+  assert.equal(qs2.get('limit'), null);
+
+  const withNullLimit = await client.callTool({
+    name: 'firecrawl_gov_search',
+    arguments: {
+      query: 'clean air act',
+      limit: null,
+    },
+  });
+  assert.notEqual(withNullLimit.isError, true, JSON.stringify(withNullLimit));
+  const qs3 = new URL(requests[3], 'http://localhost').searchParams;
+  assert.equal(qs3.get('k'), null);
+  assert.equal(qs3.get('limit'), null);
+
+  assert.equal(requests.length, 4);
 });
 
 test('still rejects out-of-range limit, conflicting k + limit, and unknown keys', async (t) => {
