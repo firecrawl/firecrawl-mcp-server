@@ -4,6 +4,7 @@
 
 ### Added
 
+- `outboundRequest` may return `identity`, a stable id for the caller where its credential changes per request (such as a freshly signed token). The creator cohort, opt-in and offer caches are keyed on it instead of the credential.
 - `firecrawl_vault_save` takes the `app` (one HTML document, up to 256 KB so it fits in one tool call; the API takes 512 KB) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
 - In the creator treatment cohort, the agent offers once, unprompted, to save a working, reusable artifact it just built (single-file HTML app, runnable workflow, dataset or playbook) as a Vault draft when the user seems satisfied; it never calls `firecrawl_vault_save` without a yes, and publishing still needs explicit confirmation.
 - `firecrawl_creator_opportunities` returns unmet demand themes, open bounties and a suggestion, records the user's explicit opt-in to bounties, and for an opted-in team matches bounties against a short summary of the user's work. `firecrawl_vault_save` adds `bountyHint` after a publish for an opted-in team, and with `bountyId` and `contactEmail` claims the bounty and submits the published item for review. `firecrawl_vault_status` adds `demand`.

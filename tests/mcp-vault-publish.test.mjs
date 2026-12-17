@@ -646,6 +646,13 @@ test('a hosted sign-in session reaches the Vault API with its delegated credenti
     assert.notEqual(credential, 'fc-shared-env-must-not-be-used');
   }
 
+  // The delegated credential is signed afresh every second; the cohort is still looked up once for the caller.
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  assert.notEqual((await call(STATUS, {})).isError, true);
+  assert.equal(api.rolloutLookups.length, 1, 'one cohort lookup for one caller');
+  const signed = new Set(api.requests.filter((request) => request.path.startsWith(BASE)).map((request) => request.headers.authorization));
+  assert.ok(signed.size > 1, 'the credential changed between requests');
+
   refuseWrites = true;
   const scope = refused(await call(STATUS, {}), 'insufficient_scope');
   assert.match(scope.text, /it needs the team:read permission/);
