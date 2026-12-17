@@ -2,9 +2,27 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `firecrawl_vault_save` now accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+
+## [3.45.0] - 2026-12-17
+
 ### Added
 
-- `firecrawl_vault_save` takes the `app` (one HTML document, up to 256 KB so it fits in one tool call; the API takes 512 KB) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
+- `firecrawl_scrape` and `firecrawl_crawl` accept the `network` format with `networkOptions.urls` (1-10 URL globs) to capture matching browser network responses. `firecrawl_scrape`, `firecrawl_parse` and the `scrapeOptions` of `firecrawl_search`, `firecrawl_crawl` and `firecrawl_interact` accept the `parse` format with `parseOptions.rules` (deterministic CSS extraction), plus `emails` and `phoneNumbers`, and `links` takes `linksOptions.includeText` to return anchor text in `linksWithText`. The output schema lists `network`, `parsed`, `emails`, `phoneNumbers` and `linksWithText`.
+
+### Changed
+
+- `firecrawl` SDK dependency bumped to 4.61.0.
+- `firecrawl_parse` refuses a `json` format without a prompt or schema, and a `query` format without a prompt, as a tool error with `invalid_request` before sending the request, as `firecrawl_scrape` does.
+
+## [3.44.0] - 2026-12-17
+
+### Added
+
+- `outboundRequest` may return `identity`, a stable id for the caller where its credential changes per request (such as a freshly signed token). The creator cohort, opt-in and offer caches are keyed on it instead of the credential.
+- `firecrawl_vault_save` takes the `app` (one HTML document, up to 256 KB in this release) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
 - In the creator treatment cohort, the agent offers once, unprompted, to save a working, reusable artifact it just built (single-file HTML app, runnable workflow, dataset or playbook) as a Vault draft when the user seems satisfied; it never calls `firecrawl_vault_save` without a yes, and publishing still needs explicit confirmation.
 - `firecrawl_creator_opportunities` returns unmet demand themes, open bounties and a suggestion, records the user's explicit opt-in to bounties, and for an opted-in team matches bounties against a short summary of the user's work. `firecrawl_vault_save` adds `bountyHint` after a publish for an opted-in team, and with `bountyId` and `contactEmail` claims the bounty and submits the published item for review. `firecrawl_vault_status` adds `demand`.
 - Creator rollout: an authenticated session against the Firecrawl cloud API or in hosted mode (`FIRECRAWL_CREATOR_ROLLOUT` / `creatorRollout` override this) looks up its cohort once with `GET /exchange/creator-providers/rollout` (within 300 ms, kept for 15 minutes per credential; an error or a timeout means control). Only the treatment cohort lists `firecrawl_vault_save`, `firecrawl_vault_status`, `firecrawl_remix` and `firecrawl_creator_opportunities` and gets the one-time offer and `creatorHint`; a control session lists none of them, its instructions do not mention them, and a call to one is refused with `creator_tools_unavailable`. Creator events (`session_seen`, `opportunities_viewed`, `bounty_shown`, share offer made, accepted and declined, bounty accepted and declined) go to `POST /exchange/creator-providers/contribution-events` without being waited on, and `firecrawl_creator_opportunities` takes `offerOutcome`, `offerKind` and `bountyId` to report an offer.

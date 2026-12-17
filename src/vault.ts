@@ -33,6 +33,7 @@ export interface VaultApiConfig {
   resolveOutbound(session?: SessionData): {
     credential?: string;
     headers: Record<string, string>;
+    identity?: string;
   };
   hasCredential(session?: SessionData): boolean;
 }
@@ -62,8 +63,8 @@ const WRITE_TIMEOUT_MS = 65_000;
 
 // The API's own limits, checked here so an oversized piece is refused before it is sent.
 const MAX_CONTENT_CHARS = 250_000;
-// Below the API's 512 KB: an app is written as one tool call argument and read back as one tool result, which AI apps cap.
-const MAX_APP_BYTES = 256 * 1024;
+// Matches the API's 1 MB cap for a single-file HTML app.
+const MAX_APP_BYTES = 1024 * 1024;
 const MAX_REMIX_PROMPT_CHARS = 2_000;
 const MAX_BUILT_WITH_CHARS = 120;
 const MAX_TITLE_CHARS = 300;
@@ -88,7 +89,7 @@ export const VAULT_FORMAT_GUIDANCE: Record<VaultFormat, { name: string; descript
   playbook: { name: 'Playbook', description: 'how to get something done: when to use it, what is needed, numbered steps and pitfalls' },
   faq: { name: 'FAQ', description: 'questions as headings, each with a direct answer' },
   notes: { name: 'Notes', description: 'working notes or a short observation, lightly structured' },
-  app: { name: 'App', description: 'an interactive single-file app: one self-contained HTML document that runs with no external network, at most 256 KB' },
+  app: { name: 'App', description: 'an interactive single-file app: one self-contained HTML document that runs with no external network, at most 1 MB' },
   workflow: { name: 'Workflow', description: 'instructions an agent can run, in Markdown under Goal, Inputs, Steps and Output headings' },
 };
 
@@ -327,11 +328,11 @@ function refusal(error: unknown, context: RefusalContext): unknown {
   }
   if (status === 413) {
     if (context.format === 'app') {
-      return fail('The piece is too large for one Vault item (at most 256 KB of HTML for an app through this connection). ' + nothing + ' Make it smaller: inline only what it needs and drop unused assets.', { code: 'payload_too_large' });
+      return fail('The piece is too large for one Vault item (at most 1 MB of HTML for an app). ' + nothing + ' Make it smaller: inline only what it needs and drop unused assets.', { code: 'payload_too_large' });
     }
     const limit =
       context.format === undefined && context.action === 'edit'
-        ? MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 256 KB of HTML for an app'
+        ? MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 1 MB of HTML for an app'
         : MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters';
     return fail('The piece is too large for one Vault item (at most ' + limit + '). ' + nothing + ' Shorten it or split it into parts.', { code: 'payload_too_large' });
   }
@@ -656,10 +657,10 @@ const saveParameters = z
     content: z
       .string()
       .min(1)
-      .max(MAX_APP_BYTES, 'content is too large: at most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 256 KB of HTML for an app.')
+      .max(MAX_APP_BYTES, 'content is too large: at most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 1 MB of HTML for an app.')
       .regex(/\S/, 'content must not be blank')
       .optional()
-      .describe('The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 256 KB for an app.'),
+      .describe('The whole piece, in Markdown unless contentType says otherwise (an app is one HTML document); required for a new item. Send it complete, exactly as the user approved it. At most ' + MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 1 MB for an app.'),
     summary: z.string().trim().max(MAX_SUMMARY_CHARS).optional().describe('Two or three sentences on what it covers; shown in listings and to agents deciding whether to read it.'),
     tags: z.array(z.string().trim().min(1).max(MAX_TAG_CHARS)).max(MAX_TAGS).optional().describe('Topics, to help agents find it.'),
     format: z.enum(VAULT_FORMATS).optional().describe('How the piece is structured; article when left out. ' + FORMAT_LINES + '. ' + VAULT_STATUS_TOOL + ' with formats: true returns the sections and a starter skeleton for each.'),
@@ -701,10 +702,10 @@ const saveParameters = z
     }
     if (value.content !== undefined && value.content.length <= MAX_APP_BYTES) {
       if (!allowAppSize && value.content.length > MAX_CONTENT_CHARS) {
-        return refuse('content is at most ' + MAX_CONTENT_CHARS + ' characters; only an app (format app) may be up to 256 KB.');
+        return refuse('content is at most ' + MAX_CONTENT_CHARS + ' characters; only an app (format app) may be up to 1 MB.');
       }
       if (allowAppSize && Buffer.byteLength(value.content, 'utf8') > MAX_APP_BYTES) {
-        return refuse('An app is at most 256 KB of HTML through this connection, so it fits in one tool call. Nothing was sent. Make it smaller: inline only what it needs and drop unused assets.');
+        return refuse('An app is at most 1 MB of HTML. Nothing was sent. Make it smaller: inline only what it needs and drop unused assets.');
       }
     }
     if (value.documentId === undefined) {
@@ -1071,7 +1072,7 @@ function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined
 }
 
 /**
- * The creator cohort of a session's credential, looked up within 300 ms and kept for 15 minutes.
+ * The creator cohort of a session's caller, looked up within 300 ms and kept for 15 minutes.
  * An error or a timeout means control, retried after a minute. A stdio session is authenticated
  * once, so it keeps the cohort it opened with, matching the instructions it was sent.
  */
@@ -1107,9 +1108,10 @@ const OPT_IN_TTL_MS = 15 * 60_000;
 const MAX_MATCH_CHARS = 1_000;
 const OPT_IN_CACHE_SIZE = 1_000;
 
-/** One cache entry per credential, kept as a hash. */
+/** One cache entry per caller, kept as a hash: its stable identity where the embedder gives one, else its credential. */
 function optInKey(api: VaultApiConfig, session: SessionData | undefined): string {
-  return createHash('sha256').update(api.resolveOutbound(session).credential ?? '').digest('hex');
+  const { identity, credential } = api.resolveOutbound(session);
+  return createHash('sha256').update(identity ? 'identity:' + identity : 'credential:' + (credential ?? '')).digest('hex');
 }
 
 function rememberOptIn(cache: SettingsCache, key: string, optedIn: boolean): void {
@@ -1281,9 +1283,9 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
     return undefined;
   };
   const optInCache: SettingsCache = new Map();
-  // The opt-in question is asked once per credential while this server runs.
+  // The opt-in question is asked once per caller while this server runs.
   const optInAsked = new Set<string>();
-  // When each credential's agent last reported offering to save the user's work.
+  // When each caller's agent last reported offering to save the user's work.
   const offersMade = new Map<string, number>();
   const offerAccepted = (session: SessionData | undefined, documentId: string | undefined) => {
     const key = optInKey(api, session);

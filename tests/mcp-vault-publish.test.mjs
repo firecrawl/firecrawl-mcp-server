@@ -100,7 +100,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(properties.private.description, /keeps the item off public pages/);
   assert.match(properties.private.description, /agents still read it through Firecrawl/);
   assert.match(properties.publish.description, /Set it only after the user has seen the title, format, provenance and an excerpt and said to publish/);
-  assert.equal(properties.content.maxLength, 256 * 1024);
+  assert.equal(properties.content.maxLength, 1024 * 1024);
   assert.equal(properties.sources.maxItems, 50);
   assert.equal(save.inputSchema.additionalProperties, false);
 
@@ -645,6 +645,13 @@ test('a hosted sign-in session reaches the Vault API with its delegated credenti
     assert.equal(credential.includes('fc-managed-vault-key'), false);
     assert.notEqual(credential, 'fc-shared-env-must-not-be-used');
   }
+
+  // The delegated credential is signed afresh every second; the cohort is still looked up once for the caller.
+  await new Promise((resolve) => setTimeout(resolve, 1_100));
+  assert.notEqual((await call(STATUS, {})).isError, true);
+  assert.equal(api.rolloutLookups.length, 1, 'one cohort lookup for one caller');
+  const signed = new Set(api.requests.filter((request) => request.path.startsWith(BASE)).map((request) => request.headers.authorization));
+  assert.ok(signed.size > 1, 'the credential changed between requests');
 
   refuseWrites = true;
   const scope = refused(await call(STATUS, {}), 'insufficient_scope');

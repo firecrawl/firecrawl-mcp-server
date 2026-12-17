@@ -168,3 +168,44 @@ test('opportunities_viewed and bounty_shown go out when the tool runs and when a
     [SAVE, 'b-stripe'],
   ]);
 });
+
+test('a caller whose credential changes per request is looked up once, keyed on the identity its embedder gives', async (t) => {
+  const { createFirecrawlMcpServer } = await import('../dist/server.js');
+  const { getFreePort } = await import('./helpers/exchange-mcp.mjs');
+  const api = await startFakeVaultApi({});
+  t.after(() => api.close());
+  let minted = 0;
+  const start = async (identity) => {
+    const port = await getFreePort();
+    const instance = createFirecrawlMcpServer({
+      transport: 'httpStream',
+      apiUrl: api.url,
+      creatorRollout: true,
+      unstable_hooks: {
+        outboundRequest: () => ({ credential: 'fc-minted-' + ++minted, ...(identity ? { identity } : {}) }),
+      },
+    });
+    await instance.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+    t.after(() => instance.stop());
+    return async () => {
+      const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: 'POST',
+        headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+        body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
+      });
+      const text = await response.text();
+      return JSON.parse(text.split('\n').find((line) => line.startsWith('data: ')).slice(6)).result.tools.map((tool) => tool.name);
+    };
+  };
+
+  const stable = await start('team-1:user-1:client-1');
+  for (let i = 0; i < 3; i++) assert.ok((await stable()).includes(SAVE));
+  assert.equal(api.rolloutLookups.length, 1, 'one lookup for one identity');
+  assert.equal(new Set(api.rolloutLookups.map((lookup) => lookup.headers.authorization)).size, 1);
+
+  const before = api.rolloutLookups.length;
+  const perCredential = await start(undefined);
+  await perCredential();
+  await perCredential();
+  assert.equal(api.rolloutLookups.length - before, 2, 'without an identity, each new credential is its own caller');
+});
