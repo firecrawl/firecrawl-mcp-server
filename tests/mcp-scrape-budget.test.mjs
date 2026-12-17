@@ -172,3 +172,43 @@ test('stdio applies the same budget', async (t) => {
   assert.ok(Buffer.byteLength(JSON.stringify(result)) <= BUDGET);
   assert.equal(result.structuredContent.markdown, markdown);
 });
+
+test('a large field that cannot be cut is left out on its own; the page content stays whole', async (t) => {
+  const markdown = tenK(10_000);
+  const api = await startApi(t, { markdown, network: [{ url: 'https://api.example.com/x', body: 'x'.repeat(1_000_000) }], metadata: { url: URL_10K } });
+  for (const [surface, call] of await startSurfaces(t, api)) {
+    const { result, eventBytes } = await call({ url: URL_10K, formats: ['markdown', 'network'], networkOptions: { urls: ['https://api.example.com/*'] } });
+    assert.ok(eventBytes < BUDGET + 1_000, surface);
+    assert.equal(result.structuredContent.markdown, markdown, `${surface}: markdown kept whole`);
+    assert.equal(result.structuredContent.network, null, surface);
+    assert.match(result.structuredContent.warning, /network was too large to send and left out \(null\)/, surface);
+  }
+});
+
+test('a list too large to send is cut to its first items', async (t) => {
+  const links = Array.from({ length: 40_000 }, (_, i) => `https://www.sec.gov/Archives/edgar/data/1907982/${i}.htm`);
+  const api = await startApi(t, { links, metadata: { url: URL_10K } });
+  for (const [surface, call] of await startSurfaces(t, api)) {
+    const { result, eventBytes } = await call({ url: URL_10K, formats: ['links'] });
+    assert.ok(eventBytes < BUDGET + 1_000, surface);
+    const kept = result.structuredContent.links;
+    assert.ok(kept.length > 10_000 && kept.length < links.length, `${surface}: ${kept.length}`);
+    assert.deepEqual(kept, links.slice(0, kept.length), surface);
+    assert.match(result.structuredContent.warning, /links was cut to fit/, surface);
+  }
+});
+
+test('an oversized API warning or many fields still fit the budget', async (t) => {
+  const many = Object.fromEntries(Array.from({ length: 2_000 }, (_, i) => [`k${i}`, 'v'.repeat(900)]));
+  for (const page of [
+    { markdown: 'x', warning: 'w'.repeat(1_200_000), metadata: { url: URL_10K } },
+    { markdown: tenK(50_000), ...many, metadata: { url: URL_10K } },
+  ]) {
+    const api = await startApi(t, page);
+    for (const [surface, call] of await startSurfaces(t, api)) {
+      const { result, eventBytes } = await call({ url: URL_10K });
+      assert.ok(eventBytes < BUDGET + 1_000, `${surface}: ${eventBytes}`);
+      assert.equal(typeof result.structuredContent.warning, 'string', surface);
+    }
+  }
+});

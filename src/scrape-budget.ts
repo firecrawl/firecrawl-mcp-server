@@ -24,8 +24,11 @@ const CUT_FIELDS = ['markdown', 'html', 'rawHtml', 'summary', 'links', 'linksWit
 /** A text-block value over this many bytes of JSON is replaced with a pointer to `structuredContent`. */
 const TEXT_FIELD_MAX_BYTES = 1_000;
 
-/** Page metadata stays in the text block; only in the last resort is metadata over this size left out. */
-const METADATA_MAX_BYTES = 100_000;
+/** Page metadata up to this size stays in the text block. */
+const METADATA_MAX_BYTES = 20_000;
+
+/** An API warning longer than this is cut when the page is resent with a note of our own. */
+const WARNING_MAX_CHARS = 2_000;
 
 type Json = Record<string, unknown>;
 
@@ -99,7 +102,8 @@ function cutData(data: Json, limit: number): { data: Json; cut: string[]; omitte
 function pointerText(data: Json, warning: string): string {
   const text: Json = {};
   for (const [key, value] of Object.entries(data)) {
-    if (key === 'warning' || key === 'metadata' || jsonBytes(value) <= TEXT_FIELD_MAX_BYTES) {
+    const max = key === 'metadata' ? METADATA_MAX_BYTES : TEXT_FIELD_MAX_BYTES;
+    if (key === 'warning' || jsonBytes(value) <= max) {
       text[key] = value;
     } else if (typeof value === 'string') {
       text[key] = `[${value.length} characters, in structuredContent.${key}]`;
@@ -114,7 +118,7 @@ function pointerText(data: Json, warning: string): string {
 }
 
 function withWarning(data: Json, note: string): string {
-  return typeof data.warning === 'string' && data.warning ? `${data.warning} ${note}` : note;
+  return typeof data.warning === 'string' && data.warning ? `${data.warning.slice(0, WARNING_MAX_CHARS)} ${note}` : note;
 }
 
 /** The largest n in [low, high] that fits, to within `step` (each try serializes the whole result). */
@@ -147,39 +151,43 @@ export function fitScrapeResult(data: unknown, budget = SCRAPE_RESULT_BYTE_BUDGE
   const url = pageUrl(data);
   const howToRead = `To read a part that was cut, call firecrawl_scrape on ${url ?? 'this URL'} again with includeTags set to CSS selectors for that part (or excludeTags for parts you do not need), or with onlyMainContent true; ask only for the formats you need.`;
   const fileNote = `rawHtml held the unparsed file as base64, which cannot be cut, so it was left out (null); call firecrawl_scrape on ${url ?? 'this URL'} with formats ["file"] for the file, or without an empty parsers list to read it as markdown.`;
+  // Large fields that cannot be cut (network, pages, json, a screenshot...) are left out
+  // largest first, only as far as needed for the page content to fit at all.
+  const leftOut: string[] = [];
+  let base: Json = data;
   const build = (limit: number) => {
-    const { data: cut, cut: fields, omitted } = cutData(data, limit);
+    const { data: cut, cut: fields, omitted } = cutData(base, limit);
     const notes = [sentOnce];
     if (fields.length) {
       notes.push(`The page is still larger than ${budget} bytes, so ${fields.join(', ')} ${fields.length > 1 ? 'were' : 'was'} cut to fit; a string that was cut ends with a [Truncated: ...] marker. ${howToRead}`);
     }
+    if (leftOut.length) {
+      notes.push(`${leftOut.join(', ')} ${leftOut.length > 1 ? 'were' : 'was'} too large to send and left out (null); ask for ${leftOut.length > 1 ? 'them' : 'it'} in a call of ${leftOut.length > 1 ? 'their' : 'its'} own, with fewer formats.`);
+    }
     if (omitted.length) notes.push(fileNote);
     return once(cut, notes.join(' '));
   };
+  const fits = (limit: number) => resultBytes(build(limit)) <= budget;
+  const others = Object.keys(data)
+    .filter((key) => !CUT_FIELDS.includes(key) && key !== 'warning' && jsonBytes(data[key]) > TEXT_FIELD_MAX_BYTES)
+    .sort((a, b) => jsonBytes(data[b]) - jsonBytes(data[a]));
+  for (const key of others) {
+    if (fits(0)) break;
+    base = { ...base, [key]: null };
+    leftOut.push(key);
+  }
   const longest = Math.max(
     0,
     ...CUT_FIELDS.map((field) => {
-      const value = data[field];
+      const value = base[field];
       if (typeof value === 'string') return value.length;
       return Array.isArray(value) ? JSON.stringify(value).length : 0;
     })
   );
-  const fits = (limit: number) => resultBytes(build(limit)) <= budget;
+  if (fits(longest)) return build(longest);
   if (fits(0)) return build(largestFitting(0, longest, fits, 1_000));
 
-  // Even without page content the result is too large: leave out every other large field too.
-  const { data: empty } = cutData(data, 0);
-  const left: string[] = [];
-  const kept: Json = {};
-  for (const [key, value] of Object.entries(empty)) {
-    const limit = key === 'metadata' ? METADATA_MAX_BYTES : TEXT_FIELD_MAX_BYTES;
-    if (key !== 'warning' && jsonBytes(value) > limit) {
-      kept[key] = null;
-      left.push(key);
-    } else {
-      kept[key] = value;
-    }
-  }
-  const leftOut = left.length ? ` ${left.join(', ')} ${left.length > 1 ? 'were' : 'was'} left out (null).` : '';
-  return once(kept, `This page result was larger than ${budget} bytes even without its content, so its content was cut to nothing.${leftOut} ${howToRead}${isRecord(data) && typeof data.rawHtml === 'string' && isBase64Body(data.rawHtml) ? ` ${fileNote}` : ''}`);
+  // Only an oversized API warning or many small fields can get here: send the page's identity and the note alone.
+  const note = `This page result was larger than ${budget} bytes even without its content, so only its URL is returned. ${howToRead}`;
+  return once({ metadata: { url: url ?? null } }, note);
 }
