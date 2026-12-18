@@ -179,8 +179,10 @@ test('scrape sends pdfOptions as the pdf parser with or without parsers', async 
 
 // An explicit empty parsers list asks the API to leave the PDF unparsed and
 // return its bytes, base64-encoded, in rawHtml; the tool returns them as sent.
+// The file is kept under the scrape result budget (tests/mcp-scrape-budget.test.mjs
+// covers a file too large to send).
 test('scrape sends an explicit empty parsers list and returns rawHtml unchanged', async (t) => {
-  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.4\n'), randomBytes(2 * 1024 * 1024)]).toString('base64');
+  const rawHtml = Buffer.concat([Buffer.from('%PDF-1.4\n'), randomBytes(256 * 1024)]).toString('base64');
   const api = await startRecordingApi(t, { rawHtml, metadata: { scrapeId: 'job-1' } });
   const { full, search } = await startHosted(t, api);
   const local = await startLocal(t, api);

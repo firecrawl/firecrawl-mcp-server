@@ -95,6 +95,7 @@ import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
+import { fitScrapeResult } from './scrape-budget';
 import { registerUsageTools } from './usage';
 import {
   DECLARED_ORIGIN_HEADER,
@@ -2390,7 +2391,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
           session
         );
         const data = withoutDiscoveredToolPrices(json?.data ?? json);
-        return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : structuredText(data);
+        return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : fitScrapeResult(data);
       }
       assertFormatOptions(cleaned.formats);
       const client = getClient(session);
@@ -2415,7 +2416,7 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         res = await scrape(withoutMaxAge);
       }
       const data = withoutDiscoveredToolPrices(res);
-      return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : structuredText(data);
+      return file ? fileResult(String(url), data, notFileCode, fileLimitBytes(mcpClient, session)) : fitScrapeResult(data);
     },
   };
   server.addTool({
