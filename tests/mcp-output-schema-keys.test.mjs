@@ -53,6 +53,20 @@ test('no tool keeps a key in structured content that its listed output schema re
   assert.deepEqual(kept, []);
 });
 
+test('publisher-safe read_paper output schema keeps no key its listed schema refuses', async (t) => {
+  const prev = process.env.FIRECRAWL_RESEARCH_PUBLISHER_SAFE;
+  process.env.FIRECRAWL_RESEARCH_PUBLISHER_SAFE = '1';
+  t.after(() => {
+    if (prev === undefined) delete process.env.FIRECRAWL_RESEARCH_PUBLISHER_SAFE;
+    else process.env.FIRECRAWL_RESEARCH_PUBLISHER_SAFE = prev;
+  });
+  const registered = new Map();
+  const { tools } = await connect(t, { wrapTool: (tool) => (registered.set(tool.name, tool), tool) });
+  const readPaper = tools.find((tool) => tool.name === 'firecrawl_research_read_paper');
+  assert.ok(readPaper?.outputSchema?.properties?.access);
+  assert.deepEqual(keptKeys(readPaper.outputSchema, registered.get(readPaper.name).outputSchema), []);
+});
+
 test('a paper field the schema does not name is left out of structured content', async (t) => {
   const paper = { paperId: 'arxiv:1706.03762', primaryId: 'arxiv:1706.03762', title: 'Attention Is All You Need' };
   const api = createServer(async (req, res) => {
