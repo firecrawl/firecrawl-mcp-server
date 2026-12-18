@@ -2410,11 +2410,14 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
       const withoutMaxAge: Record<string, unknown> = { ...cleaned };
       delete withoutMaxAge.maxAge;
       const mayRefuseMaxAge = file ? selfHostedApi : cloudSearchFields.selfHostedApi;
+      // The retry depends on what this request sent, not on the shared flag: a
+      // concurrent scrape may set the flag after this one sent maxAge.
+      const sent = mayRefuseMaxAge && apiRefusesMaxAge ? withoutMaxAge : cleaned;
       let res;
       try {
-        res = await scrape(mayRefuseMaxAge && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+        res = await scrape(sent);
       } catch (error) {
-        if (!mayRefuseMaxAge || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        if (!mayRefuseMaxAge || sent.maxAge === undefined || !refusesMaxAge(error)) throw error;
         apiRefusesMaxAge = true;
         res = await scrape(withoutMaxAge);
       }

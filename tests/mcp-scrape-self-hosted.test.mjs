@@ -25,7 +25,7 @@ const MAX_AGE_REFUSAL = {
 const MAX_AGE_ADVICE = 'Firecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. ';
 
 // A self-hosted API without maxAge in its scrape schema. `refuse` may answer a
-// scrape body with another 400.
+// scrape body with another 400, or with a promise of one.
 async function startScrapeApi(t, refuse = (body) => ('maxAge' in body ? MAX_AGE_REFUSAL : undefined)) {
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -38,7 +38,7 @@ async function startScrapeApi(t, refuse = (body) => ('maxAge' in body ? MAX_AGE_
       res.end(JSON.stringify(payload));
     };
     if (req.method !== 'POST' || req.url !== '/v2/scrape') return reply(404, { success: false, error: 'Not found' });
-    const refusal = refuse(body);
+    const refusal = await refuse(body);
     if (refusal) return reply(400, refusal);
     return reply(200, { success: true, data: { markdown: '# Page', metadata: { sourceURL: body.url, statusCode: 200 } } });
   });
@@ -126,6 +126,30 @@ test('a self-hosted API that refuses maxAge: the scrape is sent again without it
     assert.equal(toolText(second).markdown, '# Page', label);
     assert.equal(api.scrapes().length, 3, label);
     assert.equal('maxAge' in api.scrapes()[2], false, label);
+  }
+});
+
+test('two self-hosted scrapes with maxAge sent at once both fall back without it', async (t) => {
+  // Each refusal waits until both scrapes have reached the API, so the second
+  // one hears its 400 after the first has already marked maxAge as refused.
+  const held = [];
+  const api = await startScrapeApi(t, (body) => {
+    if (!('maxAge' in body)) return undefined;
+    return new Promise((resolve) => {
+      held.push(() => resolve(MAX_AGE_REFUSAL));
+      if (held.length === 2) for (const release of held) release();
+    });
+  });
+  const { client } = await startAgainst(t, api.url);
+
+  const results = await Promise.all([
+    scrape(client, { url: 'https://example.com/a', maxAge: 0 }),
+    scrape(client, { url: 'https://example.com/b', maxAge: 60_000 }),
+  ]);
+  for (const result of results) assert.equal(toolText(result).markdown, '# Page');
+  for (const url of ['https://example.com/a', 'https://example.com/b']) {
+    const sent = api.scrapes().filter((body) => body.url === url);
+    assert.deepEqual(sent.map((body) => 'maxAge' in body), [true, false], url);
   }
 });
 
