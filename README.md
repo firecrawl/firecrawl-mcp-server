@@ -314,6 +314,7 @@ Optionally, you can add it to a file called `.vscode/mcp.json` in your workspace
   - Use a value that starts with `_`, for example `_zed`
 - `FIRECRAWL_MCP_LIBRARY_SKILLS` (Optional): Set to `false` to serve the Alexandria library without skills
   - Every `firecrawl/library` call carries `skills: false` (through `alexandria_library_search`, `alexandria_library_read` or a `firecrawl_scrape` alexandria body), the library description and the server instructions leave out the skills folder, no skills are listed under its results, and `firecrawl_save_skill` is not registered
+- `FIRECRAWL_CREATOR_ROLLOUT` (Optional): `true` or `false` turns the [creator rollout](#creator-rollout) cohort lookup on or off. By default it runs against the Firecrawl cloud API and in hosted mode, and not against any other API URL
 
 #### Local HTTP mode
 
@@ -568,21 +569,23 @@ For scientific papers, see [Research Tools](#12-research-tools-firecrawl_researc
 
 **Returns:**
 
-- Search results grouped by source (`data.web`, `data.images`, `data.news`), with optional scraped content, plus an `id` field. Every result carries a `source` and a 1-indexed `position`, numbered from 1 within its own group — copy the pair straight into `firecrawl_search_feedback`'s `valuableResults` rather than counting array elements. Pass that `id` to `firecrawl_search_feedback` after you've used the results to refund 1 credit (search costs 2) and improve search quality.
+- Search results grouped by source (`data.web`, `data.images`, `data.news`), with optional scraped content, plus an `id` field. Every result carries a `source` and a 1-indexed `position`, numbered from 1 within its own group — copy the pair straight into `valuableResults` of the search feedback rather than counting array elements. Pass that `id` to `firecrawl_feedback` as `jobId`, with `endpoint: "search"`, after you've used the results to refund 1 credit (search costs 2) and improve search quality.
 
 **Prompt Example:**
 
 > "Compare remote work stipend policies across tech companies."
 
-### 3b. Search Feedback Tool (`firecrawl_search_feedback`)
+### 3b. Search Feedback (`firecrawl_feedback` with `endpoint: "search"`)
 
-Sends structured feedback on a previous `firecrawl_search` result. The first feedback per search id refunds 1 credit and improves Firecrawl's search quality. Idempotent per search id.
+Sends structured feedback on a previous `firecrawl_search` result: call `firecrawl_feedback` with `endpoint: "search"` and the search's `id` as `jobId`. The first feedback per search id refunds 1 credit and improves Firecrawl's search quality. Idempotent per search id.
 
 **Call this after every search you actually use** (or that didn't help). Bad/partial feedback with `missingContent` is just as valuable as good feedback.
 
-**Opt out:** set `FIRECRAWL_NO_SEARCH_FEEDBACK=1` (or `FIRECRAWL_DISABLE_SEARCH_FEEDBACK=1`) in the environment when starting the MCP server. The `firecrawl_search_feedback` tool will not be registered, so agents can't call it. Team admins can also disable feedback server-side; in that case the tool is registered but always returns `feedbackErrorCode: "TEAM_OPTED_OUT"`.
+**Earlier tool name:** `firecrawl_search_feedback` took the same fields with `searchId` in place of `endpoint` and `jobId`. Where `firecrawl_feedback` is registered it is no longer listed in `tools/list`, and a call by that name still works as before. A server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` lists it as its only feedback tool.
 
-**Most important field:** `missingContent`. It's an array of specific pieces of content the agent expected to find but did not. One entry per missing topic; these aggregate across teams and tell us what to index next. For useful results, use `valuableResults` with the `source`/`position` pair stamped on each result — results are grouped and each group is numbered from 1 independently, so both are required. List **every** useful result (unlisted results are treated as not useful), and reserve `valuableSources` for useful URLs that were not among the returned results.
+**Opt out:** set `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` and `FIRECRAWL_NO_SEARCH_FEEDBACK=1` (or the `FIRECRAWL_DISABLE_*` forms) in the environment when starting the MCP server, so neither feedback tool is registered. Team admins can also disable feedback server-side; in that case the tool is registered but always returns `feedbackErrorCode: "TEAM_OPTED_OUT"`.
+
+**Most important field:** `missingContent`. It's an array of specific pieces of content the agent expected to find but did not. One entry per missing topic; these aggregate across teams and tell us what to index next. For useful results, use `valuableResults` with the `source`/`position` pair stamped on each result — results are grouped and each group is numbered from 1 independently, so both are required. List **every** useful result (unlisted results are treated as not useful), and reserve `valuableSources` for useful URLs that were not among the returned results. A returned result that is stale or broken, such as a creator item that no longer works with the current model, goes in `staleResults` as `{source, position, reason}`; each is sent as a `missingContent` entry with the topic `Stale or broken result: <source> #<position>`, and the two together hold at most 20 entries.
 
 **Daily refund cap (per team, per UTC day, default 100 credits).** Once a team's `creditsRefundedToday` reaches `dailyRefundCap`, further submissions still record feedback but no longer refund credits. The response sets `dailyCapReached: true`. Agents should stop calling this tool for the rest of the UTC day when they see that flag.
 
@@ -590,9 +593,10 @@ Sends structured feedback on a previous `firecrawl_search` result. The first fee
 
 ```json
 {
-  "name": "firecrawl_search_feedback",
+  "name": "firecrawl_feedback",
   "arguments": {
-    "searchId": "0193f6c5-1234-7890-abcd-1234567890ab",
+    "endpoint": "search",
+    "jobId": "0193f6c5-1234-7890-abcd-1234567890ab",
     "rating": "good",
     "valuableResults": [
       { "source": "web", "position": 1 },
@@ -624,9 +628,9 @@ Sends structured feedback on a previous `firecrawl_search` result. The first fee
 ### 3c. Generic Feedback Tool (`firecrawl_feedback`)
 
 Sends structured feedback for a completed v2 endpoint job through `/v2/feedback`.
-Use this for endpoint-level feedback on `scrape`, `parse`, `map`, or `search`
-jobs. For search-result quality specifically, prefer
-`firecrawl_search_feedback` because it includes search-specific guidance.
+Use this for feedback on `search`, `scrape`, `parse`, or `map` jobs and
+Alexandria sessions. Search ratings take `valuableResults`; see
+[Search Feedback](#3b-search-feedback-firecrawl_feedback-with-endpoint-search).
 
 Keep feedback concise: use issue codes, tags, short notes, URLs, page numbers,
 and small metadata objects. Do not include raw scrape/parse outputs.
@@ -1139,7 +1143,7 @@ Search primary law and regulatory material from US federal, state, and local gov
 
 The filters are optional and combine: a result must match every filter set. Filters keep only pages the index has labeled, so a filtered search can leave out relevant pages, and no results does not mean none exist. Court labels are most complete for federal courts and case-law collections.
 
-**Returns:** Ranked results. Each result carries a position, a title, a URL, and the matched snippet. The search-only endpoint exposes this tool too.
+**Returns:** Ranked results. Each result carries a position, a title, a URL, the matched snippet, and its jurisdiction when the index has one. A warning from the API, such as one that results span several jurisdictions, follows the results. The search-only endpoint exposes this tool too.
 
 `firecrawl_search` with `categories: ["gov"]` searches the same sources and returns the hits in `data.web` with `category: "gov"`. The `gov` category does not take these filters and cannot be combined with other categories.
 
@@ -1307,7 +1311,7 @@ Both tools also accept, and drop, the `conversationId` and `objective` fields ag
 | --- | --- |
 | `url`, or `urls` (up to 10) | Reads each posting and returns its status. One `url` also returns the description |
 | `company` (a name or domain) | Lists the company's open roles from its own job board; add `query` for one role there |
-| `query` (a title or keywords) | Searches postings by role, with `location`, `remote` and `posted_within_days`; `group_by: "employer"` groups them by employer, and `boards_only` searches employers' own boards only |
+| `query` (a job title, matched against posting titles; a place goes in `location`) | Searches postings by role, with `location`, `remote` and `posted_within_days`; `group_by: "employer"` groups them by employer, and `boards_only` searches employers' own boards only |
 
 At least one of `query`, `company`, `url` or `urls` is required. `max_credits` (default 200) and `include_description` apply to every mode. `limit` (1 to 100, default 10) applies to a search by `query` or `company`, and `cursor`, `provider`, `group_by` and `boards_only` to a search by `query` alone; a read by `url` or `urls` takes none of them.
 
@@ -1341,6 +1345,58 @@ A `product_token` call takes only `more_stores` and `next_page`; the search inpu
 ```
 
 The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged the provider's listed price, reported in `credits`; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
+
+### 15e. Vault Tools (`firecrawl_vault_save`, `firecrawl_vault_status`, `firecrawl_remix`, `firecrawl_creator_opportunities`)
+
+A Vault is a creator's own space in Alexandria: agents find its items, read them, and receive the creator's credit and usage policy with them. `firecrawl_vault_save` and `firecrawl_vault_status` let a creator save what they wrote, or made with their AI app, to their Vault without leaving the conversation; `firecrawl_remix` fetches anyone's published item for an agent to adapt. They, and `firecrawl_creator_opportunities`, are listed only for sessions with a credential in the creator treatment cohort (see [Creator rollout](#creator-rollout)), never on the [search-only endpoint](#search-only-endpoint).
+
+For a session in the creator treatment cohort (see [Creator rollout](#creator-rollout)), when the agent has just built a working, reusable artifact (a single-file HTML app, a runnable agent workflow, a dataset or a playbook) and the user seems satisfied, the server instructions and the `firecrawl_vault_save` description ask it to offer once, in one closing sentence, to save it as a private draft that can be published as a shareable `alexandria.firecrawl.dev/@<handle>` link. It does not offer for short answers, tips, snippets, edits to the user's private code, anything with secrets, personal data, client or employer material or work the user may not own, after the user declined, or mid-task; it does not raise it again after one offer, and calls the tool only on a yes.
+
+`firecrawl_vault_save` saves a **draft**, which only the creator sees. Publishing is a separate, explicit step: `publish: true` is sent only after the user has seen the title, format, provenance and a short excerpt and asked to publish.
+
+| Input | What it does |
+| --- | --- |
+| `title`, `content`, `provenance` | Saves a new item as a draft. `provenance` says truthfully who wrote it: `human`, `ai_assisted` or `ai_generated` |
+| `documentId` with fields | Edits an item already in the Vault |
+| `documentId`, `publish: true` | Publishes a saved draft |
+| `documentId`, `unpublish: true` | Moves a published item back to draft |
+
+Optional fields: `vault` (the Vault's slug, needed only when the account has several), `summary`, `tags`, `format` (`article`, `research_brief`, `dataset`, `playbook`, `faq`, `notes`, `app` or `workflow`), `sources` (`[{url, title}]`, required to publish anything AI-generated; a source still carrying a format skeleton's placeholder is refused before anything is sent), `contentType` (`html` for an app), `slug`, `url`, `private`, `builtWith` (`{model, harness}`: the agent fills `model` with its own model name, and `harness` defaults to the connected client's name) and `remixPrompt` (up to 2,000 characters on how another agent should adapt it). An `app` is one self-contained HTML document of at most 1 MB of UTF-8 bytes, sent with `contentType: "html"`; it must fit in one tool call argument and one tool result, so a document near 1 MB over HTTP requires configuring `httpStream.maxBodySize` above the 1 MB default. A `workflow` is Markdown under Goal, Inputs, Steps and Output headings. A new item is stamped with the harness the connection names, when it names one; an edit sends `builtWith` only when given. A private item has no public page; once published, agents still read it through Firecrawl under the creator's policy, so `private` is not a place for secrets.
+
+```json
+{
+  "name": "firecrawl_vault_save",
+  "arguments": {
+    "title": "Pricing page teardown",
+    "content": "# Pricing page teardown\n\n...",
+    "format": "research_brief",
+    "provenance": "ai_assisted",
+    "sources": [{ "url": "https://example.com/pricing", "title": "Example pricing page" }]
+  }
+}
+```
+
+The result has the item's `status` (`draft`, `published`, or `pending_review` or `flagged` when a safety review holds it), its `documentId`, the `dashboardUrl` of the Vault's page to review the draft, the `publicUrl` once it is published, plus `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`, given in that form whichever form the API sends) and `shareText` (`<title>, built with <model>. Try it or remix it in your agent: <shareUrl>`) for a published item that is not private, `agentPreview` (an excerpt of what agents receive, with the creator's credit and policy), `similarTo` for near-duplicates already in the Vault, and `nextSteps`. Firecrawl sends the credit and policy with the content and tells agents to follow it; it cannot promise that every agent cites the creator.
+
+An account with no Vault gets `no_vault` and the dashboard link where one is created (the tools never create a Vault); with several Vaults and no `vault`, `vault_required` lists them. Other refusals carry a `code` too: `format_unavailable` (the Vault's API lists the formats it takes and the requested one is not among them; nothing is sent), `duplicate_content` (with `duplicateOf`), `sources_required`, `format_requirements_not_met` (with `problems` and a `skeleton`), `publish_rate_limited` (for publishing or for saving drafts, with the `limit` and its `window`), `slug_locked`, `imported_item_read_only`, `unpublish_incomplete` (send the unpublish again), `insufficient_scope` when the credential may not manage Vault content (a restricted API key needs the `team:write` permission, `team:read` to list), and `creator_terms_acceptance_required` or `creator_terms_version_mismatch` when the creator agreement has not been accepted or has changed; the user accepts it in the dashboard, never through this connection. Against a Firecrawl API that does not offer drafts yet, a save without `publish: true` is refused with `drafts_unavailable` and nothing is stored, rather than published in place of a draft.
+
+`firecrawl_vault_status` is read-only. With no arguments it lists the account's Vaults and, when there is one, its drafts and how often agents read it in the last 30 days, plus `engagement`: agent opens and remixes of its items apart from raw search impressions, feedback counts (`good`, `partial`, `bad`, `stale`) and the top items, read from `GET /exchange/creator-providers/<vault>/analytics/insights` and left out where the API does not serve it. `vault` picks a Vault, `show` lists `drafts` (default), `published` or `all` with `limit` and `cursor`, `documentId` reads one item with its `agentPreview`, and `formats: true` returns each format's sections, rules and starter skeleton. What comes back follows what the Firecrawl API offers: drafts are listed only where the API supports them (a note says so otherwise), the read count is left out when the API does not report one, and where the API does not serve the format definitions, `formats` holds each format's name and description only.
+
+`firecrawl_remix` takes `url`, a share link (`https://alexandria.firecrawl.dev/@<creator>/<item>`; the older `https://www.firecrawl.dev/@<creator>/<item>` and `https://www.firecrawl.dev/vault/<creator>/<item>` forms and links without the scheme are read too), or `creatorSlug` and `itemSlug`, and calls `POST /exchange/creator-providers/<creator>/content/<item>/remix`, which counts a remix for the creator. It returns `content` (the HTML of an app, the Markdown of a workflow), `remixPrompt`, `item` (`title`, `format`, `contentType`, `creator`, `builtWith`, `builtAt`, `shareUrl`), `suggestedFile`, `instructions` for adapting it in the user's workspace and an `attribution` line to keep with the remix. `content` is sent once, in the text block (which carries the whole result); `structuredContent` leaves it out and sets `contentInText: true`, so a large app is not sent twice. A link to any other host is refused with `not_a_share_link` before anything is sent, and an item that is not published answers `not_found`.
+
+#### Demand and bounties
+
+`firecrawl_creator_opportunities` takes `topic`, `context` and `optIn`, all optional. It returns `demand`, themes other agents searched for and did not find (`GET /exchange/creator-providers/demand`: `theme`, `askedByTeams` as a band such as `50+`, `lastSeen`, `formatsHint`, `bountyId`; never the queries), `openBounties` and a one-line `suggestion`. Bounties are shown only to a team that opted in, read once from `GET /exchange/creator-providers/contribution-settings` and cached for 15 minutes; until the user answers, the result carries `optInQuestion` once, and `optIn: true` or `false` saves the user's explicit answer with `PUT /exchange/creator-providers/contribution-settings` (`{bountiesOptIn}`). For an opted-in team, `context`, one to three sentences on what the user's work produced, is sent in the body of `POST /exchange/creator-providers/bounties/match` (`{q, limit: 1}`, so it never lands in a URL), and the one match comes back as `bountyHint`: `match` (an open bounty, or an unmet demand theme, with `howToAnswer` and the API's suggested `askUser` wording) and `instructions` to first check whether what the user already has answers one, raise it only then, ask once, and show exactly what would be shared before anything leaves the chat. After a publish, `firecrawl_vault_save` runs the same match for an opted-in team on the item's title and summary, within 300 ms, and adds `bountyHint` when one fits; nothing is called for a team that has not opted in.
+
+`firecrawl_vault_save` with `publish: true`, `bountyId` and `contactEmail` claims the bounty (`POST /exchange/publisher/bounties/<id>/claim`) and submits the published item (`POST /exchange/publisher/bounties/<id>/submit` with `{revision, kind: "creator_item", documentId, creatorSlug}`). `bounty` in the result says whether it was submitted for review; rewards are granted manually if it is accepted, and a failure leaves the publish in place. `firecrawl_vault_status` adds `demand` (the top themes, `topic` narrowing them, and how many bounties are open) where the API serves it.
+
+#### Creator rollout
+
+When an authenticated session opens against the Firecrawl cloud API or in hosted mode (`FIRECRAWL_CREATOR_ROLLOUT` or the `creatorRollout` option overrides this; any other API URL is skipped, so its sessions are control), the server reads its creator cohort once with `GET /exchange/creator-providers/rollout` (`{cohort: "treatment" | "control", reason, percent}`), within 300 ms, and keeps it for 15 minutes per caller (the `identity` an embedder's `outboundRequest` hook returns, such as a team and user, where its credential changes per request; otherwise the credential); an error or a timeout means control, retried after a minute (a stdio session keeps the cohort it opened with, matching the instructions it was sent). Only treatment lists `firecrawl_vault_save`, `firecrawl_vault_status`, `firecrawl_remix` and `firecrawl_creator_opportunities`, gets the Vault sentences in the instructions (the one-time offer to save a build, also in the `firecrawl_vault_save` description, since some clients cut server instructions short) and gets `creatorHint` on `firecrawl_search`. A control session lists none of them and its instructions do not mention them; a call to one by name is refused with `creator_tools_unavailable` ("This tool is not available for this account yet ...") before its arguments are read, and nothing is sent. A session without a credential, or whose cohort cannot be read, is control.
+
+Creator events go to `POST /exchange/creator-providers/contribution-events` as `{events: [{kind, surface?, documentId?, bountyId?}]}` without being waited on: `session_seen` with each cohort lookup, `opportunities_viewed`, `bounty_shown` when a `bountyHint` is returned, and `share_offer_made`, `share_offer_declined`, `bounty_accepted` and `bounty_declined` from `firecrawl_creator_opportunities` with `offerOutcome` (`made`, `accepted` or `declined`) and `offerKind` (`share` or `bounty`, with `bountyId`); a call with only `offerOutcome` records it and fetches nothing. `share_offer_accepted` is also sent when `firecrawl_vault_save` creates an item within an hour of a reported offer.
+
+When `firecrawl_search` returns rows with `category: "creator"` in `data.web`, they pass through unchanged. In an authenticated session where `firecrawl_remix` is listed, the result adds `creatorHint`, which points to `firecrawl_remix` and to the listed feedback tool: `firecrawl_feedback` (`endpoint: "search"`, stale items in `missingContent` with the topic `Stale or broken result: web #<position>`, as `staleResults` sends them) where it is served, otherwise `firecrawl_search_feedback` and its `staleResults`.
 
 ### 16. Credit Usage Tool
 

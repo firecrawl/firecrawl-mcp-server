@@ -19,6 +19,7 @@ import {
 import {
   credentialForOutboundRequest,
   hasManagedOAuthCredential,
+  outboundIdentity,
 } from './session-credential.js';
 import type { ServiceSession } from './session.js';
 import { createToolGuard } from './tool-guard.js';
@@ -67,7 +68,8 @@ export function createServiceHooks(
       const credential = hasManagedOAuthCredential(serviceSession)
         ? credentialForOutboundRequest(serviceSession)
         : undefined;
-      return credential ? { credential } : undefined;
+      const identity = credential ? outboundIdentity(serviceSession) : undefined;
+      return credential ? { credential, ...(identity ? { identity } : {}) } : undefined;
     };
   }
 

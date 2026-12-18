@@ -1,6 +1,6 @@
 {
   "name": "firecrawl-mcp",
-  "version": "3.43.1",
+  "version": "3.45.0",
   "description": "Firecrawl MCP server. Search, scrape and interact with the web, plus Firecrawl Alexandria, our library of everything else. Works with Firecrawl Cloud or a self-hosted instance.",
   "type": "module",
   "mcpName": "io.github.firecrawl/firecrawl-mcp-server",
@@ -36,13 +36,13 @@
   "license": "MIT",
   "dependencies": {
     "@modelcontextprotocol/server": "2.5.0",
-    "firecrawl": "4.59.0",
-    "hono": "^4.13.16",
+    "firecrawl": "4.61.0",
+    "hono": "^4.13.27",
     "xsschema": "^0.4.4",
     "zod": "~4.6.7"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": ">=22.18.0"
   },
   "keywords": [
     "mcp",
@@ -71,14 +71,16 @@
   },
   "homepage": "https://github.com/firecrawl/firecrawl-mcp-server#readme",
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "^24.19.5",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
-    "eslint": "8.57.1",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
-    "tsup": "^8.5.0",
+    "globals": "17.15.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.9.3"
   }
 }

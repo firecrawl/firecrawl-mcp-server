@@ -6,6 +6,7 @@ import {
   isRuntimeUserAgent,
   originForClient,
   originHeaders,
+  requestHarness,
   requestOrigin,
   userAgentProduct,
 } from '../dist/origin.js';
@@ -370,4 +371,17 @@ test('requestOrigin reads the OAuth client id from the session', () => {
     }),
     /^mcp-oauth-app-example-com@/
   );
+});
+
+test('the harness is the client the origin names, read from the signal itself', () => {
+  assert.equal(requestHarness({ version: { name: 'Claude Code' } }), 'claude-code');
+  // Names that look like the origin's own prefixes are still the client's name.
+  assert.equal(requestHarness({ version: { name: 'Ref Tools' } }), 'ref-tools');
+  assert.equal(requestHarness({ version: { name: 'OAuth Proxy' } }), 'oauth-proxy');
+  assert.equal(requestHarness(undefined, { clientUserAgent: 'Cursor/1.2' }), 'cursor');
+  assert.equal(requestHarness(undefined, { oauthClientId: 'https://app.example.com/oauth/client.json' }), 'app-example-com');
+  // A runtime, a referring website or nothing names no harness.
+  assert.equal(requestHarness(undefined, { clientUserAgent: 'node' }), null);
+  assert.equal(requestHarness(undefined, { clientReferrer: 'https://chat.example.com/' }), null);
+  assert.equal(requestHarness(undefined), null);
 });
