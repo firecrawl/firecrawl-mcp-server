@@ -15,7 +15,7 @@
   "tools": [
     "firecrawl_scrape@2bd071fb1fb7",
     "firecrawl_map@ae737748a26d",
-    "firecrawl_search@fc6677dde53d",
+    "firecrawl_search@072314fbce07",
     "alexandria_library_search@075f67209680",
     "alexandria_library_read@b3f6f7c22bdf",
     "firecrawl_crawl@4c1b71af722c",
