@@ -2199,7 +2199,8 @@ export function createFirecrawlMcpServer(
   // the request again without it, and leaves it out from then on. Outside the
   // hosted service, any scrape to an API URL outside firecrawl.dev may get this
   // answer, and so may a file request to any API of the server's own, which
-  // always sends maxAge 0.
+  // always sends maxAge 0. On such an API URL, the firecrawl_scrape description
+  // leaves out its advice to set maxAge.
   let apiRefusesMaxAge = false;
   function refusesMaxAge(error: unknown): boolean {
     const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
@@ -2298,7 +2299,7 @@ export function createFirecrawlMcpServer(
     description: `
 Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via \`linksOptions.includeText\`), emails, phoneNumbers, deterministic CSS \`parse\` rules, captured \`network\` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.${jobToolsAvailable ? ' For 3 or more URLs in authenticated sessions, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
 
-Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
+${cloudSearchFields.selfHostedApi ? '' : 'Firecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. '}A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
 ${unlistEarlierAlexandria
   ? `On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOOL}\` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one \`${ALEXANDRIA_READ_TOOL}\` call.`
