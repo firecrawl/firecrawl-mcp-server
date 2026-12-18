@@ -1,4 +1,4 @@
-// Publishing to a Vault: firecrawl_vault_save and firecrawl_vault_status
+// Publishing to a Vault: firecrawl_alexandria_save and firecrawl_alexandria_status
 // against an in-memory creator content API (tests/helpers/vault-api.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -14,8 +14,8 @@ import {
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 import { SAMPLE_VAULT, startFakeVaultApi } from './helpers/vault-api.mjs';
 
-const SAVE = 'firecrawl_vault_save';
-const STATUS = 'firecrawl_vault_status';
+const SAVE = 'firecrawl_alexandria_save';
+const STATUS = 'firecrawl_alexandria_status';
 const DASHBOARD = 'https://www.firecrawl.dev/app/alexandria/creators';
 const VAULT_PAGE = DASHBOARD + '/ada-example';
 const BASE = '/exchange/creator-providers';
@@ -71,8 +71,8 @@ test('the Vault tools are listed with their rules up front, and the instructions
   const status = tools.find((tool) => tool.name === STATUS);
   assert.ok(save && status, 'both Vault tools are listed');
 
-  assert.deepEqual(save.annotations, { title: 'Save to Vault', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
-  assert.deepEqual(status.annotations, { title: 'Vault status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  assert.deepEqual(save.annotations, { title: 'Save to Alexandria', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+  assert.deepEqual(status.annotations, { title: 'Alexandria status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   for (const tool of [save, status]) {
     assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, tool.name + ' description is ' + tool.description.length + ' chars');
     assert.ok(tool.outputSchema?.properties, tool.name + ' declares its output');
@@ -109,7 +109,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
   const vault = init.instructions.slice(init.instructions.indexOf(' Right after you build'));
   assert.ok(init.instructions.endsWith(vault) && vault.length < 700, init.instructions.slice(-700));
-  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_vault_save as a private Vault draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_alexandria_save as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
   assert.match(vault, /Not for short answers, tips, snippets, private code edits, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Save only on a yes; publish only when told\./);
   assert.match(vault, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\. If opted in to bounties, after substantial work you may call it once with a summary as context\.$/);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
@@ -157,7 +157,7 @@ test('a save is a draft: nothing is published until a separate call says so', as
   assert.equal(draft.agentPreview.attributionRequired, true);
   assert.deepEqual(draft.agentPreview.usageControls, ['no-training']);
   assert.ok(draft.agentPreview.excerpt.startsWith('# Field notes'));
-  assert.match(draft.nextSteps.join(' '), /Publish only when the user says so: firecrawl_vault_save with \{"documentId": "doc-1", "publish": true\}/);
+  assert.match(draft.nextSteps.join(' '), /Publish only when the user says so: firecrawl_alexandria_save with \{"documentId": "doc-1", "publish": true\}/);
   assert.equal(api.items.get('ada-example')[0].visibility, 'draft');
 
   // The separate, explicit step.
@@ -396,7 +396,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
   const dup = await start(t);
   saved(await dup.call(SAVE, PIECE));
   const duplicate = refused(await dup.call(SAVE, { ...PIECE, title: 'The same thing again' }), 'duplicate_content');
-  assert.match(duplicate.text, /already has an item with the same content: "Field notes on onboarding emails" \(documentId doc-1, draft\)\. Nothing was saved\. To change that item, call firecrawl_vault_save with its documentId/);
+  assert.match(duplicate.text, /already has an item with the same content: "Field notes on onboarding emails" \(documentId doc-1, draft\)\. Nothing was saved\. To change that item, call firecrawl_alexandria_save with its documentId/);
   assert.equal(duplicate.duplicateOf.documentId, 'doc-1');
   assert.equal(duplicate.error.status, 409);
 
@@ -497,7 +497,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
 
   const down = await start(t, respondWith(502, { success: false, error: 'The request could not be completed.' }));
   const unknown = refused(await down.call(SAVE, PIECE), 'server_error');
-  assert.match(unknown.text, /It is not known whether it took effect: check with firecrawl_vault_status before sending it again/);
+  assert.match(unknown.text, /It is not known whether it took effect: check with firecrawl_alexandria_status before sending it again/);
 });
 
 test('a rejected credential and an API without Vaults are reported as what they are', async (t) => {
@@ -590,8 +590,8 @@ test('status without a Vault points to the dashboard, with several asks which, a
 test('a keyless server does not list the Vault tools', async (t) => {
   const { client, init } = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: '', FIRECRAWL_API_URL: '' });
   const { tools } = await client.request('tools/list', {});
-  assert.equal(tools.some((tool) => tool.name.startsWith('firecrawl_vault_')), false);
-  assert.doesNotMatch(init.instructions, /firecrawl_vault_/);
+  assert.equal(tools.some((tool) => tool.name.startsWith('firecrawl_alexandria_')), false);
+  assert.doesNotMatch(init.instructions, /firecrawl_alexandria_/);
 });
 
 test('a hosted sign-in session reaches the Vault API with its delegated credential, and a scope refusal is explained', async (t) => {

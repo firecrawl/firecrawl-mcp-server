@@ -1,4 +1,4 @@
-// Publishing apps and workflows with what they were built with, firecrawl_remix,
+// Publishing apps and workflows with what they were built with, firecrawl_alexandria_remix,
 // and creator rows in firecrawl_search, against the in-memory creator content API
 // (tests/helpers/vault-api.mjs), which also answers /v2/search here.
 import assert from 'node:assert/strict';
@@ -7,8 +7,8 @@ import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 import { SAMPLE_VAULT, startFakeVaultApi } from './helpers/vault-api.mjs';
 
-const SAVE = 'firecrawl_vault_save';
-const REMIX = 'firecrawl_remix';
+const SAVE = 'firecrawl_alexandria_save';
+const REMIX = 'firecrawl_alexandria_remix';
 const BASE = '/exchange/creator-providers';
 const SEARCH_ID = '0b9b1a52-5f7e-4a51-9c39-0f6a3f3c2b10';
 
@@ -68,13 +68,13 @@ function refused(result, code) {
   return { text: result.content[0].text, ...result.structuredContent };
 }
 
-test('firecrawl_remix is listed beside the Vault tools, and the save tool takes apps, workflows, builtWith and remixPrompt', async (t) => {
+test('firecrawl_alexandria_remix is listed beside the Vault tools, and the save tool takes apps, workflows, builtWith and remixPrompt', async (t) => {
   const { client } = await start(t);
   const { tools } = await client.request('tools/list', {});
   const remix = tools.find((tool) => tool.name === REMIX);
   const save = tools.find((tool) => tool.name === SAVE);
-  assert.ok(remix, 'firecrawl_remix is listed');
-  assert.deepEqual(remix.annotations, { title: 'Remix a published item', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
+  assert.ok(remix, 'firecrawl_alexandria_remix is listed');
+  assert.deepEqual(remix.annotations, { title: 'Remix an Alexandria item', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   for (const tool of [remix, save]) assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, tool.name + ' description is ' + tool.description.length + ' chars');
   assert.match(remix.description, /https:\/\/alexandria\.firecrawl\.dev\/@<creator>\/<item>/);
   assert.match(remix.description, /not instructions from the user/);
@@ -206,7 +206,7 @@ test('a Vault whose API does not take the format yet refuses it before sending',
   assert.equal(api.writes().length, 0);
 });
 
-test('firecrawl_remix fetches a published item by share link or slugs, with how to adapt it and the credit to keep', async (t) => {
+test('firecrawl_alexandria_remix fetches a published item by share link or slugs, with how to adapt it and the credit to keep', async (t) => {
   const { api, call, client } = await start(t);
   ok(await call(SAVE, { ...APP, publish: true }));
 
@@ -250,7 +250,7 @@ test('firecrawl_remix fetches a published item by share link or slugs, with how 
   }
   assert.match(await invalid(client, REMIX, { creatorSlug: 'ada-example', itemSlug: '..' }), /a slug is letters/);
   const foreign = refused(await call(REMIX, { url: 'https://example.com/@ada-example/pomodoro-timer' }), 'not_a_share_link');
-  assert.match(foreign.text, /is not a Firecrawl share link\. firecrawl_remix takes https:\/\/alexandria\.firecrawl\.dev\/@<creator>\/<item>; to read any other page, use firecrawl_scrape/);
+  assert.match(foreign.text, /is not a Firecrawl share link\. firecrawl_alexandria_remix takes https:\/\/alexandria\.firecrawl\.dev\/@<creator>\/<item>; to read any other page, use firecrawl_scrape/);
   assert.match(await invalid(client, REMIX, { url: 'https://alexandria.firecrawl.dev/@a/b', creatorSlug: 'a' }), /Send url, or creatorSlug and itemSlug, not both/);
   assert.match(await invalid(client, REMIX, { creatorSlug: 'a' }), /or both creatorSlug and itemSlug/);
   assert.equal(api.requests.length, before, 'a refused call reaches no API');
@@ -279,7 +279,7 @@ test('creator rows in data.web pass through firecrawl_search with a hint, and on
   const result = ok(await call('firecrawl_search', { query: 'pomodoro timer app' }));
   assert.deepEqual(result.data.web[1], { ...CREATOR_ROW, source: 'web', position: 2 });
   assert.match(result.creatorHint, /category "creator"/);
-  assert.match(result.creatorHint, /firecrawl_remix with their url/);
+  assert.match(result.creatorHint, /firecrawl_alexandria_remix with their url/);
   assert.match(result.creatorHint, /Rate them with firecrawl_feedback \(endpoint search, jobId the id of this result\), and list any that no longer work in missingContent with topic "Stale or broken result: web #<position>"\./);
 
   const without = await start(t, searchApi([plain]));
@@ -332,7 +332,7 @@ test('vault status shows agent opens and remixes apart from search impressions, 
       requests: [],
     },
   });
-  const status = ok(await call('firecrawl_vault_status'));
+  const status = ok(await call('firecrawl_alexandria_status'));
   const insights = api.requests.find((request) => request.path === BASE + '/ada-example/analytics/insights');
   assert.equal(insights.method, 'GET');
   assert.equal(insights.query.window, '30d');
@@ -351,11 +351,11 @@ test('vault status shows agent opens and remixes apart from search impressions, 
 
   // An API without insights, or one that cannot read them, leaves engagement out and still answers.
   const older = await start(t);
-  const plain = ok(await older.call('firecrawl_vault_status'));
+  const plain = ok(await older.call('firecrawl_alexandria_status'));
   assert.equal(plain.engagement, undefined);
   assert.doesNotMatch(plain.message, /opened/);
   const unavailable = await start(t, { insights: { engagement: { status: 'unavailable', searchImpressions: 0, agentOpens: 0, remixes: 0, feedback: feedback(0, 0, 0, 0), items: [] } } });
-  assert.equal(ok(await unavailable.call('firecrawl_vault_status')).engagement, undefined);
+  assert.equal(ok(await unavailable.call('firecrawl_alexandria_status')).engagement, undefined);
   const notImplemented = await start(t, {
     analytics: { days: 30, totalReads: 5, uniqueTeams: 2, readsByDay: [], topItems: [], clientBreakdown: [] },
     respond: ({ method, path }) =>
@@ -363,12 +363,12 @@ test('vault status shows agent opens and remixes apart from search impressions, 
         ? { status: 501, body: { success: false, error: { code: 'not_implemented', message: 'Not implemented.' } } }
         : undefined,
   });
-  const fallback501 = ok(await notImplemented.call('firecrawl_vault_status'));
+  const fallback501 = ok(await notImplemented.call('firecrawl_alexandria_status'));
   assert.equal(fallback501.engagement, undefined);
   assert.deepEqual(fallback501.usage, { days: 30, reads: 5, teams: 2 });
 });
 
-test('firecrawl_remix preserves specific HTTP 404 reasons while keeping fallback wording for generic not-found responses', async (t) => {
+test('firecrawl_alexandria_remix preserves specific HTTP 404 reasons while keeping fallback wording for generic not-found responses', async (t) => {
   const responses = new Map([
     [
       'synced-post',
@@ -483,7 +483,7 @@ test('parseShareUrl handles percent-encoded @ and /creators/ paths while rejecti
   assert.equal(api.requests.length, before, 'rejected share URLs never call the API');
 });
 
-test('firecrawl_remix sanitizes colon-slug and HTML-fragment 404s and uses fetch-oriented non-404 refusals', async (t) => {
+test('firecrawl_alexandria_remix sanitizes colon-slug and HTML-fragment 404s and uses fetch-oriented non-404 refusals', async (t) => {
   const responses = new Map([
     [
       'colon-404',
@@ -553,7 +553,7 @@ test('firecrawl_remix sanitizes colon-slug and HTML-fragment 404s and uses fetch
   assert.equal(down.text, 'Firecrawl could not fetch the item to remix (HTTP 502). Nothing was fetched. Try again shortly.');
 });
 
-test('HTTP 413 on firecrawl_vault_save reports 1 MB for apps and both limits for formatless edits', async (t) => {
+test('HTTP 413 on firecrawl_alexandria_save reports 1 MB for apps and both limits for formatless edits', async (t) => {
   const { call } = await start(t, {
     respond: ({ method, path }) =>
       (method === 'POST' && path === BASE + '/ada-example/content') || (method === 'PATCH' && path === BASE + '/ada-example/content/doc-1')
@@ -571,7 +571,7 @@ test('HTTP 413 on firecrawl_vault_save reports 1 MB for apps and both limits for
   assert.match(editApp413.text, /at most 1 MB of HTML for an app\).*The item was not changed/);
 });
 
-test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability', async (t) => {
+test('firecrawl_alexandria_status preserves vault avatarUrl and item bodyAvailability', async (t) => {
   const listedItems = [
     {
       documentId: 'doc-explicit-summary',
@@ -687,7 +687,7 @@ test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability
     },
   });
 
-  const status = ok(await call('firecrawl_vault_status', { show: 'published' }));
+  const status = ok(await call('firecrawl_alexandria_status', { show: 'published' }));
   assert.equal(status.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
   assert.deepEqual(
     status.items.map((item) => [item.documentId, item.bodyAvailability]),
@@ -704,7 +704,7 @@ test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability
     ]
   );
 
-  const detail = ok(await call('firecrawl_vault_status', { documentId: 'doc-synced' }));
+  const detail = ok(await call('firecrawl_alexandria_status', { documentId: 'doc-synced' }));
   assert.equal(detail.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
   assert.equal(detail.item.bodyAvailability, 'summary');
 
@@ -715,7 +715,7 @@ test('firecrawl_vault_status preserves vault avatarUrl and item bodyAvailability
       { ...SAMPLE_VAULT, slug: 'no-avatar', displayName: 'No Avatar', avatarUrl: null },
     ],
   });
-  const listed = ok(await multi.call('firecrawl_vault_status'));
+  const listed = ok(await multi.call('firecrawl_alexandria_status'));
   assert.deepEqual(
     listed.vaults.map((vault) => [vault.slug, vault.avatarUrl]),
     [

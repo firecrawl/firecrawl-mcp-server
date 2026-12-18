@@ -1,12 +1,12 @@
 /**
- * Publishing to a creator's Vault from an MCP client.
+ * Publishing to a creator's Alexandria space from an MCP client.
  *
- * A Vault is a creator's own space in Alexandria: agents find its items, read
- * them, and receive the creator's credit and usage policy with them. Two tools
- * cover the flow a creator has inside an AI app: firecrawl_vault_save stores a
+ * A creator's space in Alexandria lets agents find items, read them, and
+ * receive the creator's credit and usage policy with them. Two tools cover the
+ * flow a creator has inside an AI app: firecrawl_alexandria_save stores a
  * piece as a draft and publishes it as a separate, explicit step, and
- * firecrawl_vault_status shows the caller's Vaults, drafts and reads.
- * firecrawl_remix fetches any creator's published item for an agent to adapt.
+ * firecrawl_alexandria_status shows the caller's spaces, drafts and reads.
+ * firecrawl_alexandria_remix fetches any creator's published item for an agent to adapt.
  *
  * The tools talk to the creator content API under /exchange/creator-providers.
  * Drafts, formats, provenance and item pages are announced by the API as
@@ -38,9 +38,9 @@ export interface VaultApiConfig {
   hasCredential(session?: SessionData): boolean;
 }
 
-export const VAULT_SAVE_TOOL = 'firecrawl_vault_save';
-export const VAULT_STATUS_TOOL = 'firecrawl_vault_status';
-export const REMIX_TOOL = 'firecrawl_remix';
+export const VAULT_SAVE_TOOL = 'firecrawl_alexandria_save';
+export const VAULT_STATUS_TOOL = 'firecrawl_alexandria_status';
+export const REMIX_TOOL = 'firecrawl_alexandria_remix';
 export const OPPORTUNITIES_TOOL = 'firecrawl_creator_opportunities';
 
 /** Where a creator creates a Vault, accepts the creator agreement and reviews drafts. */
@@ -635,7 +635,7 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
   });
 }
 
-// ---------- firecrawl_vault_save ----------
+// ---------- firecrawl_alexandria_save ----------
 
 const sourceSchema = z.strictObject({
   url: httpUrl().describe('Where the source can be read.'),
@@ -722,7 +722,7 @@ const saveParameters = z
 type SaveArgs = z.infer<typeof saveParameters>;
 
 const saveDescription = (when: string) =>
-  'Save the user\'s own work to their Firecrawl Vault, where other people\'s agents find and remix it with the creator\'s credit. ' +
+  'Save the user\'s own work to Firecrawl Alexandria, where other people\'s agents find and remix it with the creator\'s credit. ' +
   'It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. ' +
   when +
   'Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. ' +
@@ -740,7 +740,7 @@ const SAVE_DESCRIPTION = saveDescription(
 );
 
 const STATUS_DESCRIPTION =
-  'See the user\'s Firecrawl Vaults: each Vault with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
+  'See the user\'s Firecrawl Alexandria spaces: each space with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
   'With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format\'s sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with ' + VAULT_SAVE_TOOL + '. ' +
   'Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.';
 
@@ -875,7 +875,7 @@ function builtInFormats() {
   return VAULT_FORMATS.map((format) => ({ format, ...VAULT_FORMAT_GUIDANCE[format] }));
 }
 
-// ---------- firecrawl_remix ----------
+// ---------- firecrawl_alexandria_remix ----------
 
 const SHARE_HOSTS = new Set([ALEXANDRIA_HOST, 'www.firecrawl.dev', 'firecrawl.dev']);
 const SHARE_PATHS = [/^\/(?:@|%40)([^/]+)\/([^/]+)\/?$/i, /^\/vault\/([^/]+)\/([^/]+)\/?$/i, /^\/creators\/([^/]+)\/([^/]+)\/?$/i];
@@ -1051,7 +1051,7 @@ export function creatorSearchHint(
 // ---------- Creator rollout ----------
 
 const CREATOR_TOOLS_UNAVAILABLE =
-  'This tool is not available for this account yet. Firecrawl Vault, remix and creator tools are being rolled out gradually; nothing was sent.';
+  'This tool is not available for this account yet. Firecrawl Alexandria save, status, remix and creator tools are being rolled out gradually; nothing was sent.';
 
 export type CreatorCohort = 'treatment' | 'control';
 type CreatorEvent = { kind: string; surface?: string; documentId?: string; bountyId?: string };
@@ -1244,7 +1244,7 @@ const opportunitiesParameters = z.strictObject({
 type OpportunitiesArgs = z.infer<typeof opportunitiesParameters>;
 
 const OPPORTUNITIES_DESCRIPTION =
-  'What other people\'s agents searched for and did not find, and open bounties for it. Use it when the user asks what to build or publish, or wants ideas after you offered to save their work to their Vault; do not call it unprompted more than once in a conversation. topic narrows it to an area. ' +
+  'What other people\'s agents searched for and did not find, and open bounties for it. Use it when the user asks what to build or publish, or wants ideas after you offered to save their work to Alexandria; do not call it unprompted more than once in a conversation. topic narrows it to an area. ' +
   'Returns demand themes (how many teams asked, as a band; never their queries), how many bounties are open and a one-line suggestion. The one-time offer to save a build may mention a theme or bounty that matches it ("agents searched for this 50+ times", "there is an open bounty"), still in one sentence. ' +
   'Bounties are shown only to users who opted in. optIn: true or false records the user\'s explicit answer; never set it on your own. Until they answer, the result has optInQuestion to ask once. ' +
   'For an opted-in user, after finishing substantial work you may call it once with context: one to three sentences on what the work produced (no secrets, personal data or raw conversation), to find bounties it may already answer; bountyHint then says what to check and ask. Never suggest unrelated new work. ' +
@@ -1298,7 +1298,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
   const saveTool: Parameters<typeof server.addTool>[0] = {
     name: VAULT_SAVE_TOOL,
     annotations: {
-      title: 'Save to Vault',
+      title: 'Save to Alexandria',
       readOnlyHint: false,
       // An edit replaces the stored piece, and publishing shows it to others.
       destructiveHint: true,
@@ -1449,7 +1449,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
   server.addTool({
     name: VAULT_STATUS_TOOL,
     annotations: {
-      title: 'Vault status',
+      title: 'Alexandria status',
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
@@ -1582,7 +1582,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
   server.addTool({
     name: REMIX_TOOL,
     annotations: {
-      title: 'Remix a published item',
+      title: 'Remix an Alexandria item',
       readOnlyHint: true,
       destructiveHint: false,
       idempotentHint: true,
