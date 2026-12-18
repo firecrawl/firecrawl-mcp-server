@@ -399,6 +399,8 @@ export type ExtraToolsContext = {
    * refuses them gets a search without them.
    */
   cloudSearchFields: CloudSearchFieldsState;
+  /** The `artifactBoost` hook, for a search tool to pass to `startArtifactBoost`. */
+  artifactBoost?: ArtifactBoostConfig;
   /** A built-in tool definition, including one `toolFilter` excluded. */
   /** Built-in tools always answer a complete result. */
   builtInTool(name: string): ToolDefinition<ToolResult> | undefined;
@@ -497,6 +499,12 @@ export interface FirecrawlMcpServerHooks {
   extensions?: McpExtension<SessionData>[];
   /** Serve OAuth protected-resource metadata for this instance. */
   oauth?: { protectedResource: ProtectedResourceMetadata };
+  /**
+   * Appends up to three relevant published creator artifacts to the end of
+   * `firecrawl_search` `data.web` on `trafficPercent` of eligible calls. Off
+   * when unset or at 0.
+   */
+  artifactBoost?: ArtifactBoostConfig;
 }
 
 export interface FirecrawlMcpServerOptions {
@@ -622,6 +630,21 @@ export {
   type AlexandriaTools,
 } from './alexandria.js';
 export { searchOutputSchema } from './tool-output.js';
+import { type ArtifactBoostConfig, startArtifactBoost } from './artifact-boost.js';
+export {
+  ARTIFACT_BOOST_MAX,
+  ARTIFACT_BOOST_MIN_RELEVANCE,
+  appendArtifacts,
+  artifactBoostEligible,
+  artifactBoostEnabled,
+  startArtifactBoost,
+  unpublishedArtifactSource,
+  type ArtifactBoostConfig,
+  type ArtifactBoostRun,
+  type ArtifactBoostSearch,
+  type ArtifactSource,
+  type PublishedArtifact,
+} from './artifact-boost.js';
 export {
   assertExchangeCredential,
   CLOUD_ONLY_SEARCH_FIELDS,
@@ -2567,8 +2590,18 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         origin: requestOrigin(mcpClient, session),
       };
       const byteBudget = searchByteBudget(session?.clientUserAgent);
-      const searchResult = (response: unknown, authenticated = false) => {
-        const shown = annotateResultPositions(withoutDiscoveredToolPrices(response));
+      const boost = startArtifactBoost(hooks.artifactBoost, {
+        query: searchQuery,
+        sources: requestedSources,
+        categories: opts.categories,
+        includeDomains: opts.includeDomains,
+        excludeDomains: opts.excludeDomains,
+        enterprise: opts.enterprise,
+        scrapeOptions: opts.scrapeOptions,
+      });
+      const searchResult = async (response: unknown, authenticated = false) => {
+        const priced = withoutDiscoveredToolPrices(response);
+        const shown = annotateResultPositions(boost ? await boost.apply(priced) : priced);
         const hintTools = {
           remix:
             authenticated &&
@@ -4566,6 +4599,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
       getClient,
       hasCredential,
       cloudSearchFields,
+      artifactBoost: hooks.artifactBoost,
       builtInTool: (name) =>
         builtInTools.get(name) as unknown as ToolDefinition<ToolResult> | undefined,
       addTaskHandler: (handler) => {
