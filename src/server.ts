@@ -93,6 +93,31 @@ import { OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
+import {
+  CREATOR_ALERTS_TOOL,
+  FOLLOWING_UNREAD_RESOURCE_URI,
+  fetchFollowingUnread,
+  registerCreatorAlertsTool,
+  registerFollowingUnreadResource,
+  type FetchFollowingUnreadOptions,
+  type FollowingUnreadApiConfig,
+  type FollowingUnreadDigest,
+  type FollowingUnreadItem,
+  type FollowingUnreadResourceRegistrar,
+} from './following-unread';
+
+export {
+  CREATOR_ALERTS_TOOL,
+  FOLLOWING_UNREAD_RESOURCE_URI,
+  fetchFollowingUnread,
+  registerCreatorAlertsTool,
+  registerFollowingUnreadResource,
+  type FetchFollowingUnreadOptions,
+  type FollowingUnreadApiConfig,
+  type FollowingUnreadDigest,
+  type FollowingUnreadItem,
+  type FollowingUnreadResourceRegistrar,
+};
 import { registerResearchTools } from './research';
 import { fitSearchResponse, searchByteBudget } from './search-budget';
 import { registerUsageTools } from './usage';
@@ -327,6 +352,7 @@ export interface ResourceDefinition {
   name: string;
   description?: string;
   mimeType?: string;
+  canAccess?(session?: Session): boolean;
   load(session?: Session): Promise<ResourceContent | ResourceContent[]>;
 }
 
@@ -520,6 +546,11 @@ export interface FirecrawlMcpServerOptions {
    * API URL. Without it every session is control.
    */
   creatorRollout?: boolean;
+  /**
+   * Register the stateless `firecrawl://following/unread` MCP resource and the
+   * `firecrawl_creator_alerts` read tool. Defaults to false.
+   */
+  creatorAlerts?: boolean;
   /** Register firecrawl_search_feedback. Defaults to true. */
   searchFeedback?: boolean;
   /** Register firecrawl_feedback. Defaults to true. */
@@ -776,6 +807,7 @@ export function createFirecrawlMcpServer(
     fileAccess: options.fileAccess ?? 'local',
     requireCredential: options.requireCredential ?? false,
     creatorRollout: options.creatorRollout ?? ((options.safeMode ?? false) || isFirecrawlCloudApiUrl(options.apiUrl)),
+    creatorAlerts: options.creatorAlerts ?? false,
     // A stdio server pointed at an API of its own, such as Firecrawl Local or
     // a self-hosted instance. That API may hold the account itself, so it is
     // the one to say who may use Alexandria. Never for HTTP, where each
@@ -4554,6 +4586,18 @@ Set \`redactPII\` to request redaction of personally identifiable information in
       resolveOutbound,
       hasCredential,
     });
+    if (config.creatorAlerts && (hooks.toolFilter?.(CREATOR_ALERTS_TOOL) ?? true)) {
+      const followingUnreadApi = {
+        apiUrl: config.apiUrl,
+        resolveOutbound,
+        hasCredential,
+      };
+      registerCreatorAlertsTool(server, followingUnreadApi);
+      registerFollowingUnreadResource(
+        { addResource: (resource) => server.addResource(resource) },
+        followingUnreadApi
+      );
+    }
   }
   registerUsageTools(server, getClient);
 
