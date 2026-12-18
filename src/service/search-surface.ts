@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  addPagePassages,
   ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS,
   ALEXANDRIA_LIBRARY_TOOL,
   ALEXANDRIA_READ_TOOL,
@@ -11,7 +12,9 @@ import {
   type ExtraToolsContext,
   type FirecrawlMcpServerHooks,
   hasAlexandria,
+  httpScrapePage,
   normalizeSearchSources,
+  passagesAllowed,
   postSearchWithFallback,
   relayExchangeError,
   removeEmptyTopLevel,
@@ -174,7 +177,11 @@ Returns result groups in \`data\` and an operation \`id\`.
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool: 'firecrawl_search' });
-      return structuredCompact(annotateResultPositions(httpRes?.data ?? {}));
+      const envelope = httpRes?.data ?? {};
+      if (passagesAllowed({ authenticated: hasCredential(session), enterprise, selfHosted: cloudSearchFields?.selfHostedApi })) {
+        await addPagePassages(envelope, searchQuery, httpScrapePage(client, searchBody.origin));
+      }
+      return structuredCompact(annotateResultPositions(envelope));
     },
   });
 }
