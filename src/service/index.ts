@@ -51,8 +51,8 @@ export function createServiceHooks(
       searchSurface
         ? SEARCH_PROFILE_INSTRUCTIONS
         : profile.id === 'account' || settings.apiKey
-          ? defaults.authenticated
-          : defaults.keyless,
+          ? (defaults.selfHosted ?? defaults).authenticated
+          : (defaults.selfHosted ?? defaults).keyless,
     ...(searchSurface
       ? {
           toolFilter: searchSurfaceToolFilter,
