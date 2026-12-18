@@ -26,6 +26,7 @@ async function startApi(t) {
     crawl: 'scraping',
     agentStatusCode: 200,
     agentStatusBody: undefined,
+    crawlStatusCode: 200,
     crawlPageCode: 200,
   };
   const server = createServer(async (req, res) => {
@@ -38,8 +39,8 @@ async function startApi(t) {
       body: body ? JSON.parse(body) : undefined,
     });
     const base = `http://127.0.0.1:${server.address().port}`;
-    const json = (status, payload) => {
-      res.writeHead(status, { 'content-type': 'application/json' });
+    const json = (status, payload, headers) => {
+      res.writeHead(status, { 'content-type': 'application/json', ...headers });
       res.end(JSON.stringify(payload));
     };
     if (req.method === 'POST' && req.url === '/v2/agent') {
@@ -48,19 +49,18 @@ async function startApi(t) {
       return json(200, { success: true, id: AGENT_ID });
     }
     if (req.method === 'GET' && req.url === `/v2/agent/${AGENT_ID}`) {
+      if (state.agentStatusBody !== undefined)
+        return json(state.agentStatusCode, state.agentStatusBody, state.agentStatusHeaders);
       if (state.agentStatusCode !== 200)
         return json(state.agentStatusCode, {
           success: false,
           error: 'unavailable',
-        });
-      if (state.agentStatusBody !== undefined) {
-        return json(200, state.agentStatusBody);
-      }
+        }, state.agentStatusHeaders);
       return json(200, {
         success: true,
         expiresAt: EXPIRES_AT,
         ...state.agent,
-      });
+      }, state.agentStatusHeaders);
     }
     if (req.method === 'DELETE' && req.url === `/v2/agent/${AGENT_ID}`)
       return json(200, { success: true });
@@ -72,7 +72,7 @@ async function startApi(t) {
       });
     if (req.method === 'GET' && req.url === `/v2/crawl/${CRAWL_ID}`) {
       const done = state.crawl !== 'scraping';
-      return json(200, {
+      return json(state.crawlStatusCode, state.crawlStatusBody ?? {
         success: true,
         status: state.crawl,
         completed: done ? 2 : 1,
@@ -80,14 +80,14 @@ async function startApi(t) {
         expiresAt: EXPIRES_AT,
         data: [{ markdown: 'page one' }],
         next: done ? `${base}/v2/crawl/${CRAWL_ID}?skip=1` : null,
-      });
+      }, state.crawlStatusHeaders);
     }
     if (req.method === 'GET' && req.url === `/v2/crawl/${CRAWL_ID}?skip=1`)
-      return json(state.crawlPageCode, {
+      return json(state.crawlPageCode, state.crawlPageBody ?? {
         success: true,
         data: [{ markdown: 'page two' }],
         next: null,
-      });
+      }, state.crawlPageHeaders);
     if (req.method === 'DELETE' && req.url === `/v2/crawl/${CRAWL_ID}`)
       return json(200, { status: 'cancelled' });
     json(404, { success: false, error: 'Job not found' });
@@ -468,6 +468,74 @@ for (const [transport, connect] of [
     assert.equal(error?.code, -32601, 'tasks/get is not served on the 2025 revisions');
   });
 }
+
+test('tasks/get honors Retry-After on status and paginated result reads', async (t) => {
+  const proxyKeys = ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy'];
+  const savedProxy = new Map(proxyKeys.map((key) => [key, process.env[key]]));
+  for (const key of proxyKeys) delete process.env[key];
+  t.after(() => {
+    for (const [key, value] of savedProxy) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  const api = await startApi(t);
+  const { state } = api;
+  const mcp = await connectHttp(t, api);
+  const agent = await callTool(mcp, 'firecrawl_agent', { prompt: 'Research' });
+  const crawl = await callTool(mcp, 'firecrawl_crawl', { url: 'https://example.com' });
+
+  state.agentStatusCode = 429;
+  for (const [header, body, expected] of [
+    ['45', { retry_after_seconds: 25 }, 45_000],
+    ['120', undefined, 60_000],
+    ['1', undefined, 5000],
+    [undefined, { retry_after_seconds: 25 }, 25_000],
+    ['invalid', { retry_after_seconds: 25 }, 25_000],
+    ['-1', { retry_after_seconds: 25 }, 25_000],
+    ['1.5', { retry_after_seconds: 25 }, 25_000],
+    ['45.5', { retry_after_seconds: 25 }, 25_000],
+    [undefined, { retryAfterSeconds: ' 12 ' }, 12_000],
+    [undefined, { retry_after_seconds: 6.0001 }, 6001],
+    ['0', { retry_after_seconds: 25 }, 5000],
+    ['0', undefined, 5000],
+    ['Wed, 21 Oct 2015 07:28:00 GMT', undefined, 5000],
+    [undefined, { retry_after_seconds: 0 }, 5000],
+    [undefined, undefined, 10_000],
+    ['invalid', undefined, 10_000],
+  ]) {
+    state.agentStatusHeaders = header ? { 'Retry-After': header } : undefined;
+    state.agentStatusBody = body;
+    const task = await getTask(mcp, agent.taskId);
+    assert.equal(task.status, 'working');
+    assert.match(task.statusMessage, /HTTP 429/);
+    assert.equal(task.ttlMs, null);
+    assert.equal(task.pollIntervalMs, expected);
+  }
+
+  state.agentStatusHeaders = { 'Retry-After': new Date(Date.now() + 25_000).toUTCString() };
+  const { pollIntervalMs } = await getTask(mcp, agent.taskId);
+  assert.ok(pollIntervalMs >= 15_000 && pollIntervalMs <= 35_000);
+
+  state.crawlStatusCode = 429;
+  state.crawlStatusHeaders = { 'Retry-After': '1' };
+  assert.equal((await getTask(mcp, crawl.taskId)).pollIntervalMs, 3000);
+
+  state.crawlStatusCode = 503;
+  state.crawlStatusHeaders = { 'Retry-After': '20' };
+  assert.equal((await getTask(mcp, crawl.taskId)).pollIntervalMs, 20_000);
+
+  state.crawlStatusCode = 200;
+  state.crawlStatusHeaders = undefined;
+  state.crawl = 'completed';
+  state.crawlPageCode = 429;
+  state.crawlPageHeaders = { 'Retry-After': '30' };
+  const page = await getTask(mcp, crawl.taskId);
+  assert.equal(api.requests.at(-1).url, `/v2/crawl/${CRAWL_ID}?skip=1`);
+  assert.equal(page.status, 'working');
+  assert.equal(page.ttlMs, null);
+  assert.equal(page.pollIntervalMs, 30_000);
+});
 
 test('task methods reach onToolResult, and taskResult decorates only a completed task', async (t) => {
   const api = await startApi(t);
