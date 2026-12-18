@@ -137,6 +137,8 @@ import {
   termsWriteError,
 } from './tool-helpers.js';
 import { REDACTED_URL_MESSAGE, hasRedactedUrlHost, httpUrl, normalizeToolArguments } from './tool-arguments.js';
+import { fetchLivePriceEntries, livePriceRankingAllowed, rankLivePriceProviders } from './search-price-providers.js';
+export { fetchLivePriceEntries, isLivePriceQuery, livePriceRankingAllowed, rankLivePriceProviders } from './search-price-providers.js';
 
 /**
  * Library entry point: `import { createFirecrawlMcpServer } from 'firecrawl-mcp/server'`.
@@ -2612,6 +2614,12 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
       // high-level `search()` helper strips `id` and `creditsUsed`, which
       // supports the optional authenticated `firecrawl_search_feedback` workflow.
       const client = getClient(session);
+      // A live-price question reads the price providers' catalogue entries beside the search.
+      const priceEntries = livePriceRankingAllowed({ query: searchQuery, alexandria: exchangeSource, categories: opts.categories })
+        ? searchBody.toolDetail === 'compact'
+          ? fetchLivePriceEntries(client, searchBody.origin)
+          : Promise.resolve([])
+        : undefined;
       const postSearch = () =>
         postSearchWithFallback(
           client,
@@ -2621,7 +2629,9 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
-      return searchResult(httpRes?.data ?? {}, true);
+      const envelope = httpRes?.data ?? {};
+      if (priceEntries) rankLivePriceProviders(envelope, await priceEntries);
+      return searchResult(envelope, true);
     },
   } satisfies RegisteredTool;
   server.addTool(searchTool);
