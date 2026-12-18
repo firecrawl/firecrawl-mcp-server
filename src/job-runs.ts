@@ -8,6 +8,7 @@ import { z } from 'zod';
 import {
   type ContentResult,
   type McpRuntime,
+  type Tool,
   UserError,
 } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
@@ -17,7 +18,7 @@ import {
   jobExportOutputSchema,
   jobRunOutputSchema,
   jobStatusOutputSchema,
-  structuredText,
+  structuredCompact,
 } from './tool-output';
 import { CoreHttpError } from './core-http-error.js';
 
@@ -43,7 +44,7 @@ const MIN_WAIT_TIMEOUT_MS = 100;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
 export const OPAQUE_JOB_ID_PATTERN = /^job_[a-zA-Z0-9_-]+$/;
 const JOB_RUN_ID_ERROR =
-  'jobId must be an opaque job_... handle returned by firecrawl_job_create, or "new" to create a new job and run ops in one call (never an invented name or slug).';
+  'jobId must be an opaque job_... handle returned by firecrawl_batch_create, or "new" to create a new job and run ops in one call (never an invented name or slug).';
 
 const jobOpSchema = z.object({
   op: z
@@ -148,7 +149,7 @@ const jobExportOptionsSchema = z.object({
   inline: z
     .boolean()
     .optional()
-    .describe('Return raw text content inline for text formats up to 2 MB (defaults to true for text formats).'),
+    .describe('Return raw text content inline for text formats up to the 100 KB response limit (defaults to true for text formats).'),
 });
 
 type JobExportOptions = z.infer<typeof jobExportOptionsSchema>;
@@ -169,7 +170,7 @@ async function runInlineExport(
       api,
       session,
       origin,
-      `/jobs/${encodeURIComponent(jobId)}/export`,
+      `/batches/${encodeURIComponent(jobId)}/export`,
       {
         method: 'POST',
         body: {
@@ -186,7 +187,7 @@ async function runInlineExport(
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     throw new UserError(
-      `Job ${jobId} operations completed, but inline export failed: ${detail}. Retry with firecrawl_job_export using jobId "${jobId}".`
+      `Job ${jobId} operations completed, but inline export failed: ${detail}. Retry with firecrawl_batch_export using jobId "${jobId}".`
     );
   }
 }
@@ -245,7 +246,7 @@ async function jobsRequest(
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') {
       throw new UserError(
-        `Jobs API request timed out after ${timeoutMs}ms. For large batches (>10 ops), pass async: true and poll with firecrawl_job_status(wait: true).`,
+        `Jobs API request timed out after ${timeoutMs}ms. Check firecrawl_batch_status before retrying billable work. For large batches (>10 ops), pass async: true and poll with firecrawl_batch_status(wait: true).`,
         { code: 'timeout' }
       );
     }
@@ -269,16 +270,74 @@ async function jobsRequest(
   return parsed ?? { success: true };
 }
 
+// Bound the model-facing payload before producing either MCP representation.
+const MAX_INLINE_BYTES = 100_000;
+
+function batchResult(value: unknown): ContentResult {
+  if (!isPlainRecord(value)) return structuredCompact(value);
+  const result = { ...value };
+  if (Array.isArray(result.ops)) {
+    delete result.data;
+  }
+  const fits = () => Buffer.byteLength(JSON.stringify(result)) <= MAX_INLINE_BYTES;
+  if (fits()) return structuredCompact(result);
+
+  result.notice = 'Inline results exceeded 100 KB. Read smaller pages with firecrawl_batch_status (includeData: true, offset, limit), or use firecrawl_batch_export with inline: false.';
+  delete result.data;
+  if (isPlainRecord(result.export)) {
+    result.export = { ...result.export, content: undefined };
+  }
+  if (Array.isArray(result.ops)) {
+    result.ops = result.ops.map(op => isPlainRecord(op) ? { ...op, data: undefined } : op);
+  }
+  if (fits()) return structuredCompact(result);
+
+  // Even receipts, labels and per-tag summaries may exceed the limit.
+  const job = isPlainRecord(result.job) ? result.job : undefined;
+  const artifact = isPlainRecord(result.export) ? result.export : undefined;
+  const summary = {
+    success: result.success,
+    job: job && { id: job.id, status: job.status, counts: job.counts, pricing: job.pricing },
+    export: artifact && { id: artifact.id, downloadPath: artifact.downloadPath, downloadUrl: artifact.downloadUrl },
+    cancelledOps: result.cancelledOps,
+    pagination: result.pagination,
+    notice: result.jobs ? 'List too large. Request fewer batches with limit.' : result.notice,
+  };
+  if (Buffer.byteLength(JSON.stringify(summary)) <= MAX_INLINE_BYTES) return structuredCompact(summary);
+  return structuredCompact({ success: result.success, job: job && { id: job.id }, notice: result.notice });
+}
+
 export function registerJobRunTools(
   server: Pick<McpRuntime<SessionData>, 'addTool'>,
   api: JobRunsApiConfig
 ): void {
   const canList = (session?: SessionData) => api.hasCredential(session);
 
-  server.addTool({
-    name: 'firecrawl_job_create',
+  // Keep cached callers working without advertising two creation tools.
+  function register(tool: Tool<SessionData>): void {
+    server.addTool(tool);
+    const create = tool.name === 'firecrawl_batch_create';
+    const run = tool.name === 'firecrawl_batch_run';
+    const notice = `Deprecated. Use ${tool.name} when available. Existing job IDs still work.`;
+    server.addTool({
+      ...tool,
+      name: tool.name.replace('firecrawl_batch_', 'firecrawl_job_'),
+      canList: session => !create && canList(session),
+      parameters: run && tool.parameters instanceof z.ZodObject
+        ? tool.parameters.extend({ jobId: z.string().regex(OPAQUE_JOB_ID_PATTERN, 'Use firecrawl_batch_create for new batches.').describe('Existing job_... handle.') })
+        : tool.parameters,
+      description: run ? notice + ' Append operations to an existing job_... handle only.' : notice + ' ' + tool.description,
+      execute: async (args, context) => {
+        const result = await tool.execute(args, context) as ContentResult;
+        return { ...result, content: [...result.content, { type: 'text', text: notice }] };
+      },
+    });
+  }
+
+  register({
+    name: 'firecrawl_batch_create',
     annotations: {
-      title: 'Create a Firecrawl job',
+      title: 'Create a Firecrawl batch',
       readOnlyHint: false,
       idempotentHint: false,
       openWorldHint: true,
@@ -286,7 +345,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
+      'Run up to 500 independent searches, scrapes, search-to-scrape pipes, or Alexandria calls as one batch. Prefer for 3+ operations. Returns job.id for status, export, or cancellation. Omit ops to create an empty batch. Operations can spend credits.',
     outputSchema: jobCreateOutputSchema,
     parameters: z.object({
       label: z
@@ -311,7 +370,7 @@ export function registerJobRunTools(
         .boolean()
         .optional()
         .describe(
-          'When initial ops are provided, set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.'
+          'When initial ops are provided, set true for immediate non-blocking enqueue (202); read results later with firecrawl_batch_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.'
         ),
       concurrency: z
         .number()
@@ -319,7 +378,7 @@ export function registerJobRunTools(
         .min(1)
         .max(500)
         .optional()
-        .describe('Maximum parallel workers for initial ops (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).'),
+        .describe('Maximum parallel workers for initial ops (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_batch_status(wait: true).'),
       export: jobExportOptionsSchema
         .optional()
         .describe('Optional export to generate immediately after synchronous initial ops finish (defaults to markdown). Cannot be combined with async: true.'),
@@ -336,12 +395,12 @@ export function registerJobRunTools(
       } = args;
       if (exportOptions && asyncMode) {
         throw new UserError(
-          'export cannot be combined with async: true; wait for completion with firecrawl_job_status(wait: true) and call firecrawl_job_export.'
+          'export cannot be combined with async: true; wait for completion with firecrawl_batch_status(wait: true) and call firecrawl_batch_export.'
         );
       }
       if (exportOptions && (!ops || ops.length === 0)) {
         throw new UserError(
-          'export requires initial ops on firecrawl_job_create.'
+          'export requires initial ops on firecrawl_batch_create.'
         );
       }
       const effectiveAsync =
@@ -356,11 +415,10 @@ export function registerJobRunTools(
       if (ops !== undefined) body.ops = ops;
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
-      const isSyncBatch = ops !== undefined && ops.length > 0 && effectiveAsync !== true;
-      const data = await jobsRequest(api, session, origin, '/jobs', {
+      const data = await jobsRequest(api, session, origin, '/batches', {
         method: 'POST',
         body,
-        ...(isSyncBatch ? {} : { timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
+        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
       });
       if (exportOptions && isPlainRecord(data)) {
         const jobObj = isPlainRecord(data.job) ? data.job : undefined;
@@ -374,18 +432,18 @@ export function registerJobRunTools(
             exportOptions
           );
           if (exportArtifact !== undefined) {
-            return structuredText({ ...data, export: exportArtifact });
+            return batchResult({ ...data, export: exportArtifact });
           }
         }
       }
-      return structuredText(data);
+      return batchResult(data);
     },
   });
 
-  server.addTool({
-    name: 'firecrawl_job_run',
+  register({
+    name: 'firecrawl_batch_run',
     annotations: {
-      title: 'Run Firecrawl job operations',
+      title: 'Run Firecrawl batch operations',
       readOnlyHint: false,
       idempotentHint: false,
       openWorldHint: true,
@@ -393,7 +451,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl job. Pass an opaque job_... handle from firecrawl_job_create, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
+      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl batch. Pass an opaque job_... handle from firecrawl_batch_create, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: z
@@ -404,7 +462,7 @@ export function registerJobRunTools(
           JOB_RUN_ID_ERROR
         )
         .describe(
-          'Opaque job_... handle returned by firecrawl_job_create, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.'
+          'Opaque job_... handle returned by firecrawl_batch_create, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.'
         ),
       ops: z
         .array(jobOpSchema)
@@ -417,7 +475,7 @@ export function registerJobRunTools(
         .boolean()
         .optional()
         .describe(
-          'Set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.'
+          'Set true for immediate non-blocking enqueue (202); read results later with firecrawl_batch_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.'
         ),
       concurrency: z
         .number()
@@ -425,7 +483,7 @@ export function registerJobRunTools(
         .min(1)
         .max(500)
         .optional()
-        .describe('Maximum parallel workers for this batch (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_job_status(wait: true).'),
+        .describe('Maximum parallel workers for this batch (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_batch_status(wait: true).'),
       export: jobExportOptionsSchema
         .optional()
         .describe('Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.'),
@@ -441,7 +499,7 @@ export function registerJobRunTools(
       } = args;
       if (exportOptions && asyncMode) {
         throw new UserError(
-          'export cannot be combined with async: true; wait for completion with firecrawl_job_status(wait: true) and call firecrawl_job_export.'
+          'export cannot be combined with async: true; wait for completion with firecrawl_batch_status(wait: true) and call firecrawl_batch_export.'
         );
       }
       const effectiveAsync =
@@ -453,16 +511,15 @@ export function registerJobRunTools(
       const body: Record<string, unknown> = { ops };
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
-      const isSyncBatch = effectiveAsync !== true;
       const data = await jobsRequest(
         api,
         session,
         origin,
-        `/jobs/${encodeURIComponent(jobId)}/ops`,
+        `/batches/${encodeURIComponent(jobId)}/ops`,
         {
           method: 'POST',
           body,
-          ...(isSyncBatch ? {} : { timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
+          timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         }
       );
       if (exportOptions && isPlainRecord(data)) {
@@ -477,24 +534,24 @@ export function registerJobRunTools(
           exportOptions
         );
         if (exportArtifact !== undefined) {
-          return structuredText({ ...data, export: exportArtifact });
+          return batchResult({ ...data, export: exportArtifact });
         }
       }
-      return structuredText(data);
+      return batchResult(data);
     },
   });
 
-  server.addTool({
-    name: 'firecrawl_job_status',
+  register({
+    name: 'firecrawl_batch_status',
     annotations: {
-      title: 'Check Firecrawl job status',
+      title: 'Check Firecrawl batch status',
       readOnlyHint: true,
       openWorldHint: false,
       destructiveHint: false,
     },
     canList,
     description:
-      'Inspect a Firecrawl job by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
+      'Inspect a Firecrawl batch by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).',
     outputSchema: jobStatusOutputSchema,
     parameters: z.object({
       jobId: z
@@ -521,7 +578,7 @@ export function registerJobRunTools(
       includeData: z
         .boolean()
         .optional()
-        .describe('Set false for compact status counts without op result payloads (default true).'),
+        .describe('Set true to fetch results. Defaults to false for compact progress checks.'),
       offset: z
         .number()
         .int()
@@ -552,12 +609,12 @@ export function registerJobRunTools(
         if (limit !== undefined && limit > 100) {
           throw new UserError('limit must be at most 100 when listing recent jobs without a jobId.');
         }
-        const data = await jobsRequest(api, session, origin, '/jobs', {
+        const data = await jobsRequest(api, session, origin, '/batches', {
           method: 'GET',
           query: { limit },
           timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         });
-        return structuredText(data);
+        return batchResult(data);
       }
 
       const clampedTimeoutMs =
@@ -565,26 +622,26 @@ export function registerJobRunTools(
           ? Math.min(Math.max(MIN_WAIT_TIMEOUT_MS, timeoutMs), MAX_WAIT_TIMEOUT_MS)
           : undefined;
       const encodedId = encodeURIComponent(jobId);
-      const data = await jobsRequest(api, session, origin, `/jobs/${encodedId}`, {
+      const data = await jobsRequest(api, session, origin, `/batches/${encodedId}`, {
         method: 'GET',
         query: {
           wait,
           timeoutMs: clampedTimeoutMs,
           tag,
-          includeData,
+          includeData: includeData ?? false,
           offset,
           limit,
         },
         timeoutMs: wait ? (clampedTimeoutMs ?? 15_000) + 15_000 : DEFAULT_REQUEST_TIMEOUT_MS,
       });
-      return structuredText(data);
+      return batchResult(data);
     },
   });
 
-  server.addTool({
-    name: 'firecrawl_job_export',
+  register({
+    name: 'firecrawl_batch_export',
     annotations: {
-      title: 'Export Firecrawl job results',
+      title: 'Export Firecrawl batch results',
       readOnlyHint: false,
       idempotentHint: false,
       openWorldHint: false,
@@ -592,7 +649,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Export results from a Firecrawl job as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to 2 MB.',
+      'Export results from a Firecrawl batch as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to the 100 KB response limit.',
     outputSchema: jobExportOutputSchema,
     parameters: z.object({
       jobId: z
@@ -627,21 +684,21 @@ export function registerJobRunTools(
         api,
         session,
         origin,
-        `/jobs/${encodeURIComponent(jobId)}/export`,
+        `/batches/${encodeURIComponent(jobId)}/export`,
         {
           method: 'POST',
           body: { format, tag, status, columns, inline },
           timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         }
       );
-      return structuredText(data);
+      return batchResult(data);
     },
   });
 
-  server.addTool({
-    name: 'firecrawl_job_cancel',
+  register({
+    name: 'firecrawl_batch_cancel',
     annotations: {
-      title: 'Cancel a Firecrawl job',
+      title: 'Cancel a Firecrawl batch',
       readOnlyHint: false,
       idempotentHint: true,
       openWorldHint: false,
@@ -649,7 +706,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Stop a Firecrawl job: cancel every queued operation so no further credits are spent on them. Operations already running finish and completed results stay available. Use when a job was started by mistake or is no longer needed.',
+      'Stop a Firecrawl batch: cancel every queued operation so no further credits are spent on them. Operations already running finish and completed results stay available. Use when a batch was started by mistake or is no longer needed.',
     outputSchema: jobCancelOutputSchema,
     parameters: z.object({
       jobId: z
@@ -663,10 +720,10 @@ export function registerJobRunTools(
         api,
         session,
         origin,
-        `/jobs/${encodeURIComponent(args.jobId)}/cancel`,
+        `/batches/${encodeURIComponent(args.jobId)}/cancel`,
         { method: 'POST', timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }
       );
-      return structuredText(data);
+      return batchResult(data);
     },
   });
 }
