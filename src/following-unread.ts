@@ -3,7 +3,7 @@
  *
  * Serves the `firecrawl://following/unread` MCP resource and the read-only
  * `firecrawl_creator_alerts` tool against the Firecrawl API gateway.
- * Access follows the same per-team creator rollout cohort as Vault and remix
+ * Access follows the same per-team creator rollout cohort as Alexandria creator
  * tools (`session.creatorCohort === 'treatment'`). Missing or unavailable
  * upstream endpoints degrade to an empty digest so callers never fail.
  */
@@ -51,7 +51,7 @@ const UNREAD_TIMEOUT_MS = 5_000;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 20;
 const CREATOR_TOOLS_UNAVAILABLE =
-  'This tool is not available for this account yet. Firecrawl Vault, remix and creator tools are being rolled out gradually; nothing was sent.';
+  'This tool is not available for this account yet. Firecrawl Alexandria save, status, remix and creator tools are being rolled out gradually; nothing was sent.';
 
 const treated = (session?: SessionData) => session?.creatorCohort === 'treatment';
 
