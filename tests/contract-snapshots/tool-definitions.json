@@ -942,7 +942,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_alexandria_save@6990297e2037": {
+  "firecrawl_alexandria_save@50213761c400": {
     "annotations": {
       "title": "Save to Alexandria",
       "readOnlyHint": false,
@@ -951,19 +951,19 @@
       "openWorldHint": true
     },
     "title": "Save to Alexandria",
-    "description": "Save the user's own work to Firecrawl Alexandria, where other people's agents find and remix it with the creator's credit. It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria.firecrawl.dev/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome. Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. private: true keeps an item off public pages; agents still read it once published. With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. Returns the draft's dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.",
+    "description": "Save the user's own work to Firecrawl Alexandria, where other people's agents find and remix it with the creator's credit. It saves a DRAFT, which only the creator sees. Publishing is a separate, explicit step: send publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt in this conversation. Never publish as part of another request; to publish a draft, call again with its documentId and publish: true. Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria.firecrawl.dev/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome. Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure. State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. private: true keeps an item off public pages; agents still read it once published. With one Alexandria space it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. Returns the draft's dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. Where an Alexandria space does not support drafts yet, nothing is saved without publish: true: tell the user.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
         "vault": {
-          "description": "The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.",
+          "description": "The Alexandria space to save to, by its slug. Leave it out when the account has one space; with several, ask the user which.",
           "type": "string",
           "minLength": 1,
           "maxLength": 120
         },
         "documentId": {
-          "description": "An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.",
+          "description": "An item already in the Alexandria space, to edit it, publish it or move it back to draft. Leave it out to save a new item.",
           "type": "string",
           "minLength": 1,
           "maxLength": 160
@@ -1058,7 +1058,7 @@
           "type": "boolean"
         },
         "slug": {
-          "description": "The item's address within the Vault; made from the title when left out, and fixed once the item has been published.",
+          "description": "The item's address within the Alexandria space; made from the title when left out, and fixed once the item has been published.",
           "type": "string",
           "maxLength": 96,
           "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
@@ -1169,7 +1169,7 @@
           ]
         },
         "dashboardUrl": {
-          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
+          "description": "The Alexandria dashboard: the page of the Alexandria space in question, where its drafts are reviewed, or the page where a space is created.",
           "type": [
             "string",
             "null"
@@ -1183,10 +1183,10 @@
           ]
         },
         "vault": {
-          "description": "The Vault the item is in: {slug, name}."
+          "description": "The Alexandria space the item is in: {slug, name}."
         },
         "vaults": {
-          "description": "The Vaults of the account, when one has to be chosen or none exists."
+          "description": "The Alexandria spaces of the account, when one has to be chosen or none exists."
         },
         "documentId": {
           "description": "The item's id, for later calls.",
@@ -1230,7 +1230,7 @@
           "description": "What an agent receives for this item: an excerpt, its format, provenance and sources, and the creator's credit and policy."
         },
         "similarTo": {
-          "description": "Items already in the Vault that are close to this one: {documentId, title, similarity}."
+          "description": "Items already in the Alexandria space that are close to this one: {documentId, title, similarity}."
         },
         "duplicateOf": {
           "description": "On duplicate_content: the item that already holds this content."
@@ -1279,7 +1279,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_alexandria_status@b752da0edc2e": {
+  "firecrawl_alexandria_status@e5d84102ffb9": {
     "annotations": {
       "title": "Alexandria status",
       "readOnlyHint": true,
@@ -1288,13 +1288,13 @@
       "openWorldHint": false
     },
     "title": "Alexandria status",
-    "description": "See the user's Firecrawl Alexandria spaces: each space with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_alexandria_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.",
+    "description": "See the user's Firecrawl Alexandria spaces: each space with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Alexandria spaces of the account and, when there is one, its drafts. vault picks a space by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_alexandria_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in Alexandria, or when the user asks how their Alexandria space is doing. An account without an Alexandria space gets the dashboard link where one is created.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
       "properties": {
         "vault": {
-          "description": "A Vault by its slug. Leave it out to list the account's Vaults; with one Vault its items are listed too.",
+          "description": "An Alexandria space by its slug. Leave it out to list the account's spaces; with one space its items are listed too.",
           "type": "string",
           "minLength": 1,
           "maxLength": 120
@@ -1379,17 +1379,17 @@
           ]
         },
         "dashboardUrl": {
-          "description": "The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.",
+          "description": "The Alexandria dashboard: the page of the Alexandria space in question, where its drafts are reviewed, or the page where a space is created.",
           "type": [
             "string",
             "null"
           ]
         },
         "vaults": {
-          "description": "The Vaults of the account: slug, name, status, verified, itemCount, and whether drafts are available."
+          "description": "The Alexandria spaces of the account: slug, name, status, verified, itemCount, and whether drafts are available."
         },
         "vault": {
-          "description": "The Vault the rest of the answer is about."
+          "description": "The Alexandria space the rest of the answer is about."
         },
         "documentId": {
           "description": "The item that was asked for, on a refusal.",
@@ -1399,7 +1399,7 @@
           ]
         },
         "publishing": {
-          "description": "What direct publishing this Vault supports: drafts, formats, provenance, itemPages."
+          "description": "What direct publishing this Alexandria space supports: drafts, formats, provenance, itemPages."
         },
         "showing": {
           "description": "Which items are listed: drafts, published or all.",
@@ -1409,7 +1409,7 @@
           ]
         },
         "items": {
-          "description": "Items of the Vault, newest first."
+          "description": "Items of the Alexandria space, newest first."
         },
         "total": {
           "description": "How many items match across all pages.",
@@ -1435,13 +1435,13 @@
           "description": "With documentId: items close to it."
         },
         "usage": {
-          "description": "How often agents read the Vault lately: days, reads, teams, topItems."
+          "description": "How often agents read the Alexandria space lately: days, reads, teams, topItems."
         },
         "demand": {
           "description": "What agents searched for and did not find (themes, with how many teams asked as a band) and how many bounties are open."
         },
         "engagement": {
-          "description": "What agents did with the Vault's items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems."
+          "description": "What agents did with this Alexandria space's items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems."
         },
         "formats": {
           "description": "With formats: true, each format's name, description, sections, rules and skeleton."
@@ -1459,7 +1459,7 @@
           "description": "What to do or offer next."
         }
       },
-      "description": "The caller's Vaults, items and reads.",
+      "description": "The caller's Alexandria spaces, items and reads.",
       "additionalProperties": false
     }
   },

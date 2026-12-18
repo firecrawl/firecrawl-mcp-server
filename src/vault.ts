@@ -151,7 +151,7 @@ function vaultClient(api: VaultApiConfig, session: SessionData | undefined, orig
   return async (method, path, init = {}) => {
     const { credential, headers: extraHeaders } = api.resolveOutbound(session);
     if (!credential && !api.apiUrl) {
-      throw new UserError('Unauthorized: a Firecrawl API key or signed-in session is required for Vault tools.', {
+      throw new UserError('Unauthorized: a Firecrawl API key or signed-in session is required for Alexandria creator tools.', {
         success: false,
         code: 'unauthorized',
       });
@@ -175,7 +175,7 @@ function vaultClient(api: VaultApiConfig, session: SessionData | undefined, orig
     }).catch((error: unknown) => {
       if ((error as { name?: unknown } | null)?.name !== 'TimeoutError') throw error;
       const message =
-        'The Vault request timed out.' +
+        'The Alexandria request timed out.' +
         (readOnly ? ' Try again shortly.' : ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.');
       throw new UserError(message, { success: false, code: 'timeout', message });
     });
@@ -192,7 +192,7 @@ function vaultClient(api: VaultApiConfig, session: SessionData | undefined, orig
     // or as { success: false, error: "message", code? }.
     const body = isPlain(payload) ? payload : {};
     const error = isPlain(body.error) ? body.error : {};
-    const message = str(error.message) ?? str(body.error) ?? str(body.message) ?? 'The Vault request failed (HTTP ' + response.status + ').';
+    const message = str(error.message) ?? str(body.error) ?? str(body.message) ?? 'The Alexandria request failed (HTTP ' + response.status + ').';
     const code = str(error.code) ?? str(body.code);
     // A rejected credential keeps the shape the server's credential recovery reads.
     if (response.status === 401) throw new CoreHttpError(message, 401, code);
@@ -259,8 +259,8 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     // The agreement is the user's to read and accept, so the answer points to the dashboard and
     // never passes on a link to the agreement as something to act on.
     return fail(
-      (termsOutdated ? 'The creator agreement has been updated and has to be accepted again for this Vault. ' : 'The creator agreement has not been accepted for this Vault yet. ') +
-        nothing + ' Only the user can accept it, in the Vault dashboard: ' + dashboard + '. Tell them, and try again once they say it is done. Do not accept it for them; it cannot be accepted through this connection.',
+      (termsOutdated ? 'The creator agreement has been updated and has to be accepted again for this Alexandria space. ' : 'The creator agreement has not been accepted for this Alexandria space yet. ') +
+        nothing + ' Only the user can accept it, in the Alexandria dashboard: ' + dashboard + '. Tell them, and try again once they say it is done. Do not accept it for them; it cannot be accepted through this connection.',
       { requiresAction: compact({ type: 'accept_creator_agreement', who: 'user', url: dashboard, requiredVersion }) }
     );
   }
@@ -281,7 +281,7 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     }
     const scope = parsedScope ?? (write ? 'team:write' : 'team:read');
     return fail(
-      "This connection's Firecrawl credential is not permitted to manage Vault content: it needs the " + scope + ' permission. ' + nothing + ' The user can connect with an API key that has it (keys are managed at ' + API_KEYS_URL + ') or do this in the Vault dashboard: ' + dashboard + '.',
+      "This connection's Firecrawl credential is not permitted to manage Alexandria content: it needs the " + scope + ' permission. ' + nothing + ' The user can connect with an API key that has it (keys are managed at ' + API_KEYS_URL + ') or do this in the Alexandria dashboard: ' + dashboard + '.',
       { code: 'insufficient_scope', requiredScope: scope }
     );
   }
@@ -289,7 +289,7 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     const duplicate = isPlain(details.duplicateOf) ? details.duplicateOf : undefined;
     const named = duplicate ? ': "' + (str(duplicate.title) ?? 'untitled') + '" (documentId ' + duplicate.documentId + (str(duplicate.visibility) ? ', ' + duplicate.visibility : '') + ')' : '';
     return fail(
-      'This Vault already has an item with the same content' + named + '. ' + nothing + ' To change that item, call ' + VAULT_SAVE_TOOL + ' with its documentId; to keep both, the content has to differ.',
+      'This Alexandria space already has an item with the same content' + named + '. ' + nothing + ' To change that item, call ' + VAULT_SAVE_TOOL + ' with its documentId; to keep both, the content has to differ.',
       duplicate ? { duplicateOf: duplicate } : {}
     );
   }
@@ -306,12 +306,12 @@ function refusal(error: unknown, context: RefusalContext): unknown {
       compact({ problems: problems.length ? problems : undefined, skeleton: str(details.skeleton) })
     );
   }
-  if (code === 'slug_taken') return fail('Another item of this Vault already uses that slug. ' + nothing + ' Choose another slug, or leave it out to have one made from the title.');
+  if (code === 'slug_taken') return fail('Another item in this Alexandria space already uses that slug. ' + nothing + ' Choose another slug, or leave it out to have one made from the title.');
   if (code === 'slug_locked') {
     return fail('The slug of an item that has been published no longer changes, so its link stays valid' + (str(details.slug) ? ' (it keeps "' + details.slug + '")' : '') + '. ' + nothing + ' Send the edit again without slug.');
   }
   if (code === 'imported_item_read_only') {
-    return fail("This item was imported from one of the Vault's sources, so its title and content follow the original and cannot be edited here. " + nothing + ' Send the edit again without title and content.');
+    return fail("This item was imported from one of this Alexandria space's sources, so its title and content follow the original and cannot be edited here. " + nothing + ' Send the edit again without title and content.');
   }
   if (code === 'unpublish_incomplete') {
     return fail('The item is no longer served to agents, but the unpublish did not finish. Call again with the same documentId and unpublish: true. ' + waitText(error.retryAfterSeconds));
@@ -321,26 +321,26 @@ function refusal(error: unknown, context: RefusalContext): unknown {
     const window = str(details.window);
     return code === 'publish_rate_limited'
       ? fail(
-          'This Vault has reached its limit for ' + (details.kind === 'draft' ? 'saving drafts' : 'publishing') + (limit && window ? ' (' + limit + ' per ' + window + ')' : '') + '. ' + nothing + ' ' + waitText(error.retryAfterSeconds),
+          'This Alexandria space has reached its limit for ' + (details.kind === 'draft' ? 'saving drafts' : 'publishing') + (limit && window ? ' (' + limit + ' per ' + window + ')' : '') + '. ' + nothing + ' ' + waitText(error.retryAfterSeconds),
           compact({ limit, window })
         )
       : fail('Firecrawl is rate limiting this connection. ' + nothing + ' ' + waitText(error.retryAfterSeconds), { code: code || 'rate_limited' });
   }
   if (status === 413) {
     if (context.format === 'app') {
-      return fail('The piece is too large for one Vault item (at most 1 MB of HTML for an app). ' + nothing + ' Make it smaller: inline only what it needs and drop unused assets.', { code: 'payload_too_large' });
+      return fail('The piece is too large for one Alexandria item (at most 1 MB of HTML for an app). ' + nothing + ' Make it smaller: inline only what it needs and drop unused assets.', { code: 'payload_too_large' });
     }
     const limit =
       context.format === undefined && context.action === 'edit'
         ? MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters, or 1 MB of HTML for an app'
         : MAX_CONTENT_CHARS.toLocaleString('en-US') + ' characters';
-    return fail('The piece is too large for one Vault item (at most ' + limit + '). ' + nothing + ' Shorten it or split it into parts.', { code: 'payload_too_large' });
+    return fail('The piece is too large for one Alexandria item (at most ' + limit + '). ' + nothing + ' Shorten it or split it into parts.', { code: 'payload_too_large' });
   }
   if (status === 404) {
     return context.action === 'list' && !context.vault
-      ? fail('Vaults are not available on this Firecrawl API.', { code: 'vault_unavailable' })
+      ? fail('Alexandria creator spaces are not available on this Firecrawl API.', { code: 'vault_unavailable' })
       : fail(
-          (context.documentId ? 'No item ' + context.documentId + ' was found in' : 'This connection could not find') + ' the Vault' + (context.vault ? ' "' + context.vault.slug + '"' : '') + '. ' + (context.action === 'save' ? nothing : 'Nothing was changed.') + ' ' + VAULT_STATUS_TOOL + ' lists the Vaults and items of this account.',
+          (context.documentId ? 'No item ' + context.documentId + ' was found in' : 'This connection could not find') + ' the Alexandria space' + (context.vault ? ' "' + context.vault.slug + '"' : '') + '. ' + (context.action === 'save' ? nothing : 'Nothing was changed.') + ' ' + VAULT_STATUS_TOOL + ' lists the Alexandria spaces and items of this account.',
           { code: 'not_found' }
         );
   }
@@ -351,7 +351,7 @@ function refusal(error: unknown, context: RefusalContext): unknown {
       });
     }
     return fail(
-      'Firecrawl could not complete the Vault request (HTTP ' + status + ').' + (write ? ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.' : ' Try again shortly.'),
+      'Firecrawl could not complete the Alexandria request (HTTP ' + status + ').' + (write ? ' It is not known whether it took effect: check with ' + VAULT_STATUS_TOOL + ' before sending it again.' : ' Try again shortly.'),
       { code: code || 'server_error' }
     );
   }
@@ -437,13 +437,13 @@ function unknownVault(vaults: VaultRef[], wanted: string): { code: string; messa
   return named.length > 1
     ? {
         code: 'vault_required',
-        message: 'This account has ' + named.length + ' Vaults named "' + wanted + '": ' + named.map((vault) => vault.slug).join(', ') + '. Ask the user which one is meant, then call again with vault set to its slug.',
+        message: 'This account has ' + named.length + ' Alexandria spaces named "' + wanted + '": ' + named.map((vault) => vault.slug).join(', ') + '. Ask the user which one is meant, then call again with vault set to its slug.',
       }
-    : { code: 'vault_not_found', message: 'This account has no Vault "' + wanted + '". Its Vaults: ' + vaults.map(vaultLabel).join(', ') + '.' };
+    : { code: 'vault_not_found', message: 'This account has no Alexandria space "' + wanted + '". Its spaces: ' + vaults.map(vaultLabel).join(', ') + '.' };
 }
 
 const NO_VAULT_MESSAGE =
-  'This account has no Vault yet. A Vault is created in the Firecrawl dashboard, where the creator chooses its name and accepts the creator agreement: ' + VAULT_DASHBOARD_URL + '. Tell the user; this connection does not create one.';
+  'This account has no Alexandria space yet. Create one in the Firecrawl dashboard, where the creator chooses its name and accepts the creator agreement: ' + VAULT_DASHBOARD_URL + '. Tell the user; this connection does not create one.';
 
 /** One Vault to write to: the one named, or the only one. Never a guess among several. */
 function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
@@ -460,7 +460,7 @@ function chooseVault(vaults: VaultRef[], wanted: string | undefined): VaultRef {
     throw new UserError(message, { success: false, code: unknown.code, message, ...listed });
   }
   if (vaults.length === 1) return vaults[0];
-  const message = 'This account has ' + vaults.length + ' Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Ask the user which one this belongs in, then call again with vault set to its slug. Nothing was saved.';
+  const message = 'This account has ' + vaults.length + ' Alexandria spaces: ' + vaults.map(vaultLabel).join(', ') + '. Ask the user which one this belongs in, then call again with vault set to its slug. Nothing was saved.';
   throw new UserError(message, { success: false, code: 'vault_required', message, ...listed });
 }
 
@@ -596,24 +596,24 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
   let message: string;
 
   if (state === 'draft') {
-    message = title + ' is saved as a draft in the Vault ' + vault.name + '. Only the creator can see it: agents, search and public pages do not.';
+    message = title + ' is saved as a draft in Alexandria (' + vault.name + '). Only the creator can see it: agents, search and public pages do not.';
     nextSteps.push('Show the user the title, format, provenance and a short excerpt, and give them the dashboard link to review the draft: ' + dashboardUrl(vault) + '.');
     nextSteps.push('Publish only when the user says so: ' + VAULT_SAVE_TOOL + ' with {' + (did.severalVaults ? '"vault": "' + vault.slug + '", ' : '') + '"documentId": "' + documentId + '", "publish": true}.');
   } else if (state === 'published') {
-    message = title + ' is published in the Vault ' + vault.name + (response.unchanged === true ? ' (it was already published with this content)' : '') + '. Agents can now find and read it through Firecrawl, with the creator\'s credit and policy attached.';
+    message = title + ' is published in Alexandria (' + vault.name + ')' + (response.unchanged === true ? ' (it was already published with this content)' : '') + '. Agents can now find and read it through Firecrawl, with the creator\'s credit and policy attached.';
     if (shareUrl) nextSteps.push('Give the user the public link to share: ' + shareUrl + '. Offer shareText as a ready-to-post line for X.');
     else if (publicUrl) nextSteps.push('Give the user the public link: ' + publicUrl + '.');
     else if (privateItem) nextSteps.push('This item is private: it has no public page, and agents read it through Firecrawl only.');
-    nextSteps.push(VAULT_STATUS_TOOL + ' shows how often agents read the Vault.' + (isPlain(item.agentPreview) ? '' : ' ' + CREDIT_NOTE));
-    if (vault.status === 'paused') warnings.push('This Vault is paused, so its items are not served until the creator resumes it in the dashboard.');
+    nextSteps.push(VAULT_STATUS_TOOL + ' shows how often agents read this Alexandria space.' + (isPlain(item.agentPreview) ? '' : ' ' + CREDIT_NOTE));
+    if (vault.status === 'paused') warnings.push('This Alexandria space is paused, so its items are not served until the creator resumes it in the dashboard.');
   } else if (state === 'pending_review' || state === 'flagged') {
     message = title + ' was saved but is held for a safety review' + (did.askedToPublish ? ' and is not published' : '') + '. It stays hidden from agents and public pages until it clears.';
     nextSteps.push('Tell the user what the review found and that they can follow it in the dashboard: ' + dashboardUrl(vault) + '.');
   } else {
-    message = title + ' was saved in the Vault ' + vault.name + ' with status ' + state + '.';
+    message = title + ' was saved in Alexandria (' + vault.name + ') with status ' + state + '.';
   }
   if (similar) {
-    nextSteps.push('The Vault has similar items (similarTo). Tell the user, in case this should update one of them instead of standing beside it.');
+    nextSteps.push('This Alexandria space has similar items (similarTo). Tell the user, in case this should update one of them instead of standing beside it.');
   }
   return compact({
     success: true,
@@ -651,8 +651,8 @@ const builtWithName = (about: string) => z.string().trim().min(1).max(MAX_BUILT_
 
 const saveParameters = z
   .strictObject({
-    vault: z.string().trim().min(1).max(120).optional().describe('The Vault to save to, by its slug. Leave it out when the account has one Vault; with several, ask the user which.'),
-    documentId: z.string().trim().min(1).max(160).optional().describe('An item already in the Vault, to edit it, publish it or move it back to draft. Leave it out to save a new item.'),
+    vault: z.string().trim().min(1).max(120).optional().describe('The Alexandria space to save to, by its slug. Leave it out when the account has one space; with several, ask the user which.'),
+    documentId: z.string().trim().min(1).max(160).optional().describe('An item already in the Alexandria space, to edit it, publish it or move it back to draft. Leave it out to save a new item.'),
     title: z.string().trim().min(1).max(MAX_TITLE_CHARS).optional().describe('Title, required for a new item.'),
     content: z
       .string()
@@ -673,7 +673,7 @@ const saveParameters = z
       .describe('The works the piece draws on, as {url, title}. Needed to publish anything AI-generated; include what was really used, never invented links.'),
     contentType: z.enum(['markdown', 'txt', 'csv', 'json', 'html']).optional().describe('What content is written in; markdown when left out, html for an app. csv or json suit a dataset.'),
     private: z.boolean().optional().describe('true keeps the item off public pages and gives it no public link; once published, agents still read it through Firecrawl under the creator\'s policy. It does not make sensitive material safe to save.'),
-    slug: z.string().trim().max(MAX_SLUG_CHARS).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug is lowercase letters and digits in words joined by single hyphens').optional().describe('The item\'s address within the Vault; made from the title when left out, and fixed once the item has been published.'),
+    slug: z.string().trim().max(MAX_SLUG_CHARS).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'slug is lowercase letters and digits in words joined by single hyphens').optional().describe('The item\'s address within the Alexandria space; made from the title when left out, and fixed once the item has been published.'),
     url: httpUrl().optional().describe('Where the piece is also published, if it is, as its canonical link.'),
     builtWith: z
       .strictObject({
@@ -729,9 +729,9 @@ const saveDescription = (when: string) =>
   'State provenance truthfully (human, ai_assisted or ai_generated) and list the sources really used; AI-generated work cannot be published without them. ' +
   'An app is one self-contained HTML file (format app); a workflow is steps an agent can run (format workflow). Set builtWith.model to your own model name and add a remixPrompt for other agents. ' +
   'private: true keeps an item off public pages; agents still read it once published. ' +
-  'With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. ' +
+  'With one Alexandria space it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link. ' +
   'Returns the draft\'s dashboard link, shareUrl and shareText (a ready-to-post line for X) once published, agentPreview, similarTo (near-duplicates) and nextSteps. Do not promise that every agent will cite the creator. ' +
-  'Where a Vault does not support drafts yet, nothing is saved without publish: true: tell the user.';
+  'Where an Alexandria space does not support drafts yet, nothing is saved without publish: true: tell the user.';
 // The offer is here too because some clients cut server instructions short.
 const SAVE_DESCRIPTION = saveDescription(
   'Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable ' +
@@ -741,8 +741,8 @@ const SAVE_DESCRIPTION = saveDescription(
 
 const STATUS_DESCRIPTION =
   'See the user\'s Firecrawl Alexandria spaces: each space with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. ' +
-  'With no arguments it lists the Vaults of the account and, when there is one, its drafts. vault picks a Vault by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format\'s sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with ' + VAULT_SAVE_TOOL + '. ' +
-  'Use it to find the documentId of a draft the user wants to publish, to check what is already in the Vault, or when the user asks how their Vault is doing. An account without a Vault gets the dashboard link where one is created.';
+  'With no arguments it lists the Alexandria spaces of the account and, when there is one, its drafts. vault picks a space by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format\'s sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with ' + VAULT_SAVE_TOOL + '. ' +
+  'Use it to find the documentId of a draft the user wants to publish, to check what is already in Alexandria, or when the user asks how their Alexandria space is doing. An account without an Alexandria space gets the dashboard link where one is created.';
 
 const unknownField = (about: string) => z.unknown().optional().describe(about);
 const textField = (about: string) => z.string().nullish().describe(about);
@@ -754,15 +754,15 @@ const refusalFields = {
   error: unknownField('On a refusal: {code, status, retryAfterSeconds}.'),
   requiresAction: unknownField('What the user has to do in the dashboard before this can work, such as accepting the creator agreement.'),
   requiredScope: textField('The permission the credential lacks.'),
-  dashboardUrl: textField('The Vault dashboard: the page of the Vault in question, where its drafts are reviewed, or the page where a Vault is created.'),
+  dashboardUrl: textField('The Alexandria dashboard: the page of the Alexandria space in question, where its drafts are reviewed, or the page where a space is created.'),
 };
 
 const saveOutputSchema = z
   .object({
     ...refusalFields,
     status: textField('draft, published, pending_review or flagged.'),
-    vault: unknownField('The Vault the item is in: {slug, name}.'),
-    vaults: unknownField('The Vaults of the account, when one has to be chosen or none exists.'),
+    vault: unknownField('The Alexandria space the item is in: {slug, name}.'),
+    vaults: unknownField('The Alexandria spaces of the account, when one has to be chosen or none exists.'),
     documentId: textField('The item\'s id, for later calls.'),
     created: z.boolean().nullish().describe('true when this call created the item.'),
     item: unknownField('The item as stored: title, slug, status, format, provenance, sources (how many), private, builtWith, builtAt, publicUrl, shareUrl.'),
@@ -770,7 +770,7 @@ const saveOutputSchema = z
     shareUrl: textField('The link to share a published item that is not private: ' + SHARE_PATTERN + ', with a live preview and a remix button.'),
     shareText: textField('A ready-to-post line for X with the title, the model it was built with and shareUrl.'),
     agentPreview: unknownField('What an agent receives for this item: an excerpt, its format, provenance and sources, and the creator\'s credit and policy.'),
-    similarTo: unknownField('Items already in the Vault that are close to this one: {documentId, title, similarity}.'),
+    similarTo: unknownField('Items already in the Alexandria space that are close to this one: {documentId, title, similarity}.'),
     duplicateOf: unknownField('On duplicate_content: the item that already holds this content.'),
     findings: unknownField('What a safety review found, when the item is held.'),
     problems: unknownField('On format_requirements_not_met: what the format still needs.'),
@@ -787,30 +787,30 @@ const saveOutputSchema = z
 const statusOutputSchema = z
   .object({
     ...refusalFields,
-    vaults: unknownField('The Vaults of the account: slug, name, status, verified, itemCount, and whether drafts are available.'),
-    vault: unknownField('The Vault the rest of the answer is about.'),
+    vaults: unknownField('The Alexandria spaces of the account: slug, name, status, verified, itemCount, and whether drafts are available.'),
+    vault: unknownField('The Alexandria space the rest of the answer is about.'),
     documentId: textField('The item that was asked for, on a refusal.'),
-    publishing: unknownField('What direct publishing this Vault supports: drafts, formats, provenance, itemPages.'),
+    publishing: unknownField('What direct publishing this Alexandria space supports: drafts, formats, provenance, itemPages.'),
     showing: textField('Which items are listed: drafts, published or all.'),
-    items: unknownField('Items of the Vault, newest first.'),
+    items: unknownField('Items of the Alexandria space, newest first.'),
     total: z.number().nullish().describe('How many items match across all pages.'),
     nextCursor: textField('Pass as cursor for the next page.'),
     item: unknownField('With documentId: the item, with its content.'),
     agentPreview: unknownField('With documentId: what an agent receives for the item.'),
     similarTo: unknownField('With documentId: items close to it.'),
-    usage: unknownField('How often agents read the Vault lately: days, reads, teams, topItems.'),
+    usage: unknownField('How often agents read the Alexandria space lately: days, reads, teams, topItems.'),
     demand: unknownField('What agents searched for and did not find (themes, with how many teams asked as a band) and how many bounties are open.'),
-    engagement: unknownField('What agents did with the Vault\'s items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems.'),
+    engagement: unknownField('What agents did with this Alexandria space\'s items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems.'),
     formats: unknownField('With formats: true, each format\'s name, description, sections, rules and skeleton.'),
     provenance: unknownField('With formats: true, what each provenance value means, when the API states it.'),
     limits: unknownField('Publishing limits, when the API states them.'),
     notes: unknownField('Things the user should know.'),
     nextSteps: unknownField('What to do or offer next.'),
   })
-  .describe('The caller\'s Vaults, items and reads.');
+  .describe('The caller\'s Alexandria spaces, items and reads.');
 
 const statusParameters = z.strictObject({
-  vault: z.string().trim().min(1).max(120).optional().describe('A Vault by its slug. Leave it out to list the account\'s Vaults; with one Vault its items are listed too.'),
+  vault: z.string().trim().min(1).max(120).optional().describe('An Alexandria space by its slug. Leave it out to list the account\'s spaces; with one space its items are listed too.'),
   show: z.enum(['drafts', 'published', 'all']).optional().describe('Which items to list; drafts when left out.'),
   documentId: z.string().trim().min(1).max(160).optional().describe('Read this item in full, with what agents receive for it.'),
   formats: z.boolean().optional().describe('true adds what each format needs: sections, rules and a starter skeleton.'),
@@ -1371,7 +1371,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       if (a.format && formats?.length && !formats.includes(a.format)) {
         throw refused(
           'format_unavailable',
-          'The ' + a.format + ' format is not available yet for the Vault ' + vault.name + '. Nothing was saved. Formats it takes: ' + formats.join(', ') + '.',
+          'The ' + a.format + ' format is not available yet for ' + vault.name + '. Nothing was saved. Formats it takes: ' + formats.join(', ') + '.',
           { documentId: a.documentId }
         );
       }
@@ -1383,8 +1383,8 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         if (!drafts && !a.publish) {
           throw refused(
             'drafts_unavailable',
-            'Saving as a draft is not available yet for the Vault ' + vault.name + ', so nothing was saved. Publishing there makes the piece readable by agents straight away. Tell the user, and only if they then ask to publish it now, call again with publish: true.',
-            { nextSteps: ['Tell the user drafts are not available yet for this Vault and that nothing was saved.', 'If the user then says to publish it now, call ' + VAULT_SAVE_TOOL + ' again with the same arguments and publish: true.'] }
+            'Saving as a draft is not available yet for ' + vault.name + ', so nothing was saved. Publishing there makes the piece readable by agents straight away. Tell the user, and only if they then ask to publish it now, call again with publish: true.',
+            { nextSteps: ['Tell the user drafts are not available yet for this Alexandria space and that nothing was saved.', 'If the user then says to publish it now, call ' + VAULT_SAVE_TOOL + ' again with the same arguments and publish: true.'] }
           );
         }
         const response = await request('POST', '/' + encodeURIComponent(vault.slug) + '/content', {
@@ -1395,7 +1395,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         const warnings: string[] = [];
         const item: Json = isPlain(response.item) ? response.item : {};
         if (!drafts) {
-          warnings.push('This Vault does not record format, provenance or sources yet, so they were not stored with the item.');
+          warnings.push('This Alexandria space does not record format, provenance or sources yet, so they were not stored with the item.');
         } else if (!a.publish && itemState(item, response.status) === 'published') {
           // A draft was asked for and the API reports a published item: take it back out.
           const documentId = str(response.documentId) ?? str(item.documentId);
@@ -1413,7 +1413,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       if (!drafts) {
         throw refused(
           'editing_unavailable',
-          'Editing, publishing or unpublishing a saved item is not available yet for the Vault ' + vault.name + '. Nothing was changed. The user can manage the item in the dashboard: ' + dashboardUrl(vault) + '.',
+          'Editing, publishing or unpublishing a saved item is not available yet for ' + vault.name + '. Nothing was changed. The user can manage the item in the dashboard: ' + dashboardUrl(vault) + '.',
           { documentId: a.documentId }
         );
       }
@@ -1488,10 +1488,10 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       }
       if (!wanted) {
         if (a.documentId) {
-          const message = 'This account has ' + vaults.length + ' Vaults: ' + vaults.map(vaultLabel).join(', ') + '. Say which one holds the item with vault.';
+          const message = 'This account has ' + vaults.length + ' Alexandria spaces: ' + vaults.map(vaultLabel).join(', ') + '. Say which one holds the item with vault.';
           throw new UserError(message, { success: false, code: 'vault_required', message, vaults: listed, dashboardUrl: VAULT_DASHBOARD_URL });
         }
-        answer.message = 'This account has ' + vaults.length + ' Vaults. Call again with vault set to a slug to see its drafts, items and reads; ask the user which one they mean.';
+        answer.message = 'This account has ' + vaults.length + ' Alexandria spaces. Call again with vault set to a slug to see its drafts, items and reads; ask the user which one they mean.';
         return structuredText(answer);
       }
 
@@ -1503,7 +1503,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
       answer.dashboardUrl = dashboardUrl(vault);
       answer.vault = vaultSummary(vault);
       answer.publishing = vault.publishing ?? { drafts: false };
-      if (vault.status === 'paused') notes.push('This Vault is paused: its items are not served to agents until the creator resumes it in the dashboard.');
+      if (vault.status === 'paused') notes.push('This Alexandria space is paused: its items are not served to agents until the creator resumes it in the dashboard.');
 
       if (a.documentId) {
         const response = await request('GET', base + '/content/' + encodeURIComponent(a.documentId)).catch((error: unknown) => {
@@ -1521,7 +1521,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
 
       const show = a.show ?? 'drafts';
       answer.showing = show;
-      if (!drafts) notes.push('Drafts are not available yet for this Vault: everything saved to it is published straight away.');
+      if (!drafts) notes.push('Drafts are not available yet for this Alexandria space: everything saved to it is published straight away.');
       if (drafts || show !== 'drafts') {
         const page = await request('GET', base + '/content', {
           query: {
@@ -1568,7 +1568,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
 
       const count = answer.items.length;
       answer.message =
-        'Vault ' + vault.name + ': ' + (show === 'drafts' && !drafts ? 'drafts are not available yet' : count + (answer.total !== undefined && answer.total !== count ? ' of ' + answer.total : '') + ' ' + (show === 'all' ? 'item' : show === 'drafts' ? 'draft' : 'published item') + (count === 1 ? '' : 's') + ' listed') +
+        vault.name + ': ' + (show === 'drafts' && !drafts ? 'drafts are not available yet' : count + (answer.total !== undefined && answer.total !== count ? ' of ' + answer.total : '') + ' ' + (show === 'all' ? 'item' : show === 'drafts' ? 'draft' : 'published item') + (count === 1 ? '' : 's') + ' listed') +
         (answer.usage ? '; agents read it ' + answer.usage.reads + ' time' + (answer.usage.reads === 1 ? '' : 's') + ' in the last ' + answer.usage.days + ' days' : '') +
         (answer.engagement
           ? '; agents opened its items ' + times(answer.engagement.agentOpens) + ' and remixed them ' + times(answer.engagement.remixes) + ' in the last 30 days, beside ' + answer.engagement.searchImpressions + ' search impression' + (answer.engagement.searchImpressions === 1 ? '' : 's')

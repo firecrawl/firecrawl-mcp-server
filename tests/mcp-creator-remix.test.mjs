@@ -202,7 +202,7 @@ test('app and HTML arguments are checked before anything is sent', async (t) => 
 test('a Vault whose API does not take the format yet refuses it before sending', async (t) => {
   const { api, call } = await start(t, { formats: ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes'] });
   const refusal = refused(await call(SAVE, APP), 'format_unavailable');
-  assert.match(refusal.text, /The app format is not available yet for the Vault Ada Example\. Nothing was saved\./);
+  assert.match(refusal.text, /The app format is not available yet for Ada Example\. Nothing was saved\./);
   assert.equal(api.writes().length, 0);
 });
 
@@ -540,7 +540,7 @@ test('firecrawl_alexandria_remix sanitizes colon-slug and HTML-fragment 404s and
 
   const writeScope = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'scope-write' }), 'insufficient_scope');
   assert.match(writeScope.text, /not permitted to fetch this item for remixing. Nothing was fetched./);
-  assert.doesNotMatch(writeScope.text, /team:write|manage Vault content|Vault dashboard/);
+  assert.doesNotMatch(writeScope.text, /team:write|manage Alexandria content|Alexandria dashboard/);
 
   const readScope = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'scope-read' }), 'insufficient_scope');
   assert.match(readScope.text, /required permission: search:read.*Nothing was fetched./);
