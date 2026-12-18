@@ -100,7 +100,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(properties.private.description, /keeps the item off public pages/);
   assert.match(properties.private.description, /agents still read it through Firecrawl/);
   assert.match(properties.publish.description, /Set it only after the user has seen the title, format, provenance and an excerpt and said to publish/);
-  assert.equal(properties.content.maxLength, 256 * 1024);
+  assert.equal(properties.content.maxLength, 1024 * 1024);
   assert.equal(properties.sources.maxItems, 50);
   assert.equal(save.inputSchema.additionalProperties, false);
 

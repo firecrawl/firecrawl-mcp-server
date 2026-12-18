@@ -89,7 +89,7 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
-import { registerJobRunTools } from './job-runs';
+import { OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
@@ -2275,6 +2275,14 @@ export function createFirecrawlMcpServer(
     };
   }
 
+  const jobToolsAvailable =
+    Boolean(
+      config.apiKey ||
+        config.transport === 'httpStream' ||
+        hooks.authenticate ||
+        hooks.outboundRequest
+    ) && (hooks.toolFilter?.('firecrawl_job_create') ?? true);
+
   const scrapeTool: RegisteredTool = {
     name: 'firecrawl_scrape',
     annotations: {
@@ -2286,7 +2294,7 @@ export function createFirecrawlMcpServer(
       destructiveHint: false, // Does not modify, delete, or write to external websites.
     },
     description: `
-Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via \`linksOptions.includeText\`), emails, phoneNumbers, deterministic CSS \`parse\` rules, captured \`network\` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.
+Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via \`linksOptions.includeText\`), emails, phoneNumbers, deterministic CSS \`parse\` rules, captured \`network\` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, \`formats: ["file"]\` returns the original file; to read a document or answer questions about it, use the default markdown. Use \`firecrawl_search\` when additional web sources are needed; on an authenticated session, \`firecrawl_map\` lists a site's URLs and \`firecrawl_crawl\` collects a set of pages. \`url\` may omit the scheme (\`example.com/page\`); it is read as https.${jobToolsAvailable ? ' For 3 or more URLs in authenticated sessions, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
 
 Firecrawl may serve recently indexed content; set \`maxAge: 0\` for a live fetch or a smaller \`maxAge\` to bound staleness. A successful response does not by itself confirm the page is still current. ${SAFE_MODE ? 'A named browser profile loads saved session data without saving changes to it.' : 'Browser actions can change the live page when interactive actions are enabled.'} Authenticated responses can include a \`metadata.scrapeId\` for optional scrape feedback.
 
@@ -2491,7 +2499,7 @@ Enumerate URLs indexed under one website through Firecrawl without fetching each
       destructiveHint: false, // Query-only; no destructive side effects on external entities.
     },
     description: `
-Use this when you need current or specific information from the web: recent events, latest releases and versions, prices, people and companies, statistics, or any fact that may have changed since your training data or that you are not sure of. Returns ranked results with query-relevant highlights; each web result is a title, URL, and description. Operators include quoted phrases, \`-term\`, \`site:host\`, \`inurl:term\`, \`intitle:term\`, and \`related:host\`; the set is non-exhaustive. \`includeDomains\` and \`excludeDomains\` are mutually exclusive hostname filters; categories limit result types to \`research\`, \`pdf\`, \`developer\`, or \`gov\`.
+Use this when you need current or specific information from the web: recent events, latest releases and versions, prices, people and companies, statistics, or any fact that may have changed since your training data or that you are not sure of. Returns ranked results with query-relevant highlights; each web result is a title, URL, and description. \`includeDomains\` and \`excludeDomains\` are mutually exclusive hostname filters; categories limit result types to \`research\`, \`pdf\`, \`developer\`, or \`gov\`.
 
 For a programming question, add \`categories: ["developer"]\`. It searches an index of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and returns the results in \`data.web\` with \`category: "developer"\`.
 
@@ -2499,7 +2507,7 @@ For a legal or regulatory question, \`categories: ["gov"]\` returns results in \
 
 ${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SEARCH_INSTRUCTIONS}
 
-Returns result groups in \`data\` and an operation \`id\`.
+Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? ' For 3 or more queries in authenticated sessions, `firecrawl_job_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
 `,
     outputSchema: fullSearchOutputSchema,
     parameters: z
@@ -2970,7 +2978,9 @@ Returns result groups in \`data\` and an operation \`id\`.
         openWorldHint: true, // Providers read third-party sources.
         destructiveHint: false,
       },
-      description: ALEXANDRIA_READ_DESCRIPTION,
+      description: jobToolsAvailable
+        ? `${ALEXANDRIA_READ_DESCRIPTION} For 3 or more calls in authenticated sessions, \`firecrawl_job_create\` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.`
+        : ALEXANDRIA_READ_DESCRIPTION,
       outputSchema: alexandriaReadOutputSchema,
       parameters: alexandriaReadSchema,
       beforeValidate: (args: unknown) => {
@@ -3515,8 +3525,15 @@ List returned results that are stale or broken, such as a creator item that no l
     return z.uuid().safeParse(value).success;
   }
 
+  function isOpaqueJobId(value: string): boolean {
+    return OPAQUE_JOB_ID_PATTERN.test(value);
+  }
+
   /** Where a job's ID is found in the result of the tool that ran it. */
   function jobIdSource(endpoint: string): string {
+    if (endpoint === 'jobs') {
+      return 'the job.id (job_...) returned by firecrawl_job_create, firecrawl_job_run, or firecrawl_job_status';
+    }
     return endpoint === 'scrape' || endpoint === 'parse'
       ? `the metadata.scrapeId of that firecrawl_${endpoint} result`
       : `the top-level id of that firecrawl_${endpoint} result`;
@@ -3527,8 +3544,10 @@ List returned results that are stale or broken, such as a creator item that no l
 
   const JOB_ID_ERROR =
     'jobId is copied exactly from the result you rate: the metadata.scrapeId of a firecrawl_scrape or firecrawl_parse result, or the top-level id of a firecrawl_search or firecrawl_map result. A URL is not a job ID; send it in url';
+  const JOBS_JOB_ID_ERROR =
+    'jobId for jobs feedback must be the opaque job_... ID returned by firecrawl_job_create, firecrawl_job_run, or firecrawl_job_status. A URL is not a job ID; send it in url';
   const JOB_ID_DESCRIPTION =
-    'The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map. Never empty and never a URL. Omit it for alexandria.';
+    'The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map, or job.id (job_...) for jobs. Never empty and never a URL. Omit it for alexandria.';
   const RATING_DESCRIPTION =
     'Send it with at least one detail: requestedWebsite and rationale for alexandria; for a job, a note, issues, missingContent, valuableResults or valuableSources.';
 
@@ -3625,12 +3644,11 @@ Returns submission status, feedback ID, and accounting fields.
 `,
       outputSchema: feedbackOutputSchema,
       parameters: z.object({
-        endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'alexandria'], {
-          error: 'endpoint is the kind of result rated: "search", "scrape", "parse" or "map", or "alexandria" for an Alexandria session',
+        endpoint: z.enum(['search', 'scrape', 'parse', 'map', 'jobs', 'alexandria'], {
+          error: 'endpoint is the kind of result rated: "search", "scrape", "parse", "map", "jobs", or "alexandria" for an Alexandria session',
         }),
         jobId: z
           .string()
-          .refine((value) => value.trim() === '' || isUuid(value), JOB_ID_ERROR)
           .optional()
           .describe(JOB_ID_DESCRIPTION),
         ...alexandriaFeedbackFields,
@@ -3669,13 +3687,21 @@ Returns submission status, feedback ID, and accounting fields.
               ctx.addIssue({ code: 'custom', path: issue.path, message: last ? `${message}. ${ALEXANDRIA_FEEDBACK_EXAMPLE}` : message });
             });
           }
-        } else if (!value.jobId?.trim() && value.endpoint !== 'search') {
-          // The Alexandria-only fields are accepted here and left out of the
-          // job feedback body (rationale stands in for a missing note), since
-          // agents carry objective over from the search and scrape calls.
-          // A search rating without an ID is answered by the tool, as
-          // firecrawl_search_feedback answers an empty searchId.
-          ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
+        } else if (!value.jobId?.trim()) {
+          if (value.endpoint !== 'search') {
+            // The Alexandria-only fields are accepted here and left out of the
+            // job feedback body (rationale stands in for a missing note), since
+            // agents carry objective over from the search and scrape calls.
+            // A search rating without an ID is answered by the tool, as
+            // firecrawl_search_feedback answers an empty searchId.
+            ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
+          }
+        } else if (value.endpoint === 'jobs') {
+          if (!isOpaqueJobId(value.jobId)) {
+            ctx.addIssue({ code: 'custom', path: ['jobId'], message: JOBS_JOB_ID_ERROR });
+          }
+        } else if (!isUuid(value.jobId)) {
+          ctx.addIssue({ code: 'custom', path: ['jobId'], message: JOB_ID_ERROR });
         }
       }),
       execute: async (
@@ -3700,7 +3726,7 @@ Returns submission status, feedback ID, and accounting fields.
           pageNumbers,
           metadata,
         } = args as {
-          endpoint: 'search' | 'scrape' | 'parse' | 'map' | 'alexandria';
+          endpoint: 'search' | 'scrape' | 'parse' | 'map' | 'jobs' | 'alexandria';
           jobId: string;
           rating: 'good' | 'bad' | 'partial';
           issues?: string[];
