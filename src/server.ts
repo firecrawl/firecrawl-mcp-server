@@ -4585,7 +4585,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
       resolveOutbound,
       hasCredential,
     });
-    if (config.creatorAlerts) {
+    if (config.creatorAlerts && (hooks.toolFilter?.(CREATOR_ALERTS_TOOL) ?? true)) {
       const followingUnreadApi = {
         apiUrl: config.apiUrl,
         resolveOutbound,

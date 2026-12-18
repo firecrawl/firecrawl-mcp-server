@@ -102,7 +102,7 @@ test('firecrawl://following/unread resource and firecrawl_creator_alerts tool fe
   assert.equal(resourceDigest.latest[1].creatorHandle, 'grace');
   assert.equal(api.requests[0].path, '/exchange/marketplace/feed/unread');
   assert.equal(api.requests[0].searchParams.limit, '5');
-  assert.equal(api.requests[0].searchParams.markSeen, 'true');
+  assert.equal(api.requests[0].searchParams.markSeen, undefined);
   assert.equal(api.requests[0].authorization, 'Bearer fc-alerts-test');
 
   const { tools } = await client.request('tools/list', {});

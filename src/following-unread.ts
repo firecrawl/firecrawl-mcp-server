@@ -217,7 +217,6 @@ export function registerFollowingUnreadResource(
     load: async (session) => {
       const digest = await fetchFollowingUnread(api, session as SessionData | undefined, {
         limit: DEFAULT_LIMIT,
-        markSeen: true,
       });
       return {
         text: JSON.stringify(digest, null, 2),
@@ -234,10 +233,6 @@ const creatorAlertsParameters = z.object({
     .max(MAX_LIMIT)
     .optional()
     .describe('Maximum number of unread items to return (default 5, max 20).'),
-  markSeen: z
-    .boolean()
-    .optional()
-    .describe('Advance the unread watermark after reading (default false).'),
 });
 
 /** Registers the read-only `firecrawl_creator_alerts` tool. */
@@ -261,8 +256,7 @@ export function registerCreatorAlertsTool(
     execute: async (args, context) => {
       const digest = await fetchFollowingUnread(api, context.session, {
         limit: args.limit,
-        markSeen: args.markSeen,
-        origin: requestOrigin(context.client),
+        origin: requestOrigin(context.client, context.session),
       });
       return structuredText(digest);
     },
