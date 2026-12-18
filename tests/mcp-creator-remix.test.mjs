@@ -246,7 +246,7 @@ test('firecrawl_alexandria_remix fetches a published item by share link or slugs
   assert.equal(bySlugs.content, APP.content);
 
   const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'gone' }), 'not_found');
-  assert.match(missing.text, /No published item ada-example\/gone was found/);
+  assert.match(missing.text, /No published item https:\/\/alexandria\.firecrawl\.dev\/ada-example\/gone was found/);
 
   const before = api.requests.length;
   for (const url of ['https://api.firecrawl.dev/@ada-example/pomodoro-timer', 'https://alexandria.firecrawl.dev/@ada-example/..', 'https://alexandria.firecrawl.dev/@ada-example/%2e%2e']) {
@@ -442,13 +442,13 @@ test('firecrawl_alexandria_remix preserves specific HTTP 404 reasons while keepi
   const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'missing-live' }), 'not_found');
   assert.equal(
     missing.text,
-    'No published item ada-example/missing-live was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+    'No published item https://alexandria.firecrawl.dev/ada-example/missing-live was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
   );
 
   const html = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'html-proxy' }), 'not_found');
   assert.equal(
     html.text,
-    'No published item ada-example/html-proxy was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+    'No published item https://alexandria.firecrawl.dev/ada-example/html-proxy was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
   );
 });
 
@@ -580,7 +580,7 @@ test('firecrawl_alexandria_remix sanitizes colon-slug and HTML-fragment 404s and
     const res = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: slug }), 'not_found');
     assert.equal(
       res.text,
-      'No published item ada-example/' + slug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+      'No published item https://alexandria.firecrawl.dev/ada-example/' + slug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
     );
   }
 

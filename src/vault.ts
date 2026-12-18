@@ -1051,7 +1051,7 @@ function remixNotFoundMessage(error: VaultApiError, target: { creatorSlug: strin
     const sentence = /[.!?]$/.test(detail) ? detail : detail + '.';
     return /nothing was fetched\.?$/i.test(sentence) ? sentence : sentence + ' Nothing was fetched.';
   }
-  return 'No published item ' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
+  return 'No published item ' + shareUrlFor(target.creatorSlug, target.itemSlug) + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
 }
 
 function remixInstructions(format: string | undefined, file: string): string[] {

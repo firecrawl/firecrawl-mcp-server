@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { createFirecrawlMcpServer } from '../dist/server.js';
 import {
   callExpectingError,
@@ -696,14 +697,30 @@ test('firecrawl_alexandria_status structuredContent validates against its advert
     return { api, client, schema };
   }
 
+  const schemaValidator = new AjvJsonSchemaValidator();
+  const assertSchemaValid = (structuredContent, schema) => {
+    const check = schemaValidator.getValidator(schema)(structuredContent);
+    assert.equal(check.valid, true, check.errorMessage ?? JSON.stringify(structuredContent));
+    const declared = new Set(Object.keys(schema.properties ?? {}));
+    for (const key of Object.keys(structuredContent)) {
+      assert.ok(declared.has(key), 'undeclared key in structuredContent: ' + key);
+    }
+  };
   const assertFullMatch = (result, schema) => {
     assert.notEqual(result.isError, true, JSON.stringify(result));
     const parsedText = JSON.parse(result.content[0].text);
     // Every key written by the handler must survive outputSchema validation (no silent stripping).
     assert.deepEqual(parsedText, result.structuredContent);
-    const declared = new Set(Object.keys(schema.properties ?? {}));
-    for (const key of Object.keys(result.structuredContent)) {
-      assert.ok(declared.has(key), 'undeclared key in structuredContent: ' + key);
+    assertSchemaValid(result.structuredContent, schema);
+  };
+  const assertErrorMatch = (result, schema, expectedCode) => {
+    assert.equal(result.isError, true, JSON.stringify(result));
+    if (expectedCode !== 'unauthorized') {
+      assert.ok(result.structuredContent, 'missing structuredContent on ' + expectedCode + ': ' + JSON.stringify(result));
+      assert.equal(result.structuredContent.code, expectedCode);
+    }
+    if (result.structuredContent !== undefined) {
+      assertSchemaValid(result.structuredContent, schema);
     }
   };
 
@@ -744,8 +761,7 @@ test('firecrawl_alexandria_status structuredContent validates against its advert
     assertFullMatch(await single.client.callTool({ name: STATUS, arguments: args }), single.schema);
   }
   const missingDoc = await single.client.callTool({ name: STATUS, arguments: { documentId: 'doc-missing' } });
-  assert.equal(missingDoc.isError, true);
-  assert.equal(missingDoc.structuredContent?.code, 'not_found');
+  assertErrorMatch(missingDoc, single.schema, 'not_found');
 
   // 2. Zero vaults + fallback formats, and legacy no-drafts vault.
   const empty = await connectSdk({ vaults: [], publishing: false });
@@ -762,8 +778,7 @@ test('firecrawl_alexandria_status structuredContent validates against its advert
     [{ vault: 'unknown-slug' }, 'vault_not_found'],
   ]) {
     const err = await multi.client.callTool({ name: STATUS, arguments: args });
-    assert.equal(err.isError, true);
-    assert.equal(err.structuredContent?.code, code);
+    assertErrorMatch(err, multi.schema, code);
   }
 
   // 4. API refusal responses (including write-oriented codes with extra refusal fields like limit/window).
@@ -777,7 +792,10 @@ test('firecrawl_alexandria_status structuredContent validates against its advert
   ]) {
     const failing = await connectSdk({ respond: () => ({ status: statusCode, body }) });
     const err = await failing.client.callTool({ name: STATUS, arguments: {} });
-    assert.equal(err.isError, true);
-    if (expectedCode !== 'unauthorized') assert.equal(err.structuredContent?.code, expectedCode);
+    assertErrorMatch(err, failing.schema, expectedCode);
+    if (expectedCode === 'publish_rate_limited') {
+      assert.equal('limit' in err.structuredContent, false);
+      assert.equal('window' in err.structuredContent, false);
+    }
   }
 });
