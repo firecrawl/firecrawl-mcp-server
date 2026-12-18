@@ -37,6 +37,13 @@ export interface JobRunsApiConfig {
 }
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
+const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+const AUTO_ASYNC_OPS_THRESHOLD = 20;
+const MIN_WAIT_TIMEOUT_MS = 100;
+const MAX_WAIT_TIMEOUT_MS = 30_000;
+export const OPAQUE_JOB_ID_PATTERN = /^job_[a-zA-Z0-9_-]+$/;
+const JOB_RUN_ID_ERROR =
+  'jobId must be an opaque job_... handle returned by firecrawl_job_create, or "new" to create a new job and run ops in one call (never an invented name or slug).';
 
 const jobOpSchema = z.object({
   op: z
@@ -172,6 +179,7 @@ async function runInlineExport(
           columns: options.columns,
           inline: options.inline,
         },
+        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
       }
     );
     return isPlainRecord(exported) ? exported.export : undefined;
@@ -192,6 +200,7 @@ async function jobsRequest(
     method?: string;
     body?: unknown;
     query?: Record<string, string | number | boolean | undefined>;
+    timeoutMs?: number;
   } = {}
 ): Promise<unknown> {
   const { credential: apiKey, headers: extraHeaders } =
@@ -222,13 +231,26 @@ async function jobsRequest(
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const response = await fetch(url, {
-    method: init.method ?? 'GET',
-    headers,
-    body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-  });
-
-  const text = await response.text();
+  const timeoutMs = init.timeoutMs;
+  let response: Response;
+  let text: string;
+  try {
+    response = await fetch(url, {
+      method: init.method ?? 'GET',
+      headers,
+      body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      ...(timeoutMs !== undefined ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
+    text = await response.text();
+  } catch (error) {
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw new UserError(
+        `Jobs API request timed out after ${timeoutMs}ms. For large batches (>10 ops), pass async: true and poll with firecrawl_job_status(wait: true).`,
+        { code: 'timeout' }
+      );
+    }
+    throw error;
+  }
   let parsed: Record<string, unknown> | undefined;
   try {
     parsed = text ? (JSON.parse(text) as Record<string, unknown>) : undefined;
@@ -289,7 +311,7 @@ export function registerJobRunTools(
         .boolean()
         .optional()
         .describe(
-          'When initial ops are provided, set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true).'
+          'When initial ops are provided, set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.'
         ),
       concurrency: z
         .number()
@@ -322,15 +344,23 @@ export function registerJobRunTools(
           'export requires initial ops on firecrawl_job_create.'
         );
       }
+      const effectiveAsync =
+        asyncMode !== undefined
+          ? asyncMode
+          : ops !== undefined && ops.length > AUTO_ASYNC_OPS_THRESHOLD && !exportOptions
+            ? true
+            : undefined;
       const body: Record<string, unknown> = {};
       if (label !== undefined) body.label = label;
       if (metadata !== undefined) body.metadata = metadata;
       if (ops !== undefined) body.ops = ops;
-      if (asyncMode !== undefined) body.async = asyncMode;
+      if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      const isSyncBatch = ops !== undefined && ops.length > 0 && effectiveAsync !== true;
       const data = await jobsRequest(api, session, origin, '/jobs', {
         method: 'POST',
         body,
+        ...(isSyncBatch ? {} : { timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
       });
       if (exportOptions && isPlainRecord(data)) {
         const jobObj = isPlainRecord(data.job) ? data.job : undefined;
@@ -363,14 +393,18 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside an existing Firecrawl job handle created by firecrawl_job_create. Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
+      'Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl job. Pass an opaque job_... handle from firecrawl_job_create, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.',
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: z
         .string()
         .min(1)
+        .refine(
+          (value) => value === 'new' || OPAQUE_JOB_ID_PATTERN.test(value),
+          JOB_RUN_ID_ERROR
+        )
         .describe(
-          'Opaque job_... ID returned by firecrawl_job_create.'
+          'Opaque job_... handle returned by firecrawl_job_create, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.'
         ),
       ops: z
         .array(jobOpSchema)
@@ -383,7 +417,7 @@ export function registerJobRunTools(
         .boolean()
         .optional()
         .describe(
-          'Set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true).'
+          'Set true for immediate non-blocking enqueue (202); read results later with firecrawl_job_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.'
         ),
       concurrency: z
         .number()
@@ -410,9 +444,16 @@ export function registerJobRunTools(
           'export cannot be combined with async: true; wait for completion with firecrawl_job_status(wait: true) and call firecrawl_job_export.'
         );
       }
+      const effectiveAsync =
+        asyncMode !== undefined
+          ? asyncMode
+          : ops.length > AUTO_ASYNC_OPS_THRESHOLD && !exportOptions
+            ? true
+            : undefined;
       const body: Record<string, unknown> = { ops };
-      if (asyncMode !== undefined) body.async = asyncMode;
+      if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      const isSyncBatch = effectiveAsync !== true;
       const data = await jobsRequest(
         api,
         session,
@@ -421,6 +462,7 @@ export function registerJobRunTools(
         {
           method: 'POST',
           body,
+          ...(isSyncBatch ? {} : { timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }),
         }
       );
       if (exportOptions && isPlainRecord(data)) {
@@ -467,10 +509,9 @@ export function registerJobRunTools(
       timeoutMs: z
         .number()
         .int()
-        .min(100)
-        .max(30_000)
+        .min(1)
         .optional()
-        .describe('Max wait duration in milliseconds when wait is true (default 15000, max 30000).'),
+        .describe('Max wait duration in milliseconds when wait is true (default 15000; values above 30000 are clamped to 30000).'),
       tag: z
         .string()
         .min(1)
@@ -514,21 +555,27 @@ export function registerJobRunTools(
         const data = await jobsRequest(api, session, origin, '/jobs', {
           method: 'GET',
           query: { limit },
+          timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         });
         return structuredText(data);
       }
 
+      const clampedTimeoutMs =
+        timeoutMs !== undefined
+          ? Math.min(Math.max(MIN_WAIT_TIMEOUT_MS, timeoutMs), MAX_WAIT_TIMEOUT_MS)
+          : undefined;
       const encodedId = encodeURIComponent(jobId);
       const data = await jobsRequest(api, session, origin, `/jobs/${encodedId}`, {
         method: 'GET',
         query: {
           wait,
-          timeoutMs,
+          timeoutMs: clampedTimeoutMs,
           tag,
           includeData,
           offset,
           limit,
         },
+        timeoutMs: wait ? (clampedTimeoutMs ?? 15_000) + 15_000 : DEFAULT_REQUEST_TIMEOUT_MS,
       });
       return structuredText(data);
     },
@@ -584,6 +631,7 @@ export function registerJobRunTools(
         {
           method: 'POST',
           body: { format, tag, status, columns, inline },
+          timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
         }
       );
       return structuredText(data);
@@ -616,7 +664,7 @@ export function registerJobRunTools(
         session,
         origin,
         `/jobs/${encodeURIComponent(args.jobId)}/cancel`,
-        { method: 'POST' }
+        { method: 'POST', timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS }
       );
       return structuredText(data);
     },
