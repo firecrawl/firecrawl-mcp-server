@@ -101,7 +101,7 @@ test('control: none of the creator tools is listed, a call to one is refused as 
   const { api, init, tools, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 0 } });
   assert.deepEqual(creatorToolsIn(tools), []);
   assert.deepEqual(legacyCreatorToolsIn(tools), []);
-  assert.doesNotMatch(init.instructions, /firecrawl_alexandria_save|firecrawl_alexandria_status|firecrawl_alexandria_remix|firecrawl_vault_|firecrawl_remix|firecrawl_creator_opportunities|Vault|alexandria\.firecrawl\.dev\/@handle/);
+  assert.doesNotMatch(init.instructions, /firecrawl_alexandria_save|firecrawl_alexandria_status|firecrawl_alexandria_remix|firecrawl_vault_|firecrawl_remix|firecrawl_creator_opportunities|Vault|alexandria\.firecrawl\.dev/);
   await refusedAsUnavailable(call, api, SAVE, { ...PLAYBOOK, publish: true });
   await refusedAsUnavailable(call, api, SAVE, { title: 'missing everything else' });
   await refusedAsUnavailable(call, api, 'firecrawl_alexandria_status', {});
