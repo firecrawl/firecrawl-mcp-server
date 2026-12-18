@@ -838,11 +838,17 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
   }
 
   #setUpResources(server: Server, session: Auth | undefined, extensions: McpExtension<Auth>[]): void {
+    const allResources = new Map(this.#resources.map((resource) => [resource.uri, resource]));
     const resources = new Map(
       this.#resources
         .filter((resource) => resource.canAccess?.(session) ?? true)
         .map((resource) => [resource.uri, resource])
     );
+    const notFound = (uri: string) =>
+      mcpError(
+        -32601,
+        `Resource not found: '${uri}'. Available resources: ${[...resources.keys()].join(', ') || 'none'}`
+      );
     server.setRequestHandler('resources/list', async () => ({
       resources: [...resources.values()].map((resource) => ({
         description: resource.description,
@@ -852,6 +858,10 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       })),
     }));
     server.setRequestHandler('resources/read', async (request) => {
+      const registered = allResources.get(request.params.uri);
+      if (registered && !resources.has(request.params.uri)) {
+        throw notFound(request.params.uri);
+      }
       for (const extension of extensions) {
         const contents = await extension.readResource?.(request.params.uri, session);
         if (contents)
@@ -861,10 +871,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       }
       const resource = resources.get(request.params.uri);
       if (!resource) {
-        throw mcpError(
-          -32601,
-          `Resource not found: '${request.params.uri}'. Available resources: ${[...resources.keys()].join(', ') || 'none'}`
-        );
+        throw notFound(request.params.uri);
       }
       let loaded: ResourceResult | ResourceResult[];
       try {
