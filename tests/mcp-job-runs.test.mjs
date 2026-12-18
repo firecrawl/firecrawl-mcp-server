@@ -157,9 +157,10 @@ async function startFakeJobsApi(t) {
   return { url: 'http://127.0.0.1:' + server.address().port, seen };
 }
 
-async function connect(t, apiUrl, session = { authType: 'api-key', firecrawlApiKey: 'fc-test' }) {
+async function connect(t, apiUrl, session = { authType: 'api-key', firecrawlApiKey: 'fc-test' }, options = { batchTools: true }) {
   const port = await getFreePort();
   const instance = createFirecrawlMcpServer({
+    ...options,
     transport: 'httpStream',
     apiUrl,
     unstable_hooks: { authenticate: async () => session },
@@ -700,4 +701,29 @@ test('cached create works, legacy run requires a handle, batch status is compact
   assert.equal(big.structuredContent.data, undefined);
   assert.equal(big.structuredContent.ops[0].data, undefined);
   assert.match(big.structuredContent.notice, /firecrawl_batch_export/);
+});
+
+test('unmigrated embedders keep Jobs discovery, routes and status defaults', async t => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url, undefined, {});
+  const { tools } = await client.listTools();
+  assert.deepEqual(
+    tools.filter(tool => tool.name.startsWith('firecrawl_job_')).map(tool => tool.name).sort(),
+    ['firecrawl_job_cancel', 'firecrawl_job_create', 'firecrawl_job_export', 'firecrawl_job_run', 'firecrawl_job_status']
+  );
+  assert.doesNotMatch(JSON.stringify(tools), /firecrawl_batch_/);
+  assert.match(tools.find(tool => tool.name === 'firecrawl_search').description, /firecrawl_job_create/);
+  const jobId = 'job_0123456789abcdef01234567';
+  for (const [action, args, path] of [
+    ['create', {}, ''],
+    ['run', { jobId: 'new', ops: [{ op: 'search', query: 'test' }] }, '/new/ops'],
+    ['status', { jobId }, '/' + jobId],
+    ['export', { jobId }, '/' + jobId + '/export'],
+    ['cancel', { jobId }, '/' + jobId + '/cancel'],
+  ]) {
+    const result = await client.callTool({ name: 'firecrawl_job_' + action, arguments: args });
+    assert.equal(api.seen.at(-1).url, '/v2/jobs' + path);
+    assert.notEqual(result.isError, true);
+    assert.doesNotMatch(JSON.stringify(result.content), /Deprecated/);
+  }
 });

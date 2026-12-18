@@ -55,6 +55,7 @@ if (endpointFeedbackDisabled) {
 
 const transport = hosted || httpStreaming ? 'httpStream' : 'stdio';
 const options: FirecrawlMcpServerOptions = {
+  batchTools: true,
   apiUrl,
   apiKey,
   transport,
