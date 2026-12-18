@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
-import { startStdio } from './helpers/exchange-mcp.mjs';
+import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 
 const RESOURCE_URI = 'firecrawl://following/unread';
 const TOOL_NAME = 'firecrawl_creator_alerts';
+const UNREAD_PATH = '/exchange/creator-providers/following/unread';
+const ROLLOUT_PATH = '/exchange/creator-providers/rollout';
 
-async function startFakeFeedApi(handler) {
+async function startFakeFeedApi(handler, { cohort = 'treatment' } = {}) {
   const requests = [];
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === ROLLOUT_PATH) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: true, rollout: { cohort } }));
+      return;
+    }
+    if (url.pathname === '/exchange/creator-providers/contribution-events') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: true }));
+      return;
+    }
     requests.push({
       method: req.method,
       path: url.pathname,
@@ -31,11 +43,14 @@ async function startFakeFeedApi(handler) {
 }
 
 test('creator alerts resource and tool stay disabled unless FIRECRAWL_CREATOR_ALERTS_ENABLED is set', async (t) => {
+  const api = await startFakeFeedApi(() => ({ status: 200, body: { unreadCount: 1, items: [] } }));
+  t.after(() => api.close());
+
   const { client, init } = await startStdio(t, {
     CLOUD_SERVICE: 'false',
     FIRECRAWL_API_KEY: 'fc-alerts-off',
-    FIRECRAWL_API_URL: 'http://127.0.0.1:9',
-    FIRECRAWL_CREATOR_ROLLOUT: 'false',
+    FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
     FIRECRAWL_CREATOR_ALERTS_ENABLED: '',
   });
   assert.equal(Object.hasOwn(init.capabilities, 'resources'), false);
@@ -43,32 +58,75 @@ test('creator alerts resource and tool stay disabled unless FIRECRAWL_CREATOR_AL
   assert.equal(tools.some((tool) => tool.name === TOOL_NAME), false);
 });
 
-test('firecrawl://following/unread resource and firecrawl_creator_alerts tool fetch and normalize unread items', async (t) => {
+test('non-cohort (control) teams never see or invoke firecrawl://following/unread or firecrawl_creator_alerts', async (t) => {
+  const api = await startFakeFeedApi(
+    () => ({ status: 200, body: { unreadCount: 2, items: [] } }),
+    { cohort: 'control' }
+  );
+  t.after(() => api.close());
+
+  const { client, init } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-alerts-control',
+    FIRECRAWL_API_URL: api.url,
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
+    FIRECRAWL_CREATOR_ALERTS_ENABLED: 'true',
+  });
+
+  assert.equal(Object.hasOwn(init.capabilities, 'resources'), false);
+  const { tools } = await client.request('tools/list', {});
+  assert.equal(tools.some((tool) => tool.name === TOOL_NAME), false);
+
+  const callResult = await callExpectingError(client, { name: TOOL_NAME, arguments: {} });
+  assert.equal(callResult.isError, true);
+  assert.equal(callResult.structuredContent?.code, 'creator_tools_unavailable');
+  assert.equal(api.requests.length, 0, 'control cohort never reaches unread API');
+});
+
+test('treatment teams fetch and normalize exchange#2623 unread items via resource and tool', async (t) => {
   const api = await startFakeFeedApi((url) => {
-    if (url.pathname === '/exchange/marketplace/feed/unread') {
+    if (url.pathname === UNREAD_PATH) {
       return {
         status: 200,
         body: {
-          success: true,
-          data: {
-            unreadCount: 3,
-            latest: [
-              {
-                creatorHandle: 'ada',
-                title: 'Weekly AI infra notes',
-                slug: 'weekly-ai-infra-notes',
-                category: 'research',
-                publishedAt: '2026-12-18T12:00:00Z',
-                url: 'https://alexandria.firecrawl.dev/@ada/weekly-ai-infra-notes',
+          unreadCount: 3,
+          items: [
+            {
+              id: 'item-1',
+              documentId: 'doc-1',
+              slug: 'weekly-ai-infra-notes',
+              title: 'Weekly AI infra notes',
+              format: 'article',
+              assetType: null,
+              publishedAt: '2026-12-18T12:00:00Z',
+              creator: {
+                id: 'cp-1',
+                slug: 'ada',
+                displayName: 'Ada Lovelace',
+                avatarUrl: null,
+                verified: true,
+                alertsEnabled: true,
               },
-              {
-                creator_handle: 'grace',
-                title: 'Compiler benchmarks',
-                slug: 'compiler-benchmarks',
-                published_at: '2026-12-18T11:30:00Z',
+            },
+            {
+              id: 'item-2',
+              documentId: 'doc-2',
+              slug: 'compiler-benchmarks',
+              title: 'Compiler benchmarks',
+              format: 'dataset',
+              assetType: null,
+              publishedAt: '2026-12-18T11:30:00Z',
+              creator: {
+                id: 'cp-2',
+                slug: 'grace',
+                displayName: 'Grace Hopper',
+                avatarUrl: null,
+                verified: true,
+                alertsEnabled: true,
               },
-            ],
-          },
+            },
+          ],
+          nextCursor: null,
         },
       };
     }
@@ -78,9 +136,9 @@ test('firecrawl://following/unread resource and firecrawl_creator_alerts tool fe
 
   const { client, init } = await startStdio(t, {
     CLOUD_SERVICE: 'false',
-    FIRECRAWL_API_KEY: 'fc-alerts-test',
+    FIRECRAWL_API_KEY: 'fc-alerts-treatment',
     FIRECRAWL_API_URL: api.url,
-    FIRECRAWL_CREATOR_ROLLOUT: 'false',
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
     FIRECRAWL_CREATOR_ALERTS_ENABLED: 'true',
   });
 
@@ -88,7 +146,7 @@ test('firecrawl://following/unread resource and firecrawl_creator_alerts tool fe
 
   const { resources } = await client.request('resources/list', {});
   const unreadResource = resources.find((entry) => entry.uri === RESOURCE_URI);
-  assert.ok(unreadResource, 'lists firecrawl://following/unread');
+  assert.ok(unreadResource, 'lists firecrawl://following/unread for treatment team');
   assert.equal(unreadResource.mimeType, 'application/json');
 
   const { contents } = await client.request('resources/read', { uri: RESOURCE_URI });
@@ -99,15 +157,16 @@ test('firecrawl://following/unread resource and firecrawl_creator_alerts tool fe
   assert.equal(resourceDigest.unreadCount, 3);
   assert.equal(resourceDigest.latest.length, 2);
   assert.equal(resourceDigest.latest[0].creatorHandle, 'ada');
+  assert.equal(resourceDigest.latest[0].creatorDisplayName, 'Ada Lovelace');
+  assert.equal(resourceDigest.latest[0].category, 'article');
   assert.equal(resourceDigest.latest[1].creatorHandle, 'grace');
-  assert.equal(api.requests[0].path, '/exchange/marketplace/feed/unread');
+  assert.equal(api.requests[0].path, UNREAD_PATH);
   assert.equal(api.requests[0].searchParams.limit, '5');
-  assert.equal(api.requests[0].searchParams.markSeen, undefined);
-  assert.equal(api.requests[0].authorization, 'Bearer fc-alerts-test');
+  assert.equal(api.requests[0].authorization, 'Bearer fc-alerts-treatment');
 
   const { tools } = await client.request('tools/list', {});
   const alertsTool = tools.find((tool) => tool.name === TOOL_NAME);
-  assert.ok(alertsTool, 'lists firecrawl_creator_alerts');
+  assert.ok(alertsTool, 'lists firecrawl_creator_alerts for treatment team');
   assert.equal(alertsTool.annotations?.readOnlyHint, true);
   assert.ok((alertsTool.description ?? '').length <= CLAUDE_CODE_TEXT_CAP);
 
@@ -122,7 +181,6 @@ test('firecrawl://following/unread resource and firecrawl_creator_alerts tool fe
   assert.equal(parsed.unreadCount, 3);
   assert.equal(parsed.latest.length, 1);
   assert.equal(api.requests[1].searchParams.limit, '1');
-  assert.equal(api.requests[1].searchParams.markSeen, undefined);
 });
 
 test('degrades cleanly when Exchange returns 404, 401, or invalid JSON', async (t) => {
@@ -138,7 +196,7 @@ test('degrades cleanly when Exchange returns 404, 401, or invalid JSON', async (
     CLOUD_SERVICE: 'false',
     FIRECRAWL_API_KEY: 'fc-alerts-degrade',
     FIRECRAWL_API_URL: api.url,
-    FIRECRAWL_CREATOR_ROLLOUT: 'false',
+    FIRECRAWL_CREATOR_ROLLOUT: 'true',
     FIRECRAWL_CREATOR_ALERTS_ENABLED: 'true',
   });
 

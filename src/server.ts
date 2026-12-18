@@ -352,6 +352,7 @@ export interface ResourceDefinition {
   name: string;
   description?: string;
   mimeType?: string;
+  canAccess?(session?: Session): boolean;
   load(session?: Session): Promise<ResourceContent | ResourceContent[]>;
 }
 

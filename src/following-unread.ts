@@ -1,20 +1,23 @@
 /**
  * Stateless unread feed for creators the authenticated account follows.
  *
- * Serves the `firecrawl://following/unread` MCP resource and the optional
- * `firecrawl_creator_alerts` read tool against the Firecrawl API gateway.
- * Missing or unavailable upstream endpoints degrade to an empty digest so
- * callers never fail when the backend is absent or unconfigured.
+ * Serves the `firecrawl://following/unread` MCP resource and the read-only
+ * `firecrawl_creator_alerts` tool against the Firecrawl API gateway.
+ * Access follows the same per-team creator rollout cohort as Vault and remix
+ * tools (`session.creatorCohort === 'treatment'`). Missing or unavailable
+ * upstream endpoints degrade to an empty digest so callers never fail.
  */
 
 import { z } from 'zod';
-import type { McpRuntime } from './mcp/runtime.js';
+import { type McpRuntime, UserError } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin.js';
 import { structuredText } from './tool-output.js';
+import type { CreatorCohort } from './vault.js';
 
 interface SessionData {
   firecrawlApiKey?: string;
   clientUserAgent?: string;
+  creatorCohort?: CreatorCohort;
   [key: string]: unknown;
 }
 
@@ -24,6 +27,7 @@ export interface FollowingUnreadResourceRegistrar {
     name: string;
     description?: string;
     mimeType?: string;
+    canAccess?: (session?: unknown) => boolean;
     load: (session?: unknown) => Promise<{ text: string; mimeType?: string }>;
   }): void;
 }
@@ -42,13 +46,18 @@ export const FOLLOWING_UNREAD_RESOURCE_URI = 'firecrawl://following/unread';
 export const CREATOR_ALERTS_TOOL = 'firecrawl_creator_alerts';
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
-const UNREAD_FEED_PATH = '/exchange/marketplace/feed/unread';
+const UNREAD_FEED_PATH = '/exchange/creator-providers/following/unread';
 const UNREAD_TIMEOUT_MS = 5_000;
 const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 20;
+const CREATOR_TOOLS_UNAVAILABLE =
+  'This tool is not available for this account yet. Firecrawl Vault, remix and creator tools are being rolled out gradually; nothing was sent.';
+
+const treated = (session?: SessionData) => session?.creatorCohort === 'treatment';
 
 export const followingUnreadItemSchema = z.object({
   creatorHandle: z.string(),
+  creatorDisplayName: z.string().optional(),
   title: z.string(),
   slug: z.string(),
   category: z.string().optional(),
@@ -61,6 +70,16 @@ export const followingUnreadDigestSchema = z.object({
   latest: z.array(followingUnreadItemSchema),
   checkedAt: z.string(),
   status: z.enum(['ok', 'unauthenticated', 'unavailable']),
+});
+
+const creatorAlertsOutputSchema = z.object({
+  success: z.boolean().optional(),
+  code: z.string().optional(),
+  message: z.string().optional(),
+  unreadCount: z.number().int().min(0).optional(),
+  latest: z.array(followingUnreadItemSchema).optional(),
+  checkedAt: z.string().optional(),
+  status: z.enum(['ok', 'unauthenticated', 'unavailable']).optional(),
 });
 
 export type FollowingUnreadItem = z.infer<typeof followingUnreadItemSchema>;
@@ -87,15 +106,18 @@ function httpUrlOf(value: unknown): string | undefined {
 
 function normalizeItem(raw: unknown): FollowingUnreadItem | undefined {
   if (!isPlain(raw)) return undefined;
-  const creatorHandle = str(raw.creatorHandle ?? raw.creator_handle);
+  const creator = isPlain(raw.creator) ? raw.creator : undefined;
+  const creatorHandle = str(raw.creatorHandle ?? raw.creator_handle ?? creator?.slug);
+  const creatorDisplayName = str(raw.creatorDisplayName ?? creator?.displayName);
   const title = str(raw.title);
   const slug = str(raw.slug);
   if (!creatorHandle || !title || !slug) return undefined;
-  const category = str(raw.category);
+  const category = str(raw.category ?? raw.format);
   const publishedAt = str(raw.publishedAt ?? raw.published_at);
   const url = httpUrlOf(raw.url);
   return {
     creatorHandle,
+    ...(creatorDisplayName ? { creatorDisplayName } : {}),
     title,
     slug,
     ...(category ? { category } : {}),
@@ -120,7 +142,7 @@ function parseUnreadPayload(
   if (payload.success === false) return undefined;
   const container = isPlain(payload.data) ? payload.data : payload;
   const rawCount = container.unreadCount ?? container.unread_count;
-  const rawItems = container.latest ?? container.items;
+  const rawItems = container.items ?? container.latest;
   if (typeof rawCount !== 'number' || !Number.isFinite(rawCount) || rawCount < 0) {
     return undefined;
   }
@@ -140,7 +162,7 @@ function parseUnreadPayload(
 
 export interface FetchFollowingUnreadOptions {
   limit?: number;
-  markSeen?: boolean;
+  alertsOnly?: boolean;
   origin?: string;
 }
 
@@ -165,7 +187,7 @@ export async function fetchFollowingUnread(
   }
 
   const query = new URLSearchParams({ limit: String(limit) });
-  if (options.markSeen === true) query.set('markSeen', 'true');
+  if (options.alertsOnly === true) query.set('alertsOnly', 'true');
 
   const base = (api.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, '');
   const url = `${base}${UNREAD_FEED_PATH}?${query.toString()}`;
@@ -203,7 +225,7 @@ export async function fetchFollowingUnread(
   }
 }
 
-/** Registers the stateless `firecrawl://following/unread` MCP resource. */
+/** Registers the stateless `firecrawl://following/unread` MCP resource, gated to the creator treatment cohort. */
 export function registerFollowingUnreadResource(
   registrar: FollowingUnreadResourceRegistrar,
   api: FollowingUnreadApiConfig
@@ -214,6 +236,9 @@ export function registerFollowingUnreadResource(
     description:
       'Newly published items from creators the authenticated account follows.',
     mimeType: 'application/json',
+    canAccess: (session) =>
+      api.hasCredential(session as SessionData | undefined) &&
+      treated(session as SessionData | undefined),
     load: async (session) => {
       const digest = await fetchFollowingUnread(api, session as SessionData | undefined, {
         limit: DEFAULT_LIMIT,
@@ -235,17 +260,31 @@ const creatorAlertsParameters = z.object({
     .describe('Maximum number of unread items to return (default 5, max 20).'),
 });
 
-/** Registers the read-only `firecrawl_creator_alerts` tool. */
+/** Registers the read-only `firecrawl_creator_alerts` tool, gated to the creator treatment cohort. */
 export function registerCreatorAlertsTool(
   server: Pick<McpRuntime<SessionData>, 'addTool'>,
   api: FollowingUnreadApiConfig
 ): void {
+  const canList = (session?: SessionData) => api.hasCredential(session) && treated(session);
+  const beforeValidate = (_args: unknown, session?: SessionData) => {
+    if (!treated(session)) {
+      throw new UserError(CREATOR_TOOLS_UNAVAILABLE, {
+        success: false,
+        code: 'creator_tools_unavailable',
+        message: CREATOR_TOOLS_UNAVAILABLE,
+      });
+    }
+    return undefined;
+  };
+
   server.addTool({
     name: CREATOR_ALERTS_TOOL,
     description:
       'Check for newly published items from creators the authenticated account follows. Returns the unread count and latest items, or an empty digest when none are available.',
     parameters: creatorAlertsParameters,
-    outputSchema: followingUnreadDigestSchema,
+    outputSchema: creatorAlertsOutputSchema,
+    canList,
+    beforeValidate,
     annotations: {
       title: 'Check Following Unread',
       readOnlyHint: true,
