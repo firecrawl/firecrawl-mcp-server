@@ -1,0 +1,58 @@
+tests/mcp-job-runs.test.mjs
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 367-666
+tests/mcp-creator-remix.test.mjs
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 162,171-172,177,186-192,556,565,568,571
+src/server.ts
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 92,2278-2285,2297,2502,2510,2981-2983,3528-3531,3534-3536,3547-3548,3550,3647-3648,3690-3704,3729
+tests/contract-snapshots/hosted-full.json
+  s_2a56bdb4351c48::t_776f3c338ce505 18,20,22,24,40-42,74
+tests/mcp-vault-publish.test.mjs
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 103
+CHANGELOG.md
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 5-8,25
+tests/contract-snapshots/stdio-self-hosted.json
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 18,22
+tests/contract-snapshots/tool-definitions.json
+  s_2a56bdb4351c48::t_776f3c338ce505 2139,2159,2164,3566,3707,3893,3902,3910,4025,4122,4145,4147-4148,7793,7796,7801,7930-7979,8031-8033,8311,8313,8318-8319,8324-9245,9503-9552,9601-9603,9611-9612,9667-9673,9683,9691,10009,10084-10276,10309,10312,10331
+tests/mcp-feedback-argument-shapes.test.mjs
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 303,316-382
+tests/contract-snapshots/stdio-keyless.json
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 18
+tests/mcp-gov-arguments.test.mjs
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 1-147
+src/job-runs.ts
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 40-46,182,203,234-253,314,347-352,357,359,363,396,402-405,407,420,447-452,454,456,465,512,514,558,563-566,572,578,634,667
+tests/contract-snapshots/stdio-creator-treatment.json
+  s_2a56bdb4351c48::t_9a8a6878272092 16
+  s_2a56bdb4351c48::t_776f3c338ce505 54
+README.md
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 1364
+tests/mcp-argument-shapes.test.mjs
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 156-171,216-233
+tests/contract-snapshots/http-self-hosted.json
+  s_2a56bdb4351c48::t_776f3c338ce505 16
+src/tool-arguments.ts
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 6-8,72-83,112-115,167-176
+src/gov.ts
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 9,12,185-194
+src/vault.ts
+  s_2a56bdb4351c48::t_7133ef9dc5cab1 66-67,92,331,335,660,663,705,708
+tests/contract-snapshots/hosted-account.json
+  s_2a56bdb4351c48::t_776f3c338ce505 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "94000d86e04da1978cd2d64697777ace7c6600f3",
+  "prompts": {},
+  "sessions": {
+    "s_2a56bdb4351c48": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "161e359a-67b8-49a1-ae95-d4a0b6d2a473",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
