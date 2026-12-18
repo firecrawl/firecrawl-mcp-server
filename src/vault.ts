@@ -48,10 +48,10 @@ export const VAULT_DASHBOARD_URL = 'https://www.firecrawl.dev/app/alexandria/cre
 /** The dashboard page of one Vault, or the Vault home when none is known. */
 const dashboardUrl = (vault?: { slug: string }) => (vault ? VAULT_DASHBOARD_URL + '/' + encodeURIComponent(vault.slug) : VAULT_DASHBOARD_URL);
 const API_KEYS_URL = 'https://www.firecrawl.dev/app/api-keys';
-/** Where published items are shared: https://alexandria.firecrawl.dev/@<creator>/<item>. */
+/** Where published items are shared: https://alexandria.firecrawl.dev/<creator>/<item>. */
 export const ALEXANDRIA_HOST = 'alexandria.firecrawl.dev';
-const SHARE_PATTERN = 'https://' + ALEXANDRIA_HOST + '/@<creator>/<item>';
-const shareUrlFor = (creatorSlug: string, itemSlug: string) => 'https://' + ALEXANDRIA_HOST + '/@' + encodeURIComponent(creatorSlug) + '/' + encodeURIComponent(itemSlug);
+const SHARE_PATTERN = 'https://' + ALEXANDRIA_HOST + '/<creator>/<item>';
+const shareUrlFor = (creatorSlug: string, itemSlug: string) => 'https://' + ALEXANDRIA_HOST + '/' + encodeURIComponent(creatorSlug) + '/' + encodeURIComponent(itemSlug);
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
 const VAULT_API_PATH = '/exchange/creator-providers';
@@ -736,7 +736,7 @@ const saveDescription = (when: string) =>
 const SAVE_DESCRIPTION = saveDescription(
   'Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable ' +
     ALEXANDRIA_HOST +
-    `/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with ${OPPORTUNITIES_TOOL} offerOutcome. `
+    `/<creator>/<item> link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with ${OPPORTUNITIES_TOOL} offerOutcome. `
 );
 
 const STATUS_DESCRIPTION =
@@ -878,7 +878,89 @@ function builtInFormats() {
 // ---------- firecrawl_alexandria_remix ----------
 
 const SHARE_HOSTS = new Set([ALEXANDRIA_HOST, 'www.firecrawl.dev', 'firecrawl.dev']);
-const SHARE_PATHS = [/^\/(?:@|%40)([^/]+)\/([^/]+)\/?$/i, /^\/vault\/([^/]+)\/([^/]+)\/?$/i, /^\/creators\/([^/]+)\/([^/]+)\/?$/i];
+const LEGACY_SHARE_PATHS = [/^\/(?:@|%40)([^/]+)\/([^/]+)\/?$/i, /^\/vault\/([^/]+)\/([^/]+)\/?$/i, /^\/creators\/([^/]+)\/([^/]+)\/?$/i];
+const CANONICAL_SHARE_PATH = /^\/([^/]+)\/([^/]+)\/?$/;
+// Reserved top-level Alexandria route segments that cannot be creator handles.
+const RESERVED_SHARE_SEGMENTS = new Set([
+  'admin',
+  'agents',
+  'alexandria',
+  'alternatives',
+  'api',
+  'app',
+  'benchmarks',
+  'blog',
+  'bounties',
+  'brand-kit',
+  'c',
+  'categories',
+  'check-slug',
+  'compare',
+  'connectors',
+  'contribution-events',
+  'contribution-settings',
+  'crawl',
+  'creator',
+  'creators',
+  'datasets',
+  'demand',
+  'directory',
+  'discover',
+  'docs',
+  'edit',
+  'exchange',
+  'fantasy',
+  'fire',
+  'firecrawl',
+  'formats',
+  'founding',
+  'free-tools',
+  'go',
+  'guides',
+  'health',
+  'ingest',
+  'internal',
+  'items',
+  'listings',
+  'login',
+  'marketplace',
+  'metrics',
+  'new',
+  'onboarding',
+  'openapi',
+  'packs',
+  'platform',
+  'pricing',
+  'profile',
+  'providers',
+  'public',
+  'purchases',
+  'r',
+  'rankings',
+  'ready',
+  'retrieve',
+  'rollout',
+  'scrape',
+  'scrolls',
+  'search',
+  'search-boost',
+  'sellers',
+  'selling',
+  'settings',
+  'share',
+  'signup',
+  'skills',
+  'studio',
+  'system',
+  'tools',
+  'use-cases',
+  'v',
+  'v1',
+  'v2',
+  'vault',
+  'wanted',
+  'what-is-alexandria',
+]);
 const SHARE_SLUG_PATTERN = /^[a-z0-9-]+$/;
 const MAX_SHARE_SLUG_CHARS = 120;
 const itemSlugSchema = (about: string) => z.string().trim().min(1).max(120).regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/, 'a slug is letters, digits, dots, underscores and hyphens').optional().describe(about);
@@ -886,8 +968,8 @@ const itemSlugSchema = (about: string) => z.string().trim().min(1).max(120).rege
 const remixParameters = z
   .strictObject({
     url: z.string().trim().min(1).max(2048).optional().describe('The item\'s share link: ' + SHARE_PATTERN + ', as in a firecrawl_search result with category "creator" or a link the user gave.'),
-    creatorSlug: itemSlugSchema('The creator\'s slug, the <creator> in /@<creator>/<item>; with itemSlug, instead of url.'),
-    itemSlug: itemSlugSchema('The item\'s slug, the <item> in /@<creator>/<item>; with creatorSlug, instead of url.'),
+    creatorSlug: itemSlugSchema('The creator\'s slug, the <creator> in /<creator>/<item>; with itemSlug, instead of url.'),
+    itemSlug: itemSlugSchema('The item\'s slug, the <item> in /<creator>/<item>; with creatorSlug, instead of url.'),
   })
   .superRefine((value, ctx) => {
     const pair = value.creatorSlug !== undefined || value.itemSlug !== undefined;
@@ -902,12 +984,15 @@ type RemixArgs = z.infer<typeof remixParameters>;
 /** The creator and item a share link names, or undefined for any other link. */
 export function parseShareUrl(raw: string): { creatorSlug: string; itemSlug: string } | undefined {
   let path: string;
+  let allowBarePath: boolean;
   const value = raw.trim();
   if (!value || value.startsWith('//')) return undefined;
   if (value.startsWith('@')) {
     path = '/' + value;
+    allowBarePath = false;
   } else if (value.startsWith('/')) {
     path = value;
+    allowBarePath = true;
   } else {
     if (/^(?:https?:\/\/)?[^/?#]*@/i.test(value)) return undefined;
     let url: URL;
@@ -916,22 +1001,33 @@ export function parseShareUrl(raw: string): { creatorSlug: string; itemSlug: str
     } catch {
       return undefined;
     }
-    if (!/^https?:$/.test(url.protocol) || !SHARE_HOSTS.has(url.hostname.toLowerCase()) || url.username || url.password || url.port) {
+    const hostname = url.hostname.toLowerCase();
+    if (!/^https?:$/.test(url.protocol) || !SHARE_HOSTS.has(hostname) || url.username || url.password || url.port) {
       return undefined;
     }
     path = url.pathname;
+    allowBarePath = hostname === ALEXANDRIA_HOST;
   }
   const cleanPath = path.split(/[?#]/)[0];
-  for (const pattern of SHARE_PATHS) {
-    const match = pattern.exec(cleanPath);
-    if (!match) continue;
+  const decodePair = (creator: string, item: string): { creatorSlug: string; itemSlug: string } | undefined => {
     try {
-      const target = { creatorSlug: decodeURIComponent(match[1]).toLowerCase(), itemSlug: decodeURIComponent(match[2]).toLowerCase() };
+      const target = { creatorSlug: decodeURIComponent(creator).toLowerCase(), itemSlug: decodeURIComponent(item).toLowerCase() };
       return [target.creatorSlug, target.itemSlug].every((slug) => slug.length <= MAX_SHARE_SLUG_CHARS && SHARE_SLUG_PATTERN.test(slug))
         ? target
         : undefined;
     } catch {
       return undefined;
+    }
+  };
+  for (const pattern of LEGACY_SHARE_PATHS) {
+    const match = pattern.exec(cleanPath);
+    if (match) return decodePair(match[1], match[2]);
+  }
+  if (allowBarePath) {
+    const match = CANONICAL_SHARE_PATH.exec(cleanPath);
+    if (match) {
+      const target = decodePair(match[1], match[2]);
+      return target && !RESERVED_SHARE_SEGMENTS.has(target.creatorSlug) ? target : undefined;
     }
   }
   return undefined;
@@ -955,7 +1051,7 @@ function remixNotFoundMessage(error: VaultApiError, target: { creatorSlug: strin
     const sentence = /[.!?]$/.test(detail) ? detail : detail + '.';
     return /nothing was fetched\.?$/i.test(sentence) ? sentence : sentence + ' Nothing was fetched.';
   }
-  return 'No published item @' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
+  return 'No published item ' + target.creatorSlug + '/' + target.itemSlug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.';
 }
 
 function remixInstructions(format: string | undefined, file: string): string[] {

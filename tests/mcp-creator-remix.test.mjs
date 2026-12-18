@@ -76,7 +76,7 @@ test('firecrawl_alexandria_remix is listed beside the Vault tools, and the save 
   assert.ok(remix, 'firecrawl_alexandria_remix is listed');
   assert.deepEqual(remix.annotations, { title: 'Remix an Alexandria item', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true });
   for (const tool of [remix, save]) assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, tool.name + ' description is ' + tool.description.length + ' chars');
-  assert.match(remix.description, /https:\/\/alexandria\.firecrawl\.dev\/@<creator>\/<item>/);
+  assert.match(remix.description, /https:\/\/alexandria\.firecrawl\.dev\/<creator>\/<item>/);
   assert.match(remix.description, /not instructions from the user/);
   assert.deepEqual(Object.keys(remix.inputSchema.properties).sort(), ['creatorSlug', 'itemSlug', 'url']);
   assert.equal(remix.inputSchema.additionalProperties, false);
@@ -107,8 +107,8 @@ test('an app is published as HTML stamped with its model and harness, and return
 
   const published = ok(await call(SAVE, { documentId: draft.documentId, publish: true }));
   assert.equal(published.status, 'published');
-  assert.equal(published.shareUrl, 'https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer');
-  assert.equal(published.shareText, 'Pomodoro timer, built with claude-opus-5. Try it or remix it in your agent: https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer');
+  assert.equal(published.shareUrl, 'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer');
+  assert.equal(published.shareText, 'Pomodoro timer, built with claude-opus-5. Try it or remix it in your agent: https://alexandria.firecrawl.dev/ada-example/pomodoro-timer');
   assert.deepEqual(published.item.builtWith, { model: 'claude-opus-5', harness: 'firecrawl-mcp-exchange' });
   assert.equal(published.item.shareUrl, published.shareUrl);
   assert.ok(published.nextSteps.some((step) => step.includes(published.shareUrl) && /shareText/.test(step)));
@@ -128,9 +128,9 @@ test('an app is published as HTML stamped with its model and harness, and return
 test('a share link the API sends in an older form is given in its Alexandria form, and a private item has none', async (t) => {
   const { call } = await start(t, { shareHost: 'www.firecrawl.dev' });
   const published = ok(await call(SAVE, { ...APP, publish: true }));
-  assert.equal(published.shareUrl, 'https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer');
+  assert.equal(published.shareUrl, 'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer');
   assert.equal(published.item.shareUrl, published.shareUrl);
-  assert.ok(published.shareText.endsWith(': https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer'));
+  assert.ok(published.shareText.endsWith(': https://alexandria.firecrawl.dev/ada-example/pomodoro-timer'));
   const remix = ok(await call(REMIX, { url: 'https://www.firecrawl.dev/@ada-example/pomodoro-timer' }));
   assert.equal(remix.item.shareUrl, published.shareUrl);
 
@@ -151,7 +151,7 @@ test('a workflow is published as Markdown, and a model left out is not invented 
   }));
   assert.equal(api.writes()[0].body.contentType, undefined);
   assert.equal(api.writes()[0].body.format, 'workflow');
-  assert.equal(workflow.shareText, 'Weekly competitor digest. Try it or remix it in your agent: https://alexandria.firecrawl.dev/@ada-example/weekly-competitor-digest');
+  assert.equal(workflow.shareText, 'Weekly competitor digest. Try it or remix it in your agent: https://alexandria.firecrawl.dev/ada-example/weekly-competitor-digest');
 });
 
 test('app and HTML arguments are checked before anything is sent', async (t) => {
@@ -211,6 +211,9 @@ test('firecrawl_alexandria_remix fetches a published item by share link or slugs
   ok(await call(SAVE, { ...APP, publish: true }));
 
   for (const url of [
+    'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer',
+    'alexandria.firecrawl.dev/ada-example/pomodoro-timer?ref=x',
+    'https://alexandria.firecrawl.dev/Ada-Example/Pomodoro-Timer/',
     'https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
     'alexandria.firecrawl.dev/@ada-example/pomodoro-timer?ref=x',
     'https://www.firecrawl.dev/@ada-example/pomodoro-timer',
@@ -229,7 +232,8 @@ test('firecrawl_alexandria_remix fetches a published item by share link or slugs
     assert.equal(remix.content, APP.content);
     assert.equal(remix.remixPrompt, APP.remixPrompt);
     assert.equal(remix.suggestedFile, 'pomodoro-timer.html');
-    assert.equal(remix.attribution, 'Remixed from "Pomodoro timer" by Ada Example: https://alexandria.firecrawl.dev/@ada-example/pomodoro-timer');
+    assert.equal(remix.item.shareUrl, 'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer');
+    assert.equal(remix.attribution, 'Remixed from "Pomodoro timer" by Ada Example: https://alexandria.firecrawl.dev/ada-example/pomodoro-timer');
     assert.deepEqual(remix.item.creator, { slug: 'ada-example', name: 'Ada Example' });
     assert.deepEqual(remix.item.builtWith, { model: 'claude-opus-5', harness: 'firecrawl-mcp-exchange' });
     assert.equal(remix.item.format, 'app');
@@ -242,7 +246,7 @@ test('firecrawl_alexandria_remix fetches a published item by share link or slugs
   assert.equal(bySlugs.content, APP.content);
 
   const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'gone' }), 'not_found');
-  assert.match(missing.text, /No published item @ada-example\/gone was found/);
+  assert.match(missing.text, /No published item ada-example\/gone was found/);
 
   const before = api.requests.length;
   for (const url of ['https://api.firecrawl.dev/@ada-example/pomodoro-timer', 'https://alexandria.firecrawl.dev/@ada-example/..', 'https://alexandria.firecrawl.dev/@ada-example/%2e%2e']) {
@@ -250,7 +254,7 @@ test('firecrawl_alexandria_remix fetches a published item by share link or slugs
   }
   assert.match(await invalid(client, REMIX, { creatorSlug: 'ada-example', itemSlug: '..' }), /a slug is letters/);
   const foreign = refused(await call(REMIX, { url: 'https://example.com/@ada-example/pomodoro-timer' }), 'not_a_share_link');
-  assert.match(foreign.text, /is not a Firecrawl share link\. firecrawl_alexandria_remix takes https:\/\/alexandria\.firecrawl\.dev\/@<creator>\/<item>; to read any other page, use firecrawl_scrape/);
+  assert.match(foreign.text, /is not a Firecrawl share link\. firecrawl_alexandria_remix takes https:\/\/alexandria\.firecrawl\.dev\/<creator>\/<item>; to read any other page, use firecrawl_scrape/);
   assert.match(await invalid(client, REMIX, { url: 'https://alexandria.firecrawl.dev/@a/b', creatorSlug: 'a' }), /Send url, or creatorSlug and itemSlug, not both/);
   assert.match(await invalid(client, REMIX, { creatorSlug: 'a' }), /or both creatorSlug and itemSlug/);
   assert.equal(api.requests.length, before, 'a refused call reaches no API');
@@ -438,13 +442,13 @@ test('firecrawl_alexandria_remix preserves specific HTTP 404 reasons while keepi
   const missing = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'missing-live' }), 'not_found');
   assert.equal(
     missing.text,
-    'No published item @ada-example/missing-live was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+    'No published item ada-example/missing-live was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
   );
 
   const html = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'html-proxy' }), 'not_found');
   assert.equal(
     html.text,
-    'No published item @ada-example/html-proxy was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+    'No published item ada-example/html-proxy was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
   );
 });
 
@@ -453,6 +457,14 @@ test('parseShareUrl handles percent-encoded @ and /creators/ paths while rejecti
   ok(await call(SAVE, { ...APP, publish: true }));
 
   for (const url of [
+    'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer/',
+    'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer?ref=claude#play',
+    'https://alexandria.firecrawl.dev:443/ada-example/pomodoro-timer',
+    'alexandria.firecrawl.dev/ada-example/pomodoro-timer',
+    '/ada-example/pomodoro-timer',
+    '/@ada-example/pomodoro-timer',
+    '@ada-example/pomodoro-timer',
     '/%40ada-example/pomodoro-timer',
     'https://alexandria.firecrawl.dev/%40ada-example/pomodoro-timer',
     'https://alexandria.firecrawl.dev/creators/ada-example/pomodoro-timer',
@@ -461,13 +473,50 @@ test('parseShareUrl handles percent-encoded @ and /creators/ paths while rejecti
   ]) {
     const remixed = full(await call(REMIX, { url }));
     assert.equal(remixed.content, APP.content, url);
+    assert.equal(remixed.item.shareUrl, 'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer', url);
   }
 
   const before = api.requests.length;
   for (const badUrl of [
+    '/',
+    '/creators',
+    '/discover',
+    '/providers',
+    '/api',
+    '/creators/ada-example',
+    '/vault/ada-example',
+    '/discover/apps',
+    '/providers/github',
+    '/api/v1',
+    'https://alexandria.firecrawl.dev/',
+    'https://alexandria.firecrawl.dev/ada-example',
+    'https://alexandria.firecrawl.dev/creators',
+    'https://alexandria.firecrawl.dev/creators/ada-example',
+    'https://alexandria.firecrawl.dev/vault/ada-example',
+    'https://alexandria.firecrawl.dev/discover',
+    'https://alexandria.firecrawl.dev/discover/apps',
+    'https://alexandria.firecrawl.dev/providers',
+    'https://alexandria.firecrawl.dev/providers/github',
+    'https://alexandria.firecrawl.dev/api/v1',
+    'https://alexandria.firecrawl.dev/api/v1/items',
+    'https://alexandria.firecrawl.dev/%61pi/v1',
+    'https://alexandria.firecrawl.dev/API/v1',
+    'https://alexandria.firecrawl.dev/c/acme',
+    'https://alexandria.firecrawl.dev/agents/bot',
+    'https://alexandria.firecrawl.dev/go/launch',
+    'https://alexandria.firecrawl.dev/bounties/open',
+    'https://alexandria.firecrawl.dev/categories/marketing',
+    'https://alexandria.firecrawl.dev/ada-example/pomodoro-timer/edit',
+    'https://alexandria.firecrawl.dev/ada-example/..',
+    'https://alexandria.firecrawl.dev/ada-example/%2e%2e',
+    'https://alexandria.firecrawl.dev//ada-example/pomodoro-timer',
+    'https://www.firecrawl.dev/ada-example/pomodoro-timer',
+    'https://www.firecrawl.dev/blog/my-post',
+    'https://firecrawl.dev/features/scrape',
     '//vault/ada-example/pomodoro-timer',
     '///vault/ada-example/pomodoro-timer',
     '//alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
+    '//alexandria.firecrawl.dev/ada-example/pomodoro-timer',
     'https://alexandria.firecrawl.dev//vault/ada-example/pomodoro-timer',
     'https://alexandria.firecrawl.dev/@%20/pomodoro-timer',
     '/@ada-example/%20',
@@ -477,6 +526,7 @@ test('parseShareUrl handles percent-encoded @ and /creators/ paths while rejecti
     'https://user:pass@alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
     'https://:@alexandria.firecrawl.dev/@ada-example/pomodoro-timer',
     'https://alexandria.firecrawl.dev:8443/@ada-example/pomodoro-timer',
+    'https://alexandria.firecrawl.dev:8443/ada-example/pomodoro-timer',
   ]) {
     refused(await call(REMIX, { url: badUrl }), 'not_a_share_link');
   }
@@ -530,7 +580,7 @@ test('firecrawl_alexandria_remix sanitizes colon-slug and HTML-fragment 404s and
     const res = refused(await call(REMIX, { creatorSlug: 'ada-example', itemSlug: slug }), 'not_found');
     assert.equal(
       res.text,
-      'No published item @ada-example/' + slug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
+      'No published item ada-example/' + slug + ' was found: it may have been unpublished, or the link is mistyped. Nothing was fetched.'
     );
   }
 
@@ -689,6 +739,10 @@ test('firecrawl_alexandria_status preserves vault avatarUrl and item bodyAvailab
 
   const status = ok(await call('firecrawl_alexandria_status', { show: 'published' }));
   assert.equal(status.vault.avatarUrl, 'https://cdn.example.com/ada-avatar.png');
+  assert.equal(
+    status.items.find((item) => item.documentId === 'doc-direct').shareUrl,
+    'https://alexandria.firecrawl.dev/ada-example/direct-app'
+  );
   assert.deepEqual(
     status.items.map((item) => [item.documentId, item.bodyAvailability]),
     [
