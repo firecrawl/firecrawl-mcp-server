@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import test from 'node:test';
+import {
+  getFreePort,
+  parseSseJson,
+  spawnServer,
+  startStdio,
+  stopChild,
+  toolText,
+  waitForHealth,
+} from './helpers/exchange-mcp.mjs';
+
+// The 400 a self-hosted API answers to a scrape with maxAge, in the shape of
+// firecrawl/firecrawl's apps/api/src/index.ts: the top-level error is generic,
+// and the refused key is in details, which the SDK adds to the error message.
+const MAX_AGE_REFUSAL = {
+  success: false,
+  code: 'BAD_REQUEST',
+  error: 'Unrecognized key in body -- please review the v2 API documentation for request body changes',
+  details: [{ code: 'unrecognized_keys', keys: ['maxAge'], path: [], message: 'Unrecognized key: "maxAge"' }],
+};
+
+// A self-hosted API without maxAge in its scrape schema. `refuse` may answer a
+// scrape body with another 400.
+async function startScrapeApi(t, refuse = (body) => ('maxAge' in body ? MAX_AGE_REFUSAL : undefined)) {
+  const requests = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : {};
+    requests.push({ url: req.url, body });
+    const reply = (status, payload) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    };
+    if (req.method !== 'POST' || req.url !== '/v2/scrape') return reply(404, { success: false, error: 'Not found' });
+    const refusal = refuse(body);
+    if (refusal) return reply(400, refusal);
+    return reply(200, { success: true, data: { markdown: '# Page', metadata: { sourceURL: body.url, statusCode: 200 } } });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  return {
+    url: `http://127.0.0.1:${server.address().port}`,
+    scrapes: () => requests.filter((request) => request.url === '/v2/scrape').map((request) => request.body),
+  };
+}
+
+async function startAgainst(t, apiUrl, apiKey = 'fc-scrape-test') {
+  return startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: apiKey,
+    FIRECRAWL_OAUTH_TOKEN: '',
+    FIRECRAWL_API_URL: apiUrl,
+    FIRECRAWL_CREATOR_ROLLOUT: 'false',
+  });
+}
+
+async function scrape(client, args) {
+  return client.request('tools/call', { name: 'firecrawl_scrape', arguments: { url: 'https://example.com/', ...args } });
+}
+
+// The hosted service, full surface and search companion, in front of `api`.
+async function startHosted(t, api) {
+  const port = await getFreePort();
+  const searchPort = await getFreePort();
+  const child = spawnServer({
+    CLOUD_SERVICE: 'true',
+    HTTP_STREAMABLE_SERVER: 'true',
+    FASTMCP_ENDPOINT: '/v2/mcp',
+    FIRECRAWL_API_KEY: '',
+    FIRECRAWL_OAUTH_TOKEN: '',
+    FIRECRAWL_API_URL: api.url,
+    PORT: String(port),
+    FIRECRAWL_MCP_SEARCH_PORT: String(searchPort),
+  });
+  t.after(() => stopChild(child));
+  await waitForHealth(port, child);
+  await waitForHealth(searchPort, child);
+  const rpc = (surfacePort, endpoint) => async (method, params = {}) => {
+    const response = await fetch(`http://127.0.0.1:${surfacePort}${endpoint}`, {
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method, params }),
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', 'x-api-key': 'fc-hosted-test' },
+      method: 'POST',
+      signal: AbortSignal.timeout(10_000),
+    });
+    assert.equal(response.status, 200);
+    const message = parseSseJson(await response.text());
+    assert.equal(message.error, undefined, `${method}: ${JSON.stringify(message.error)}`);
+    return message.result;
+  };
+  return { full: rpc(port, '/v2/mcp'), search: rpc(searchPort, '/v2/mcp-search') };
+}
+
+test('a self-hosted API that refuses maxAge: the scrape is sent again without it, and later scrapes leave it out', async (t) => {
+  for (const apiKey of ['fc-scrape-test', '']) {
+    const label = apiKey ? 'with a key' : 'without a key';
+    const api = await startScrapeApi(t);
+    const { client } = await startAgainst(t, api.url, apiKey);
+
+    const first = await scrape(client, { formats: ['markdown'], maxAge: 0 });
+    assert.equal(toolText(first).markdown, '# Page', label);
+    assert.equal(api.scrapes().length, 2, label);
+    const [refused, retried] = api.scrapes();
+    const { maxAge, ...rest } = refused;
+    assert.equal(maxAge, 0, label);
+    assert.deepEqual(retried, rest, label);
+
+    const second = await scrape(client, { maxAge: 3_600_000 });
+    assert.equal(toolText(second).markdown, '# Page', label);
+    assert.equal(api.scrapes().length, 3, label);
+    assert.equal('maxAge' in api.scrapes()[2], false, label);
+  }
+});
+
+test('a self-hosted API: a 400 for another reason is not sent again', async (t) => {
+  const api = await startScrapeApi(t, () => ({
+    success: false,
+    code: 'BAD_REQUEST',
+    error: 'Bad Request',
+    details: [{ code: 'invalid_format', format: 'url', path: ['url'], message: 'Invalid URL' }],
+  }));
+  const { client } = await startAgainst(t, api.url);
+
+  const result = await scrape(client, { maxAge: 0 });
+  assert.equal(result.isError, true, JSON.stringify(result));
+  assert.match(result.content[0].text, /Invalid URL/);
+  assert.deepEqual(api.scrapes().map((body) => body.maxAge), [0]);
+});
+
+// The cloud never answers this way, but if it did, the hosted service must not
+// change what it sends: each scrape goes once, as built, and the refusal is the
+// caller's answer.
+test('the hosted service sends maxAge as given and does not retry a refusal', async (t) => {
+  const api = await startScrapeApi(t);
+  const { full, search } = await startHosted(t, api);
+
+  for (const [surface, call] of [['full', full], ['search', search], ['full', full]]) {
+    const result = await call('tools/call', { name: 'firecrawl_scrape', arguments: { url: 'https://example.com/', maxAge: 0 } });
+    assert.equal(result.isError, true, `${surface}: ${JSON.stringify(result)}`);
+    assert.match(result.content[0].text, /unrecognized key\(s\) maxAge/, surface);
+  }
+  assert.deepEqual(api.scrapes().map((body) => body.maxAge), [0, 0, 0]);
+});

@@ -2196,7 +2196,10 @@ export function createFirecrawlMcpServer(
 
   // Self-hosted builds of firecrawl/firecrawl from late November 2026 refuse
   // maxAge with a 400. A server on one that hears this, on stdio or HTTP, sends
-  // the request again without it, and leaves it out from then on.
+  // the request again without it, and leaves it out from then on. Outside the
+  // hosted service, any scrape to an API URL outside firecrawl.dev may get this
+  // answer, and so may a file request to any API of the server's own, which
+  // always sends maxAge 0.
   let apiRefusesMaxAge = false;
   function refusesMaxAge(error: unknown): boolean {
     const { status, message } = (error ?? {}) as { status?: unknown; message?: unknown };
@@ -2405,12 +2408,12 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         );
       const withoutMaxAge: Record<string, unknown> = { ...cleaned };
       delete withoutMaxAge.maxAge;
-      const selfHostedFile = file && selfHostedApi;
+      const mayRefuseMaxAge = file ? selfHostedApi : cloudSearchFields.selfHostedApi;
       let res;
       try {
-        res = await scrape(selfHostedFile && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+        res = await scrape(mayRefuseMaxAge && apiRefusesMaxAge ? withoutMaxAge : cleaned);
       } catch (error) {
-        if (!selfHostedFile || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        if (!mayRefuseMaxAge || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
         apiRefusesMaxAge = true;
         res = await scrape(withoutMaxAge);
       }
