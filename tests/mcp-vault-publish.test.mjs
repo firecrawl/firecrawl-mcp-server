@@ -590,8 +590,16 @@ test('status without a Vault points to the dashboard, with several asks which, a
 test('a keyless server does not list the Vault tools', async (t) => {
   const { client, init } = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: '', FIRECRAWL_API_URL: '' });
   const { tools } = await client.request('tools/list', {});
-  assert.equal(tools.some((tool) => tool.name.startsWith('firecrawl_alexandria_')), false);
-  assert.doesNotMatch(init.instructions, /firecrawl_alexandria_/);
+  assert.equal(
+    tools.some(
+      (tool) =>
+        tool.name.startsWith('firecrawl_alexandria_') ||
+        tool.name.startsWith('firecrawl_vault_') ||
+        tool.name === 'firecrawl_remix'
+    ),
+    false
+  );
+  assert.doesNotMatch(init.instructions, /firecrawl_(?:alexandria|vault)_|firecrawl_remix/);
 });
 
 test('a hosted sign-in session reaches the Vault API with its delegated credential, and a scope refusal is explained', async (t) => {

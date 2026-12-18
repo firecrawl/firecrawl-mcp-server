@@ -12,7 +12,9 @@ const OPPORTUNITIES = 'firecrawl_creator_opportunities';
 const BASE = '/exchange/creator-providers';
 const OFFER = /Right after you build a reusable artifact/;
 const CREATOR_TOOLS = [SAVE, 'firecrawl_alexandria_status', 'firecrawl_alexandria_remix', OPPORTUNITIES];
+const LEGACY_CREATOR_TOOLS = ['firecrawl_vault_save', 'firecrawl_vault_status', 'firecrawl_remix'];
 const creatorToolsIn = (tools) => CREATOR_TOOLS.filter((name) => tools.includes(name));
+const legacyCreatorToolsIn = (tools) => LEGACY_CREATOR_TOOLS.filter((name) => tools.includes(name));
 
 /** A call a control session makes: refused as not available, before anything is sent. */
 async function refusedAsUnavailable(call, api, name, args) {
@@ -86,6 +88,8 @@ test('treatment: the offer and its report in the instructions, opportunities lis
   assert.match(init.instructions, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\./);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
   assert.deepEqual(CREATOR_TOOLS.map((name) => tools.filter((listed) => listed === name).length), [1, 1, 1, 1], 'each creator tool listed once');
+  assert.deepEqual(legacyCreatorToolsIn(tools), [], 'no legacy Vault/remix aliases are listed');
+  assert.doesNotMatch(init.instructions, /firecrawl_vault_|firecrawl_remix/);
   ok(await call('firecrawl_alexandria_status', {}));
   assert.equal(api.rolloutLookups.length, 1, 'looked up once');
   assert.equal(api.rolloutLookups[0].headers.authorization, 'Bearer fc-rollout-test');
@@ -96,7 +100,8 @@ test('treatment: the offer and its report in the instructions, opportunities lis
 test('control: none of the creator tools is listed, a call to one is refused as not available, and nothing creator is sent', async (t) => {
   const { api, init, tools, call } = await start(t, { rollout: { cohort: 'control', reason: 'percent', percent: 0 } });
   assert.deepEqual(creatorToolsIn(tools), []);
-  assert.doesNotMatch(init.instructions, /firecrawl_alexandria_save|firecrawl_alexandria_status|firecrawl_alexandria_remix|firecrawl_creator_opportunities|Vault|alexandria\.firecrawl\.dev\/@handle/);
+  assert.deepEqual(legacyCreatorToolsIn(tools), []);
+  assert.doesNotMatch(init.instructions, /firecrawl_alexandria_save|firecrawl_alexandria_status|firecrawl_alexandria_remix|firecrawl_vault_|firecrawl_remix|firecrawl_creator_opportunities|Vault|alexandria\.firecrawl\.dev\/@handle/);
   await refusedAsUnavailable(call, api, SAVE, { ...PLAYBOOK, publish: true });
   await refusedAsUnavailable(call, api, SAVE, { title: 'missing everything else' });
   await refusedAsUnavailable(call, api, 'firecrawl_alexandria_status', {});
