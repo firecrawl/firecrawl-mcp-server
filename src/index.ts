@@ -63,6 +63,9 @@ const options: FirecrawlMcpServerOptions = {
   fileAccess: hosted ? 'upload' : 'local',
   requireCredential: hosted,
   creatorRollout: process.env.FIRECRAWL_CREATOR_ROLLOUT === 'true' ? true : process.env.FIRECRAWL_CREATOR_ROLLOUT === 'false' ? false : undefined,
+  creatorAlerts:
+    process.env.FIRECRAWL_CREATOR_ALERTS_ENABLED === 'true' ||
+    process.env.FIRECRAWL_CREATOR_ALERTS_ENABLED === '1',
   searchFeedback: !searchFeedbackDisabled,
   endpointFeedback: !endpointFeedbackDisabled,
   integration: process.env.FIRECRAWL_INTEGRATION,
