@@ -2493,7 +2493,7 @@ For a legal or regulatory question, \`categories: ["gov"]\` returns results in \
 
 ${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SEARCH_INSTRUCTIONS}
 
-Returns result groups in \`data\` and an operation \`id\`. \`queries\` runs 2 to 5 searches at once, each billed as one search.${jobToolsAvailable ? ' For more queries, `firecrawl_job_create` runs them in parallel with deduplication, volume discounts and multi-format export.' : ''}
+Returns result groups in \`data\` and an operation \`id\`. \`queries\` runs 2 to 5 searches at once, each billed as one search.${jobToolsAvailable ? ' Authenticated sessions run more via `firecrawl_job_create`, in parallel with deduplication, volume discounts and multi-format export.' : ''}
 `,
     outputSchema: fullSearchOutputSchema,
     parameters: z
