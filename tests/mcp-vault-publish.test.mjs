@@ -1,4 +1,4 @@
-// Publishing to a Vault: firecrawl_vault_save and firecrawl_vault_status
+// Publishing to a Vault: firecrawl_alexandria_save and firecrawl_alexandria_status
 // against an in-memory creator content API (tests/helpers/vault-api.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -14,8 +14,8 @@ import {
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 import { SAMPLE_VAULT, startFakeVaultApi } from './helpers/vault-api.mjs';
 
-const SAVE = 'firecrawl_vault_save';
-const STATUS = 'firecrawl_vault_status';
+const SAVE = 'firecrawl_alexandria_save';
+const STATUS = 'firecrawl_alexandria_status';
 const DASHBOARD = 'https://www.firecrawl.dev/app/alexandria/creators';
 const VAULT_PAGE = DASHBOARD + '/ada-example';
 const BASE = '/exchange/creator-providers';
@@ -71,8 +71,8 @@ test('the Vault tools are listed with their rules up front, and the instructions
   const status = tools.find((tool) => tool.name === STATUS);
   assert.ok(save && status, 'both Vault tools are listed');
 
-  assert.deepEqual(save.annotations, { title: 'Save to Vault', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
-  assert.deepEqual(status.annotations, { title: 'Vault status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
+  assert.deepEqual(save.annotations, { title: 'Save to Alexandria', readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true });
+  assert.deepEqual(status.annotations, { title: 'Alexandria status', readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   for (const tool of [save, status]) {
     assert.ok(tool.description.length <= CLAUDE_CODE_TEXT_CAP, tool.name + ' description is ' + tool.description.length + ' chars');
     assert.ok(tool.outputSchema?.properties, tool.name + ' declares its output');
@@ -88,7 +88,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
   assert.match(save.description, /Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure/);
   // Which Vault.
-  assert.match(save.description, /With one Vault it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link/);
+  assert.match(save.description, /With one Alexandria space it is used; with several the answer lists them, so ask the user which; with none it gives the dashboard link/);
   // No promise of citation.
   assert.match(save.description, /Do not promise that every agent will cite the creator/);
   assert.match(save.description, /does not support drafts yet, nothing is saved without publish: true/);
@@ -109,7 +109,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
   const vault = init.instructions.slice(init.instructions.indexOf(' Right after you build'));
   assert.ok(init.instructions.endsWith(vault) && vault.length < 700, init.instructions.slice(-700));
-  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_vault_save as a private Vault draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_alexandria_save as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
   assert.match(vault, /Not for short answers, tips, snippets, private code edits, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Save only on a yes; publish only when told\./);
   assert.match(vault, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\. If opted in to bounties, after substantial work you may call it once with a summary as context\.$/);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
@@ -145,7 +145,7 @@ test('a save is a draft: nothing is published until a separate call says so', as
   assert.equal(draft.dashboardUrl, VAULT_PAGE);
   assert.ok(draft.nextSteps[0].endsWith('give them the dashboard link to review the draft: ' + VAULT_PAGE + '.'));
   assert.equal(draft.publicUrl, undefined, 'a draft has no public link');
-  assert.match(draft.message, /saved as a draft in the Vault Ada Example\. Only the creator can see it/);
+  assert.match(draft.message, /saved as a draft in Alexandria \(Ada Example\)\. Only the creator can see it/);
   assert.equal(draft.item.status, 'draft');
   assert.equal(draft.item.format, 'notes');
   assert.equal(draft.item.provenance, 'ai_assisted');
@@ -157,7 +157,7 @@ test('a save is a draft: nothing is published until a separate call says so', as
   assert.equal(draft.agentPreview.attributionRequired, true);
   assert.deepEqual(draft.agentPreview.usageControls, ['no-training']);
   assert.ok(draft.agentPreview.excerpt.startsWith('# Field notes'));
-  assert.match(draft.nextSteps.join(' '), /Publish only when the user says so: firecrawl_vault_save with \{"documentId": "doc-1", "publish": true\}/);
+  assert.match(draft.nextSteps.join(' '), /Publish only when the user says so: firecrawl_alexandria_save with \{"documentId": "doc-1", "publish": true\}/);
   assert.equal(api.items.get('ada-example')[0].visibility, 'draft');
 
   // The separate, explicit step.
@@ -170,7 +170,7 @@ test('a save is a draft: nothing is published until a separate call says so', as
   assert.equal(published.created, undefined, 'publishing a draft creates nothing');
   assert.equal(published.item.status, 'published');
   assert.equal(published.publicUrl, 'https://firecrawl.example/vault/ada-example/field-notes-on-onboarding-emails');
-  assert.match(published.message, /is published in the Vault Ada Example\. Agents can now find and read it/);
+  assert.match(published.message, /is published in Alexandria \(Ada Example\)\. Agents can now find and read it/);
   assert.match(published.nextSteps[0], /Give the user the public link/);
   assert.doesNotMatch(JSON.stringify(published), /will (always )?cite|guarantee/i);
 
@@ -198,14 +198,14 @@ test('publishing in one call needs publish: true, and private maps to the API fl
 test('the Vault is the only one, the one named, or a question for the user: never a guess', async (t) => {
   const none = await start(t, { vaults: [] });
   const noVault = refused(await none.call(SAVE, PIECE), 'no_vault');
-  assert.match(noVault.text, /This account has no Vault yet\. A Vault is created in the Firecrawl dashboard/);
+  assert.match(noVault.text, /This account has no Alexandria space yet\. Create one in the Firecrawl dashboard/);
   assert.ok(noVault.text.includes(DASHBOARD));
   assert.match(noVault.text, /this connection does not create one\. Nothing was saved\./);
   assert.equal(none.api.writes().length, 0, 'no Vault is created and nothing is written');
 
   const two = await start(t, { vaults: [SAMPLE_VAULT, SECOND_VAULT] });
   const ask = refused(await two.call(SAVE, PIECE), 'vault_required');
-  assert.match(ask.text, /This account has 2 Vaults: ada-example \(Ada Example\), ada-labs \(Ada Labs\)\. Ask the user which one/);
+  assert.match(ask.text, /This account has 2 Alexandria spaces: ada-example \(Ada Example\), ada-labs \(Ada Labs\)\. Ask the user which one/);
   assert.deepEqual(ask.vaults.map((vault) => vault.slug), ['ada-example', 'ada-labs']);
   assert.equal(two.api.writes().length, 0);
 
@@ -223,13 +223,13 @@ test('the Vault is the only one, the one named, or a question for the user: neve
   assert.equal(byName.vault.slug, 'ada-example');
 
   const unknown = refused(await two.call(SAVE, { ...PIECE, vault: 'someone-else' }), 'vault_not_found');
-  assert.match(unknown.text, /This account has no Vault "someone-else"\. Its Vaults: ada-example \(Ada Example\), ada-labs \(Ada Labs\)/);
+  assert.match(unknown.text, /This account has no Alexandria space "someone-else"\. Its spaces: ada-example \(Ada Example\), ada-labs \(Ada Labs\)/);
   assert.equal(two.api.writes().length, 2);
 
   // A name two Vaults share picks neither: the slug decides.
   const twins = await start(t, { vaults: [SAMPLE_VAULT, { ...SECOND_VAULT, displayName: 'Ada Example' }] });
   const shared = refused(await twins.call(SAVE, { ...PIECE, vault: 'Ada Example' }), 'vault_required');
-  assert.match(shared.text, /This account has 2 Vaults named "Ada Example": ada-example, ada-labs\. Ask the user which one is meant, then call again with vault set to its slug\. Nothing was saved\./);
+  assert.match(shared.text, /This account has 2 Alexandria spaces named "Ada Example": ada-example, ada-labs\. Ask the user which one is meant, then call again with vault set to its slug\. Nothing was saved\./);
   assert.equal(twins.api.writes().length, 0);
   refused(await twins.call(STATUS, { vault: 'ada example' }), 'vault_required');
   const bySlug = saved(await twins.call(SAVE, { ...PIECE, vault: 'ada-labs' }));
@@ -241,7 +241,7 @@ test('against an API without drafts, nothing goes live unless the user asked to 
   const { api, call } = await start(t, { publishing: false });
 
   const noDraft = refused(await call(SAVE, PIECE), 'drafts_unavailable');
-  assert.match(noDraft.text, /Saving as a draft is not available yet for the Vault Ada Example, so nothing was saved/);
+  assert.match(noDraft.text, /Saving as a draft is not available yet for Ada Example, so nothing was saved/);
   assert.match(noDraft.text, /only if they then ask to publish it now, call again with publish: true/);
   assert.equal(api.writes().length, 0, 'a draft request never becomes a live item');
 
@@ -250,18 +250,18 @@ test('against an API without drafts, nothing goes live unless the user asked to 
   assert.equal(live.status, 'published');
   assert.equal(live.documentId, 'doc-1');
   assert.equal(live.agentPreview, undefined);
-  assert.deepEqual(live.warnings, ['This Vault does not record format, provenance or sources yet, so they were not stored with the item.']);
+  assert.deepEqual(live.warnings, ['This Alexandria space does not record format, provenance or sources yet, so they were not stored with the item.']);
   assert.match(live.nextSteps.join(' '), /cannot promise that every agent cites the creator/);
 
   const noEdit = refused(await call(SAVE, { documentId: 'doc-1', publish: true }), 'editing_unavailable');
-  assert.match(noEdit.text, /not available yet for the Vault Ada Example\. Nothing was changed/);
+  assert.match(noEdit.text, /not available yet for Ada Example\. Nothing was changed/);
   assert.equal(api.writes().length, 1);
 
   // The status tool says drafts are missing and never asks the API for a filter it would ignore.
   const drafts = saved(await call(STATUS));
   assert.deepEqual(drafts.publishing, { drafts: false });
   assert.deepEqual(drafts.items, []);
-  assert.match(drafts.notes[0], /Drafts are not available yet for this Vault/);
+  assert.match(drafts.notes[0], /Drafts are not available yet for this Alexandria space/);
   assert.equal(api.requests.some((request) => request.path.endsWith('/content') && request.method === 'GET'), false);
   const listed = saved(await call(STATUS, { show: 'published' }));
   assert.equal(listed.items.length, 1);
@@ -396,7 +396,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
   const dup = await start(t);
   saved(await dup.call(SAVE, PIECE));
   const duplicate = refused(await dup.call(SAVE, { ...PIECE, title: 'The same thing again' }), 'duplicate_content');
-  assert.match(duplicate.text, /already has an item with the same content: "Field notes on onboarding emails" \(documentId doc-1, draft\)\. Nothing was saved\. To change that item, call firecrawl_vault_save with its documentId/);
+  assert.match(duplicate.text, /already has an item with the same content: "Field notes on onboarding emails" \(documentId doc-1, draft\)\. Nothing was saved\. To change that item, call firecrawl_alexandria_save with its documentId/);
   assert.equal(duplicate.duplicateOf.documentId, 'doc-1');
   assert.equal(duplicate.error.status, 409);
 
@@ -426,7 +426,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
     { 'retry-after': '1500' }
   ));
   const rate = refused(await limited.call(SAVE, { ...PIECE, provenance: 'human', publish: true }), 'publish_rate_limited');
-  assert.match(rate.text, /This Vault has reached its limit for publishing \(60 per hour\)\. Nothing was saved\. Try again in about 25 minutes\./);
+  assert.match(rate.text, /This Alexandria space has reached its limit for publishing \(60 per hour\)\. Nothing was saved\. Try again in about 25 minutes\./);
   assert.equal(rate.error.retryAfterSeconds, 1500);
   assert.equal(rate.error.status, 429);
   assert.equal(rate.limit, 60);
@@ -438,7 +438,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
     { success: false, requestId: 'req-test', error: { code: 'publish_rate_limited', message: 'Draft limit reached.', retryable: true, limit: 300, window: 'hour', kind: 'draft', retryAfterSeconds: 40 } }
   ));
   const draftRate = refused(await draftLimited.call(SAVE, PIECE), 'publish_rate_limited');
-  assert.match(draftRate.text, /This Vault has reached its limit for saving drafts \(300 per hour\)\. Nothing was saved\. Try again in about 40 seconds\./);
+  assert.match(draftRate.text, /This Alexandria space has reached its limit for saving drafts \(300 per hour\)\. Nothing was saved\. Try again in about 40 seconds\./);
   assert.equal(draftRate.error.retryAfterSeconds, 40);
 
   // An imported item keeps the title and content of its original.
@@ -449,7 +449,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
         : undefined,
   });
   const readOnly = refused(await imported.call(SAVE, { documentId: 'doc-7', title: 'A new title' }), 'imported_item_read_only');
-  assert.match(readOnly.text, /imported from one of the Vault's sources, so its title and content follow the original and cannot be edited here\. The item was not changed\. Send the edit again without title and content\./);
+  assert.match(readOnly.text, /imported from one of this Alexandria space's sources, so its title and content follow the original and cannot be edited here\. The item was not changed\. Send the edit again without title and content\./);
   assert.equal(readOnly.error.status, 409);
 
   // An unpublish that hid the item but did not finish is to be sent again.
@@ -465,7 +465,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
   const termsDetails = { action: 'accept_creator_terms', terms: { url: 'https://firecrawl.example/legal/creator-agreement', requiredVersion: '2026-12-01' } };
   const terms = await start(t, respondWith(403, { success: false, requestId: 'req-test', error: { code: 'creator_terms_acceptance_required', message: 'Accept the creator agreement first.', retryable: false, ...termsDetails } }));
   const agreement = refused(await terms.call(SAVE, PIECE), 'creator_terms_acceptance_required');
-  assert.match(agreement.text, /^The creator agreement has not been accepted for this Vault yet\. Nothing was saved\. Only the user can accept it, in the Vault dashboard: /);
+  assert.match(agreement.text, /^The creator agreement has not been accepted for this Alexandria space yet\. Nothing was saved\. Only the user can accept it, in the Alexandria dashboard: /);
   assert.ok(agreement.text.includes(VAULT_PAGE));
   assert.match(agreement.text, /Do not accept it for them; it cannot be accepted through this connection\./);
   assert.deepEqual(agreement.requiresAction, { type: 'accept_creator_agreement', who: 'user', url: VAULT_PAGE, requiredVersion: '2026-12-01' });
@@ -475,7 +475,7 @@ test('refusals of the API are explained so the user can act on them', async (t) 
 
   const stale = await start(t, respondWith(409, { success: false, error: { code: 'creator_terms_version_mismatch', message: 'The creator agreement changed.', retryable: false, ...termsDetails } }));
   const outdated = refused(await stale.call(SAVE, PIECE), 'creator_terms_version_mismatch');
-  assert.match(outdated.text, /^The creator agreement has been updated and has to be accepted again for this Vault\. Nothing was saved\. Only the user can accept it, in the Vault dashboard: /);
+  assert.match(outdated.text, /^The creator agreement has been updated and has to be accepted again for this Alexandria space\. Nothing was saved\. Only the user can accept it, in the Alexandria dashboard: /);
   assert.equal(outdated.requiresAction.requiredVersion, '2026-12-01');
   assert.equal(outdated.error.status, 409);
   assert.equal(JSON.stringify(outdated).includes('creator-agreement'), false);
@@ -483,21 +483,21 @@ test('refusals of the API are explained so the user can act on them', async (t) 
   // A code this server does not know yet that still reads as the agreement gets the same answer.
   const other = await start(t, respondWith(403, { success: false, error: { code: 'creator_agreement_missing', message: 'Agreement missing.', retryable: false } }));
   const loose = refused(await other.call(SAVE, PIECE), 'creator_agreement_missing');
-  assert.match(loose.text, /The creator agreement has not been accepted for this Vault yet/);
+  assert.match(loose.text, /The creator agreement has not been accepted for this Alexandria space yet/);
   assert.deepEqual(loose.requiresAction, { type: 'accept_creator_agreement', who: 'user', url: VAULT_PAGE });
 
   const scoped = await start(t, respondWith(403, { success: false, error: "This API key lacks the required scope: team:write. Update this key's permissions at https://www.firecrawl.dev/app/api-keys." }));
   const scope = refused(await scoped.call(SAVE, PIECE), 'insufficient_scope');
-  assert.match(scope.text, /credential is not permitted to manage Vault content: it needs the team:write permission\. Nothing was saved/);
+  assert.match(scope.text, /credential is not permitted to manage Alexandria content: it needs the team:write permission\. Nothing was saved/);
   assert.equal(scope.requiredScope, 'team:write');
 
   const large = await start(t, respondWith(413, { success: false, error: 'The request body is too large.' }));
   const tooLarge = refused(await large.call(SAVE, PIECE), 'payload_too_large');
-  assert.match(tooLarge.text, /too large for one Vault item \(at most 250,000 characters\)\. Nothing was saved/);
+  assert.match(tooLarge.text, /too large for one Alexandria item \(at most 250,000 characters\)\. Nothing was saved/);
 
   const down = await start(t, respondWith(502, { success: false, error: 'The request could not be completed.' }));
   const unknown = refused(await down.call(SAVE, PIECE), 'server_error');
-  assert.match(unknown.text, /It is not known whether it took effect: check with firecrawl_vault_status before sending it again/);
+  assert.match(unknown.text, /It is not known whether it took effect: check with firecrawl_alexandria_status before sending it again/);
 });
 
 test('a rejected credential and an API without Vaults are reported as what they are', async (t) => {
@@ -512,7 +512,7 @@ test('a rejected credential and an API without Vaults are reported as what they 
   const without = await start(t, { respond: () => ({ status: 404, body: { success: false, error: 'Not found.' } }) });
   for (const name of [SAVE, STATUS]) {
     const unavailable = refused(await without.call(name, name === SAVE ? PIECE : {}), 'vault_unavailable');
-    assert.match(unavailable.text, /Vaults are not available on this Firecrawl API/);
+    assert.match(unavailable.text, /Alexandria creator spaces are not available on this Firecrawl API/);
   }
 });
 
@@ -534,7 +534,7 @@ test('status shows Vaults, drafts, reads and one item with what agents receive, 
   assert.deepEqual(status.items.map((item) => [item.documentId, item.status]), [['doc-1', 'draft']]);
   assert.equal(status.items[0].content, undefined);
   assert.deepEqual(status.usage, { days: 30, reads: 12, teams: 3, topItems: [{ documentId: 'doc-2', title: 'Published piece', reads: 12 }] });
-  assert.match(status.message, /Vault Ada Example: 1 draft listed; agents read it 12 times in the last 30 days\./);
+  assert.match(status.message, /Ada Example: 1 draft listed; agents read it 12 times in the last 30 days\./);
   assert.match(status.nextSteps[0], /To publish a draft once the user says so/);
   assert.equal(api.requests.find((request) => request.path.endsWith('/content') && request.method === 'GET').query.visibility, 'draft');
   assert.doesNotMatch(JSON.stringify(status), /internal-/, 'ids the API returns for its own use stay out of the answer');
@@ -554,7 +554,7 @@ test('status shows Vaults, drafts, reads and one item with what agents receive, 
   assert.match(item.message, /is a draft: only the creator sees it/);
 
   const missing = refused(await call(STATUS, { documentId: 'doc-9' }), 'not_found');
-  assert.match(missing.text, /No item doc-9 was found in the Vault "ada-example"/);
+  assert.match(missing.text, /No item doc-9 was found in the Alexandria space "ada-example"/);
 
   const formats = saved(await call(STATUS, { formats: true }));
   assert.equal(formats.formats.length, 8);
@@ -571,7 +571,7 @@ test('status without a Vault points to the dashboard, with several asks which, a
   const none = await start(t, { vaults: [], publishing: false });
   const empty = saved(await none.call(STATUS, { formats: true }));
   assert.deepEqual(empty.vaults, []);
-  assert.match(empty.message, /This account has no Vault yet/);
+  assert.match(empty.message, /This account has no Alexandria space yet/);
   assert.ok(empty.message.includes(DASHBOARD));
   assert.deepEqual(empty.formats.map((entry) => entry.format), ['article', 'research_brief', 'dataset', 'playbook', 'faq', 'notes', 'app', 'workflow']);
   assert.ok(empty.formats.every((entry) => entry.name && entry.description));
@@ -580,18 +580,26 @@ test('status without a Vault points to the dashboard, with several asks which, a
   const several = saved(await two.call(STATUS));
   assert.deepEqual(several.vaults.map((vault) => vault.slug), ['ada-example', 'ada-labs']);
   assert.equal(several.items, undefined);
-  assert.match(several.message, /This account has 2 Vaults\. Call again with vault set to a slug/);
+  assert.match(several.message, /This account has 2 Alexandria spaces\. Call again with vault set to a slug/);
   refused(await two.call(STATUS, { documentId: 'doc-1' }), 'vault_required');
   const paused = saved(await two.call(STATUS, { vault: 'ada-labs' }));
-  assert.match(paused.notes[0], /This Vault is paused/);
+  assert.match(paused.notes[0], /This Alexandria space is paused/);
   refused(await two.call(STATUS, { vault: 'nope' }), 'vault_not_found');
 });
 
 test('a keyless server does not list the Vault tools', async (t) => {
   const { client, init } = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: '', FIRECRAWL_API_URL: '' });
   const { tools } = await client.request('tools/list', {});
-  assert.equal(tools.some((tool) => tool.name.startsWith('firecrawl_vault_')), false);
-  assert.doesNotMatch(init.instructions, /firecrawl_vault_/);
+  assert.equal(
+    tools.some(
+      (tool) =>
+        tool.name.startsWith('firecrawl_alexandria_') ||
+        tool.name.startsWith('firecrawl_vault_') ||
+        tool.name === 'firecrawl_remix'
+    ),
+    false
+  );
+  assert.doesNotMatch(init.instructions, /firecrawl_(?:alexandria|vault)_|firecrawl_remix/);
 });
 
 test('a hosted sign-in session reaches the Vault API with its delegated credential, and a scope refusal is explained', async (t) => {

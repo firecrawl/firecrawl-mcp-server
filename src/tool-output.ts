@@ -603,6 +603,13 @@ export const creditUsageOutputSchema = z
 
 // --- src/job-runs.ts tools --------------------------------------------------
 
+export function withBatchNotice(schema: z.ZodObject) {
+  const extended = schema.extend({
+    notice: str('How to retrieve omitted batch results, when applicable.'),
+  });
+  return schema.description ? extended.describe(schema.description) : extended;
+}
+
 export const jobCreateOutputSchema = z
   .object({
     success,
