@@ -225,6 +225,12 @@ test('job run tools are listed for authenticated sessions within description bud
   assert.equal(statusTool.annotations.readOnlyHint, true);
   assert.equal(statusTool.annotations.destructiveHint, false);
   assert.equal(exportTool.annotations.readOnlyHint, false);
+  const inlineDescription = exportTool.inputSchema.properties.inline.description;
+  assert.match(inlineDescription, /100 KB response limit/);
+  for (const name of ['firecrawl_batch_create', 'firecrawl_batch_run']) {
+    const options = tools.find(tool => tool.name === name).inputSchema.properties.export;
+    assert.equal(options.properties.inline.description, inlineDescription);
+  }
   assert.ok(runTool.inputSchema.required.includes('jobId'));
   const cancelTool = tools.find((entry) => entry.name === 'firecrawl_batch_cancel');
   assert.equal(cancelTool.annotations.readOnlyHint, false);
@@ -631,6 +637,7 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
 
   const apiUrl = 'http://127.0.0.1:' + server.address().port;
   const client = await connect(t, apiUrl);
+  const jobs = await connect(t, apiUrl, undefined, { batchTools: false });
 
   const originalTimeout = AbortSignal.timeout;
   const recordedTimeouts = [];
@@ -642,6 +649,24 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
   t.after(() => {
     AbortSignal.timeout = originalTimeout;
   });
+
+  // A Jobs-only embedder leaves synchronous operations to the server.
+  const jobId = 'job_0123456789abcdef01234567';
+  const ops = [{ op: 'scrape', url: 'https://example.com' }];
+  for (const [action, args, expected] of [
+    ['create', { ops }, []],
+    ['run', { jobId, ops, async: false }, []],
+    ['create', {}, [120_000]],
+    ['create', { ops, async: true }, [120_000]],
+    ['run', { jobId, ops: Array(21).fill(ops[0]) }, [120_000]],
+    ['status', { jobId }, [120_000]],
+    ['status', { jobId, wait: true, timeoutMs: 1000 }, [16_000]],
+  ]) {
+    recordedTimeouts.length = 0;
+    const result = await jobs.callTool({ name: 'firecrawl_job_' + action, arguments: args });
+    assert.equal(result.isError, undefined, action);
+    assert.deepEqual(recordedTimeouts, expected, action);
+  }
 
   // Sync POST batches pass a bounded AbortSignal.timeout.
   recordedTimeouts.length = 0;

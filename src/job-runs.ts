@@ -354,6 +354,12 @@ export function registerJobRunTools(
   const exportOptionsSchema = jobExportOptionsSchema(inlineLimit);
   const resultForClient = isBatch ? batchResult : structuredText;
 
+  function opsTimeoutMs(opCount: number, asyncMode: boolean | undefined): number | undefined {
+    // Jobs-only embedders historically let synchronous operations finish without a client deadline.
+    if (!isBatch && opCount > 0 && asyncMode !== true) return undefined;
+    return DEFAULT_REQUEST_TIMEOUT_MS;
+  }
+
   // Keep cached callers working without advertising two creation tools.
   function register(action: Exclude<keyof typeof JOB_TOOLS, 'path'>, tool: Omit<Tool<SessionData>, 'name'>): void {
     if (isBatch && tool.outputSchema instanceof z.ZodObject) {
@@ -471,7 +477,7 @@ export function registerJobRunTools(
       const data = await jobsRequest(api, session, origin, api.tools.path, {
         method: 'POST',
         body,
-        timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+        timeoutMs: opsTimeoutMs(ops?.length ?? 0, effectiveAsync),
       });
       if (exportOptions && isPlainRecord(data)) {
         const jobObj = isPlainRecord(data.job) ? data.job : undefined;
@@ -571,7 +577,7 @@ export function registerJobRunTools(
         {
           method: 'POST',
           body,
-          timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+          timeoutMs: opsTimeoutMs(ops.length, effectiveAsync),
         }
       );
       if (exportOptions && isPlainRecord(data)) {
@@ -719,10 +725,9 @@ export function registerJobRunTools(
         .max(50)
         .optional()
         .describe('Optional column subset for csv, tsv, or xlsx.'),
-      inline: z
-        .boolean()
-        .optional()
-        .describe('Return raw text content inline for text formats (json, jsonl, csv, tsv, markdown).'),
+      inline: isBatch
+        ? exportOptionsSchema.shape.inline
+        : z.boolean().optional().describe('Return raw text content inline for text formats (json, jsonl, csv, tsv, markdown).'),
     }),
     execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
       const origin = requestOrigin(mcpClient, session);
