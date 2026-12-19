@@ -3223,8 +3223,8 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
     pollInterval = 2,
     timeout?: number
   ): Promise<Record<string, unknown>> {
-    const startedAt = Date.now();
-    for (;;) {
+    const deadline = timeout === undefined ? Infinity : performance.now() + timeout * 1000;
+    while (performance.now() < deadline) {
       let waitMs = Math.max(1000, pollInterval * 1000);
       try {
         // Poll the first page only; result pages are read once the crawl ends.
@@ -3253,11 +3253,12 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
           Math.max(waitMs, Number.isFinite(retryAfterMs) ? retryAfterMs : 10_000)
         );
       }
-      if (timeout != null && Date.now() - startedAt > timeout * 1000) {
-        throw new Error(`Crawl job ${jobId} did not complete within ${timeout}s`);
+      const remainingMs = deadline - performance.now();
+      if (remainingMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, remainingMs)));
       }
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
     }
+    throw new Error(`Crawl job ${jobId} did not complete within ${timeout}s`);
   }
 
   const feedbackIssueSchema = z
@@ -3909,6 +3910,8 @@ Crawl results can be large; use conservative limits when full-site coverage is u
       crawlEntireDomain: z.boolean().optional(),
       delay: z.number().optional(),
       maxConcurrency: z.number().optional(),
+      pollInterval: z.number().min(1).optional().describe('Seconds between status polls. Defaults to 2.'),
+      timeout: z.number().positive().optional().describe('Seconds to wait for the crawl to reach a terminal status.'),
       ...(SAFE_MODE
         ? {}
         : {
