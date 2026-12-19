@@ -10,6 +10,8 @@ const CLOUD_API_URL = 'https://api.firecrawl.dev';
 const CREDITS = 'If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. ';
 const HOSTED_KEYLESS = 'Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. ';
 const API_KEY_UPSELL = / An Authorization bearer API key can provide higher usage limits.*$/s;
+const UPLOAD_PARSE = 'firecrawl_parse processes supported local files through its two-phase upload flow.';
+const LOCAL_PARSE = "firecrawl_parse reads supported local files from filePath on the server's filesystem.";
 
 async function session(t, apiUrl, apiKey) {
   const { client, init } = await startStdio(t, {
@@ -39,13 +41,18 @@ test('a self-hosted API with a key: the instructions leave out the credits sente
   assertNamesListedTools(selfHosted);
 });
 
-test('a self-hosted API without a key: no credits, usage limits or API-key upsell, and the Alexandria sentence as it was', async (t) => {
+test('a self-hosted API without a key: no credits, usage limits or API-key upsell, firecrawl_parse reads files directly, and the Alexandria sentence as it was', async (t) => {
   const selfHosted = await session(t, SELF_HOSTED_API_URL, '');
   const cloud = await session(t, CLOUD_API_URL, '');
 
   assert.ok(cloud.instructions.startsWith(CREDITS + HOSTED_KEYLESS));
   assert.match(cloud.instructions, API_KEY_UPSELL);
-  assert.equal(selfHosted.instructions, cloud.instructions.slice((CREDITS + HOSTED_KEYLESS).length).replace(API_KEY_UPSELL, ''));
+  assert.ok(cloud.instructions.includes(UPLOAD_PARSE));
+  assert.equal(
+    selfHosted.instructions,
+    cloud.instructions.slice((CREDITS + HOSTED_KEYLESS).length).replace(API_KEY_UPSELL, '').replace(UPLOAD_PARSE, LOCAL_PARSE)
+  );
+  assert.doesNotMatch(selfHosted.instructions, /two-phase|upload/);
   assert.doesNotMatch(selfHosted.instructions, /credits|usage limits|daily limit|\bplan\b|Authorization bearer/);
   assert.match(selfHosted.instructions, /^Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier\. /);
   assertNamesListedTools(selfHosted);
