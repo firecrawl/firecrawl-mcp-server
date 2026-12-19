@@ -3186,7 +3186,11 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
 
     const docs = initialDocs.slice();
     let current = body.next as string | null;
-    while (current) {
+    // A page whose `next` points back at a page already read would otherwise
+    // be fetched forever (the SDK's followPages stops on `next === current`).
+    const seen = new Set<string>();
+    while (current && !seen.has(current)) {
+      seen.add(current);
       const pageRes = await (client as any).http.get(
         current,
         originHeaders(origin)
