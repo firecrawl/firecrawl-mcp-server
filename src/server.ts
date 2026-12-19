@@ -2309,7 +2309,7 @@ export function createFirecrawlMcpServer(
     };
   }
 
-  // A host can pin the search profile to an older tool list during review.
+  // Use Batch only when the host opts in and its tool filter permits batch creation.
   const jobTools = options.batchTools && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true)
     ? BATCH_TOOLS
     : JOB_TOOLS;

@@ -169,7 +169,7 @@ async function connect(t, apiUrl, session = { authType: 'api-key', firecrawlApiK
     ...options,
     transport: 'httpStream',
     apiUrl,
-    unstable_hooks: { authenticate: async () => session },
+    unstable_hooks: { authenticate: async () => session, ...options.unstable_hooks },
   });
   await instance.start({
     transportType: 'httpStream',
@@ -204,6 +204,8 @@ test('job run tools are listed for authenticated sessions within description bud
   for (const name of expectedTools) {
     const tool = tools.find((entry) => entry.name === name);
     assert.ok(tool, name + ' is listed');
+    assert.deepEqual(tool.outputSchema.properties.notice.type, ['string', 'null'], name);
+    assert.ok(!tool.outputSchema.required?.includes('notice'), name);
     assert.ok(
       tool.description.length <= CLAUDE_CODE_TEXT_CAP,
       name + ' description exceeds cap: ' + tool.description.length
@@ -731,6 +733,42 @@ test('unmigrated embedders keep Jobs discovery, routes and status defaults', asy
     assert.equal(api.seen.at(-1).url, '/v2/jobs' + path);
     assert.notEqual(result.isError, true);
     assert.doesNotMatch(JSON.stringify(result.content), /Deprecated/);
+  }
+});
+
+test('Jobs preserves full, pretty-printed results with Batch disabled or filtered out', async t => {
+  const api = await startFakeJobsApi(t);
+  for (const options of [
+    {},
+    { batchTools: true, unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_create' } },
+  ]) {
+    const client = await connect(t, api.url, undefined, options);
+    const result = await client.callTool({
+      name: 'firecrawl_job_create',
+      arguments: { label: 'large', ops: [{ op: 'search', query: 'test' }] },
+    });
+    assert.equal(api.seen.at(-1).url, '/v2/jobs');
+    const body = result.structuredContent;
+    assert.equal(body.notice, undefined);
+    assert.equal(body.ops[0].data.markdown, '🌐'.repeat(32000));
+    assert.deepEqual(body.data, [body.ops[0].data]);
+    assert.equal(result.content[0].text, JSON.stringify(body, null, 2));
+  }
+});
+
+test('Jobs discovery keeps the original names, descriptions and export limits', async t => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url, undefined, {});
+  const { tools } = await client.listTools();
+  for (const action of ['create', 'run', 'status', 'export', 'cancel']) {
+    const tool = tools.find(entry => entry.name === 'firecrawl_job_' + action);
+    assert.match(tool.annotations.title, /Firecrawl job/);
+    assert.match(tool.description, /Firecrawl job/);
+    assert.ok(!('notice' in tool.outputSchema.properties));
+    if (action === 'create' || action === 'run') {
+      assert.match(tool.inputSchema.properties.export.properties.inline.description, /2 MB/);
+    }
+    if (action === 'export') assert.match(tool.description, /2 MB/);
   }
 });
 

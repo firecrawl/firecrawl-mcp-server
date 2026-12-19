@@ -603,10 +603,16 @@ export const creditUsageOutputSchema = z
 
 // --- src/job-runs.ts tools --------------------------------------------------
 
+export function withBatchNotice(schema: z.ZodObject) {
+  const extended = schema.extend({
+    notice: str('How to retrieve omitted batch results, when applicable.'),
+  });
+  return schema.description ? extended.describe(schema.description) : extended;
+}
+
 export const jobCreateOutputSchema = z
   .object({
     success,
-    notice: unknown('How to retrieve omitted batch results, when applicable.'),
     error,
     job: unknown('Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
     ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
@@ -618,7 +624,6 @@ export const jobCreateOutputSchema = z
 export const jobRunOutputSchema = z
   .object({
     success,
-    notice: unknown('How to retrieve omitted batch results, when applicable.'),
     error,
     job: unknown('Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
     ops: unknown('Per-operation receipts and statuses for the submitted batch.'),
@@ -630,7 +635,6 @@ export const jobRunOutputSchema = z
 export const jobStatusOutputSchema = z
   .object({
     success,
-    notice: unknown('How to retrieve omitted batch results, when applicable.'),
     error,
     job: unknown('Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`.'),
     jobs: unknown('Recent job summaries when listing team jobs without a `jobId`.'),
@@ -643,7 +647,6 @@ export const jobStatusOutputSchema = z
 export const jobCancelOutputSchema = z
   .object({
     success,
-    notice: unknown('How to retrieve omitted batch results, when applicable.'),
     error,
     cancelledOps: num('Number of queued operations that were cancelled. Operations already running finish normally.'),
     job: unknown('Updated job summary with `id`, `status`, `counts`, and `pricing`.'),
@@ -653,7 +656,6 @@ export const jobCancelOutputSchema = z
 export const jobExportOutputSchema = z
   .object({
     success,
-    notice: unknown('How to retrieve omitted batch results, when applicable.'),
     error,
     export: unknown('Export artifact metadata (`id`, `format`, `filename`, `bytes`, `rowCount`, `downloadPath`, optional signed `downloadUrl`, and optional inline `content`).'),
     job: unknown('Updated job summary.'),
