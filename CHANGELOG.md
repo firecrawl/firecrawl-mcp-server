@@ -2,9 +2,21 @@
 
 ## [Unreleased]
 
+## [3.46.0] - 2026-12-18
+
+### Added
+
+- The CLI exposes five on-demand tools for authenticated sessions. Use `firecrawl_batch_create` to start a batch, then `firecrawl_batch_run`, `firecrawl_batch_status`, `firecrawl_batch_export` or `firecrawl_batch_cancel` with the same `jobId`. Existing `job_` handles work. Embedders opt in with `batchTools: true` once their API supports `/v2/batches`.
+- Set `FIRECRAWL_CREATOR_ALERTS_ENABLED=true` to enable the `firecrawl://following/unread` resource and `firecrawl_creator_alerts` tool.
+
 ### Changed
 
-- `firecrawl_vault_save` now accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+- With Batch enabled, `firecrawl_job_create` is hidden from discovery but still accepts cached calls. The other four Jobs tools remain available for existing handles and are deprecated. Batch status omits operation data by default. Use `includeData: true` with pagination or export for larger results. Inline output is limited to 100 KB per representation.
+- The Vault save, status and remix tools now use the `firecrawl_alexandria_` prefix. `firecrawl_alexandria_save` accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+
+### Fixed
+
+- `firecrawl_gov_search` accepts `limit` as an alias for `k` and removes session fields before validating input.
 
 ## [3.45.0] - 2026-12-17
 
