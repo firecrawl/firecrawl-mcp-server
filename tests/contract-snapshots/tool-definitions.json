@@ -9076,6 +9076,524 @@
       "anthropic/alwaysLoad": true
     }
   },
+  "firecrawl_scrape@5f65bfbf8b75": {
+    "annotations": {
+      "title": "Firecrawl scrape",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Firecrawl scrape",
+    "description": "Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via `linksOptions.includeText`), emails, phoneNumbers, deterministic CSS `parse` rules, captured `network` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https.\n\nA successful response does not by itself confirm the page is still current. Browser actions can change the live page when interactive actions are enabled. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "formats": {
+          "description": "Output formats to return (defaults to [\"markdown\"]). Supports \"emails\", \"phoneNumbers\", \"links\" (with linksOptions.includeText for anchor text in linksWithText), \"parse\" (deterministic CSS extraction with parseOptions.rules), and \"network\" (capture browser responses matching networkOptions.urls). \"file\", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "html",
+              "rawHtml",
+              "screenshot",
+              "links",
+              "images",
+              "emails",
+              "phoneNumbers",
+              "summary",
+              "changeTracking",
+              "branding",
+              "parse",
+              "audio",
+              "network",
+              "file"
+            ]
+          }
+        },
+        "parseOptions": {
+          "description": "Options for formats \"parse\": deterministic CSS extraction rules mapping field names to selectors (e.g. \"h1\", \"a@href\", or { selector, type: \"item\"|\"list\", output }).",
+          "type": "object",
+          "properties": {
+            "rules": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "rules"
+          ],
+          "additionalProperties": false
+        },
+        "linksOptions": {
+          "type": "object",
+          "properties": {
+            "includeText": {
+              "description": "Return anchor text alongside each URL in linksWithText.",
+              "type": "boolean"
+            }
+          },
+          "description": "Options for formats \"links\".",
+          "additionalProperties": false
+        },
+        "screenshotOptions": {
+          "type": "object",
+          "properties": {
+            "fullPage": {
+              "type": "boolean"
+            },
+            "quality": {
+              "type": "number"
+            },
+            "viewport": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "parsers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "pdf"
+            ]
+          }
+        },
+        "pdfOptions": {
+          "type": "object",
+          "properties": {
+            "maxPages": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          "additionalProperties": false
+        },
+        "onlyMainContent": {
+          "type": "boolean"
+        },
+        "redactPII": {
+          "type": "boolean"
+        },
+        "includeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "waitFor": {
+          "type": "number"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "screenshot",
+                  "scroll",
+                  "scrape",
+                  "click",
+                  "write",
+                  "press",
+                  "executeJavascript",
+                  "generatePDF"
+                ]
+              },
+              "selector": {
+                "type": "string"
+              },
+              "milliseconds": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              "script": {
+                "type": "string"
+              },
+              "fullPage": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "mobile": {
+          "type": "boolean"
+        },
+        "skipTlsVerification": {
+          "type": "boolean"
+        },
+        "removeBase64Images": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "storeInCache": {
+          "type": "boolean"
+        },
+        "zeroDataRetention": {
+          "type": "boolean"
+        },
+        "maxAge": {
+          "type": "number"
+        },
+        "lockdown": {
+          "description": "Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.",
+          "type": "boolean"
+        },
+        "proxy": {
+          "type": "string",
+          "enum": [
+            "basic",
+            "stealth",
+            "enhanced",
+            "auto"
+          ]
+        },
+        "profile": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "saveChanges": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "networkOptions": {
+          "type": "object",
+          "properties": {
+            "urls": {
+              "minItems": 1,
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "description": "1-10 full URL globs starting with http://, https://, or *:// (e.g. \"https://api.example.com/*\")."
+            }
+          },
+          "required": [
+            "urls"
+          ],
+          "description": "Options for formats \"network\": capture matching browser network responses during the scrape.",
+          "additionalProperties": false
+        },
+        "toolDetail": {
+          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
+          "type": "string",
+          "enum": [
+            "compact",
+            "summary",
+            "full"
+          ]
+        },
+        "domainTools": {
+          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_scrape",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "markdown": {
+          "description": "Page content as markdown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html": {
+          "description": "Processed HTML of the page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rawHtml": {
+          "description": "Unprocessed HTML of the page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "Summary of the page content.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "links": {
+          "description": "Links found on the page."
+        },
+        "linksWithText": {
+          "description": "Links with their anchor text, when `linksOptions.includeText` is true."
+        },
+        "screenshot": {
+          "description": "Screenshot of the page."
+        },
+        "images": {
+          "description": "Images found on the page."
+        },
+        "emails": {
+          "description": "Email addresses extracted from the page."
+        },
+        "phoneNumbers": {
+          "description": "Phone numbers extracted from the page."
+        },
+        "audio": {
+          "description": "Audio extracted from the page."
+        },
+        "video": {
+          "description": "Video extracted from the page."
+        },
+        "answer": {
+          "description": "Targeted answer to the question that was asked of the page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "highlights": {
+          "description": "Highlighted passages from the page."
+        },
+        "pages": {
+          "description": "Physical PDF pages, when `parsers[].pages` is set."
+        },
+        "blocks": {
+          "description": "Typed PDF layout blocks, when `parsers[].blocks` is set."
+        },
+        "product": {
+          "description": "Product data extracted from the page."
+        },
+        "menu": {
+          "description": "Menu data extracted from the page."
+        },
+        "json": {
+          "description": "Structured data matching the requested JSON schema or prompt."
+        },
+        "parsed": {
+          "description": "Structured data extracted by deterministic CSS `parse` rules."
+        },
+        "network": {
+          "description": "Captured browser network responses matching `networkOptions.urls`."
+        },
+        "attributes": {
+          "description": "Values collected by the requested attribute selectors."
+        },
+        "actions": {
+          "description": "Results of the browser actions that ran during the scrape."
+        },
+        "changeTracking": {
+          "description": "Change-tracking comparison against the previous scrape."
+        },
+        "branding": {
+          "description": "Branding data extracted from the page."
+        },
+        "metadata": {
+          "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback."
+        },
+        "tools": {
+          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set."
+        },
+        "warning": {
+          "description": "Non-fatal warning about the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "data": {
+          "description": "Alexandria mode: per-capability results in `data.alexandria`, each with `data`, `records`, or an `error`."
+        },
+        "requestId": {
+          "description": "Identifier of this Alexandria execution.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "description": "Whether resending the same request can succeed; set when the API refused before any provider ran.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "scrape_id": {
+          "description": "Identifier of the underlying scrape.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "receipt": {
+          "description": "Billing receipt for the execution."
+        },
+        "creditsCost": {
+          "description": "Credits this call consumed.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "delivery": {
+          "description": "`retained` when the full result stayed server-side instead of being inlined.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "responseBytes": {
+          "description": "Size of the full result in bytes.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "estimatedTokens": {
+          "description": "Estimated token cost of the full result.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tokenEstimateMethod": {
+          "description": "How `estimatedTokens` was derived.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inlineTokenBudget": {
+          "description": "Token budget above which a result is retained rather than inlined.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "workspaceId": {
+          "description": "Workspace holding a retained result, for inspection through virtual Bash.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "idleTtlSeconds": {
+          "description": "Seconds a retained workspace stays available while idle.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "Guidance that accompanies the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nextTool": {
+          "description": "A follow-up tool call (`{name, arguments}`) that continues or inspects this result."
+        },
+        "feedbackTool": {
+          "description": "Pointer to the feedback tool for reporting how this result served the task."
+        },
+        "feedbackRefs": {
+          "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        }
+      },
+      "description": "A scraped document, or the Alexandria execution envelope when `alexandria` was passed.",
+      "additionalProperties": false
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    }
+  },
   "firecrawl_scrape@a396e3a09978": {
     "annotations": {
       "title": "Firecrawl scrape",
@@ -9551,6 +10069,524 @@
     },
     "title": "Firecrawl scrape",
     "description": "Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via `linksOptions.includeText`), emails, phoneNumbers, deterministic CSS `parse` rules, captured `network` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https. For 3 or more URLs in authenticated sessions, `firecrawl_batch_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.\n\nFirecrawl may serve recently indexed content; set `maxAge: 0` for a live fetch or a smaller `maxAge` to bound staleness. A successful response does not by itself confirm the page is still current. Browser actions can change the live page when interactive actions are enabled. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "formats": {
+          "description": "Output formats to return (defaults to [\"markdown\"]). Supports \"emails\", \"phoneNumbers\", \"links\" (with linksOptions.includeText for anchor text in linksWithText), \"parse\" (deterministic CSS extraction with parseOptions.rules), and \"network\" (capture browser responses matching networkOptions.urls). \"file\", used alone, returns the original file (PDF, Word, Excel, PowerPoint or another document) as an embedded resource, for when the user needs the file itself. To read a document or answer questions about it, use the default markdown.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "markdown",
+              "html",
+              "rawHtml",
+              "screenshot",
+              "links",
+              "images",
+              "emails",
+              "phoneNumbers",
+              "summary",
+              "changeTracking",
+              "branding",
+              "parse",
+              "audio",
+              "network",
+              "file"
+            ]
+          }
+        },
+        "parseOptions": {
+          "description": "Options for formats \"parse\": deterministic CSS extraction rules mapping field names to selectors (e.g. \"h1\", \"a@href\", or { selector, type: \"item\"|\"list\", output }).",
+          "type": "object",
+          "properties": {
+            "rules": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "rules"
+          ],
+          "additionalProperties": false
+        },
+        "linksOptions": {
+          "type": "object",
+          "properties": {
+            "includeText": {
+              "description": "Return anchor text alongside each URL in linksWithText.",
+              "type": "boolean"
+            }
+          },
+          "description": "Options for formats \"links\".",
+          "additionalProperties": false
+        },
+        "screenshotOptions": {
+          "type": "object",
+          "properties": {
+            "fullPage": {
+              "type": "boolean"
+            },
+            "quality": {
+              "type": "number"
+            },
+            "viewport": {
+              "type": "object",
+              "properties": {
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "parsers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "pdf"
+            ]
+          }
+        },
+        "pdfOptions": {
+          "type": "object",
+          "properties": {
+            "maxPages": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          },
+          "additionalProperties": false
+        },
+        "onlyMainContent": {
+          "type": "boolean"
+        },
+        "redactPII": {
+          "type": "boolean"
+        },
+        "includeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "excludeTags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "waitFor": {
+          "type": "number"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "screenshot",
+                  "scroll",
+                  "scrape",
+                  "click",
+                  "write",
+                  "press",
+                  "executeJavascript",
+                  "generatePDF"
+                ]
+              },
+              "selector": {
+                "type": "string"
+              },
+              "milliseconds": {
+                "type": "number"
+              },
+              "text": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down"
+                ]
+              },
+              "script": {
+                "type": "string"
+              },
+              "fullPage": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        },
+        "mobile": {
+          "type": "boolean"
+        },
+        "skipTlsVerification": {
+          "type": "boolean"
+        },
+        "removeBase64Images": {
+          "type": "boolean"
+        },
+        "location": {
+          "type": "object",
+          "properties": {
+            "country": {
+              "type": "string"
+            },
+            "languages": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "storeInCache": {
+          "type": "boolean"
+        },
+        "zeroDataRetention": {
+          "type": "boolean"
+        },
+        "maxAge": {
+          "type": "number"
+        },
+        "lockdown": {
+          "description": "Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.",
+          "type": "boolean"
+        },
+        "proxy": {
+          "type": "string",
+          "enum": [
+            "basic",
+            "stealth",
+            "enhanced",
+            "auto"
+          ]
+        },
+        "profile": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "saveChanges": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "networkOptions": {
+          "type": "object",
+          "properties": {
+            "urls": {
+              "minItems": 1,
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2048
+              },
+              "description": "1-10 full URL globs starting with http://, https://, or *:// (e.g. \"https://api.example.com/*\")."
+            }
+          },
+          "required": [
+            "urls"
+          ],
+          "description": "Options for formats \"network\": capture matching browser network responses during the scrape.",
+          "additionalProperties": false
+        },
+        "toolDetail": {
+          "description": "Domain discovery detail, summary by default; compact returns provider/capability/description, full includes contracts.",
+          "type": "string",
+          "enum": [
+            "compact",
+            "summary",
+            "full"
+          ]
+        },
+        "domainTools": {
+          "description": "Include domain-matched Alexandria tools for the page in tools on the returned document.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_scrape",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "markdown": {
+          "description": "Page content as markdown.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "html": {
+          "description": "Processed HTML of the page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rawHtml": {
+          "description": "Unprocessed HTML of the page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "description": "Summary of the page content.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "links": {
+          "description": "Links found on the page."
+        },
+        "linksWithText": {
+          "description": "Links with their anchor text, when `linksOptions.includeText` is true."
+        },
+        "screenshot": {
+          "description": "Screenshot of the page."
+        },
+        "images": {
+          "description": "Images found on the page."
+        },
+        "emails": {
+          "description": "Email addresses extracted from the page."
+        },
+        "phoneNumbers": {
+          "description": "Phone numbers extracted from the page."
+        },
+        "audio": {
+          "description": "Audio extracted from the page."
+        },
+        "video": {
+          "description": "Video extracted from the page."
+        },
+        "answer": {
+          "description": "Targeted answer to the question that was asked of the page.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "highlights": {
+          "description": "Highlighted passages from the page."
+        },
+        "pages": {
+          "description": "Physical PDF pages, when `parsers[].pages` is set."
+        },
+        "blocks": {
+          "description": "Typed PDF layout blocks, when `parsers[].blocks` is set."
+        },
+        "product": {
+          "description": "Product data extracted from the page."
+        },
+        "menu": {
+          "description": "Menu data extracted from the page."
+        },
+        "json": {
+          "description": "Structured data matching the requested JSON schema or prompt."
+        },
+        "parsed": {
+          "description": "Structured data extracted by deterministic CSS `parse` rules."
+        },
+        "network": {
+          "description": "Captured browser network responses matching `networkOptions.urls`."
+        },
+        "attributes": {
+          "description": "Values collected by the requested attribute selectors."
+        },
+        "actions": {
+          "description": "Results of the browser actions that ran during the scrape."
+        },
+        "changeTracking": {
+          "description": "Change-tracking comparison against the previous scrape."
+        },
+        "branding": {
+          "description": "Branding data extracted from the page."
+        },
+        "metadata": {
+          "description": "Page metadata; authenticated responses can include `metadata.scrapeId` for scrape feedback."
+        },
+        "tools": {
+          "description": "Domain-matched Alexandria tools for the page, when `domainTools` is set."
+        },
+        "warning": {
+          "description": "Non-fatal warning about the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "data": {
+          "description": "Alexandria mode: per-capability results in `data.alexandria`, each with `data`, `records`, or an `error`."
+        },
+        "requestId": {
+          "description": "Identifier of this Alexandria execution.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "retryable": {
+          "description": "Whether resending the same request can succeed; set when the API refused before any provider ran.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "scrape_id": {
+          "description": "Identifier of the underlying scrape.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "receipt": {
+          "description": "Billing receipt for the execution."
+        },
+        "creditsCost": {
+          "description": "Credits this call consumed.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "delivery": {
+          "description": "`retained` when the full result stayed server-side instead of being inlined.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "responseBytes": {
+          "description": "Size of the full result in bytes.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "estimatedTokens": {
+          "description": "Estimated token cost of the full result.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tokenEstimateMethod": {
+          "description": "How `estimatedTokens` was derived.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inlineTokenBudget": {
+          "description": "Token budget above which a result is retained rather than inlined.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "workspaceId": {
+          "description": "Workspace holding a retained result, for inspection through virtual Bash.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "idleTtlSeconds": {
+          "description": "Seconds a retained workspace stays available while idle.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "Guidance that accompanies the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "nextTool": {
+          "description": "A follow-up tool call (`{name, arguments}`) that continues or inspects this result."
+        },
+        "feedbackTool": {
+          "description": "Pointer to the feedback tool for reporting how this result served the task."
+        },
+        "feedbackRefs": {
+          "description": "Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call."
+        }
+      },
+      "description": "A scraped document, or the Alexandria execution envelope when `alexandria` was passed.",
+      "additionalProperties": false
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true
+    }
+  },
+  "firecrawl_scrape@dbdf96dc1872": {
+    "annotations": {
+      "title": "Firecrawl scrape",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Firecrawl scrape",
+    "description": "Scrape one URL and return its content: markdown by default, or HTML, links (with optional anchor text via `linksOptions.includeText`), emails, phoneNumbers, deterministic CSS `parse` rules, captured `network` responses, screenshots or branding data. Use it when the request identifies a page and needs its content or defined fields: the user gives a URL or names a page or PDF and wants it read or summarized, or wants prices, specs, contact details or a table from it. When the user needs a PDF or Office document itself, to save, attach or edit it, `formats: [\"file\"]` returns the original file; to read a document or answer questions about it, use the default markdown. Use `firecrawl_search` when additional web sources are needed; on an authenticated session, `firecrawl_map` lists a site's URLs and `firecrawl_crawl` collects a set of pages. `url` may omit the scheme (`example.com/page`); it is read as https. For 3 or more URLs in authenticated sessions, `firecrawl_batch_create` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.\n\nA successful response does not by itself confirm the page is still current. Browser actions can change the live page when interactive actions are enabled. Authenticated responses can include a `metadata.scrapeId` for optional scrape feedback.\n\nOn an authenticated session, `firecrawl_search` and `alexandria_library_search` can discover Alexandria providers for the same fields across several pages; a matching provider returns typed records in one `alexandria_library_read` call.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
