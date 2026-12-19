@@ -2102,7 +2102,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_status@b7add5cd83d8": {
+  "firecrawl_batch_status@5b56244e85d4": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -2137,6 +2137,7 @@
           "maxLength": 64
         },
         "includeData": {
+          "default": false,
           "description": "Set true to fetch results. Defaults to false for compact progress checks.",
           "type": "boolean"
         },
@@ -5516,7 +5517,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@6a2ff97b2175": {
+  "firecrawl_job_status@c990b2b143e5": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -5551,7 +5552,7 @@
           "maxLength": 64
         },
         "includeData": {
-          "description": "Set true to fetch results. Defaults to false for compact progress checks.",
+          "description": "Set false for compact status counts without op result payloads (default true).",
           "type": "boolean"
         },
         "offset": {

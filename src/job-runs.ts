@@ -69,6 +69,12 @@ export const BATCH_TOOLS = {
   cancel: 'firecrawl_batch_cancel',
 } as const;
 
+// Omit the query parameter for Jobs so the API includes results once settled.
+const jobsIncludeData = z.boolean().optional()
+  .describe('Set false for compact status counts without op result payloads (default true).');
+const batchIncludeData = z.boolean().default(false)
+  .describe('Set true to fetch results. Defaults to false for compact progress checks.');
+
 const jobOpSchema = z.object({
   op: z
     .enum(['search', 'scrape', 'pipe', 'alexandria'])
@@ -357,14 +363,22 @@ export function registerJobRunTools(
     if (!isBatch) return;
     const create = action === 'create';
     const run = action === 'run';
+    let parameters = tool.parameters;
+    if (parameters instanceof z.ZodObject) {
+      if (run) {
+        parameters = parameters.extend({
+          jobId: z.string().regex(api.jobIdPattern, 'Use firecrawl_batch_create for new batches.').describe('Existing job_... handle.'),
+        });
+      } else if (action === 'status') {
+        parameters = parameters.extend({ includeData: jobsIncludeData });
+      }
+    }
     const notice = `Deprecated. Use ${tools[action]} when available. Existing job IDs still work.`;
     server.addTool({
       ...tool,
       name: JOB_TOOLS[action],
       canList: session => !create && canList(session),
-      parameters: run && tool.parameters instanceof z.ZodObject
-        ? tool.parameters.extend({ jobId: z.string().regex(api.jobIdPattern, 'Use firecrawl_batch_create for new batches.').describe('Existing job_... handle.') })
-        : tool.parameters,
+      parameters,
       description: run ? notice + ' Append operations to an existing job_... handle only.' : notice + ' ' + tool.description,
       execute: async (args, context) => {
         const result = await tool.execute(args, context) as ContentResult;
@@ -612,12 +626,7 @@ export function registerJobRunTools(
         .max(64)
         .optional()
         .describe('Filter returned ops to a single tag.'),
-      includeData: z
-        .boolean()
-        .optional()
-        .describe(isBatch
-          ? 'Set true to fetch results. Defaults to false for compact progress checks.'
-          : 'Set false for compact status counts without op result payloads (default true).'),
+      includeData: isBatch ? batchIncludeData : jobsIncludeData,
       offset: z
         .number()
         .int()
@@ -667,7 +676,7 @@ export function registerJobRunTools(
           wait,
           timeoutMs: clampedTimeoutMs,
           tag,
-          includeData: isBatch ? includeData ?? false : includeData,
+          includeData,
           offset,
           limit,
         },

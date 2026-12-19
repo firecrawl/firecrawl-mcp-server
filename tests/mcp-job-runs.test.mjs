@@ -62,7 +62,8 @@ async function startFakeJobsApi(t) {
       return;
     }
 
-    if (req.method === 'GET' && req.url?.startsWith('/v2/batches?')) {
+    const { pathname, searchParams } = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET' && /^\/v2\/(jobs|batches)$/.test(pathname)) {
       res.end(
         JSON.stringify({
           success: true,
@@ -72,12 +73,14 @@ async function startFakeJobsApi(t) {
       return;
     }
 
-    if (req.method === 'GET' && req.url?.startsWith('/v2/batches/job_')) {
+    const statusPath = /^\/v2\/(jobs|batches)\/job_[^/]+$/.test(pathname);
+    if (req.method === 'GET' && statusPath) {
+      const data = searchParams.get('includeData') === 'false' ? undefined : { markdown: '# Ready' };
       res.end(
         JSON.stringify({
           success: true,
           job: { id: 'job_0123456789abcdef01234567', status: 'completed', counts: { total: 2, completed: 2 } },
-          ops: [{ id: 'op_1', op: 'scrape', status: 'completed', data: { markdown: '# Ready' } }],
+          ops: [{ id: 'op_1', op: 'scrape', status: 'completed', data }],
           pagination: { offset: 1, limit: 1, total: 2, hasMore: false, nextOffset: null },
           exports: [],
         })
@@ -96,7 +99,7 @@ async function startFakeJobsApi(t) {
       return;
     }
 
-    if (req.method === 'DELETE' && req.url?.startsWith('/v2/batches/job_')) {
+    if (req.method === 'DELETE' && statusPath) {
       res.end(
         JSON.stringify({
           success: true,
@@ -711,6 +714,30 @@ test('cached create works, legacy run requires a handle, batch status is compact
   assert.match(big.structuredContent.notice, /firecrawl_batch_export/);
 });
 
+test('the Jobs status alias keeps API defaults while Batch status defaults to compact results', async t => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url);
+  const jobId = 'job_0123456789abcdef01234567';
+  for (const name of ['firecrawl_job_status', 'firecrawl_batch_status']) {
+    const legacy = name === 'firecrawl_job_status';
+    for (const includeData of [undefined, true, false]) {
+      const args = includeData === undefined ? { jobId } : { jobId, includeData };
+      const result = await client.callTool({ name, arguments: args });
+      const url = new URL(api.seen.at(-1).url, api.url);
+      assert.equal(url.pathname, '/v2/batches/' + jobId);
+      const expected = includeData ?? legacy;
+      assert.equal(url.searchParams.get('includeData'), legacy && includeData === undefined ? null : String(expected));
+      assert.deepEqual(result.structuredContent.ops[0].data, expected ? { markdown: '# Ready' } : undefined);
+    }
+  }
+
+  const { tools } = await client.listTools();
+  const field = name => tools.find(tool => tool.name === name).inputSchema.properties.includeData;
+  assert.equal(field('firecrawl_job_status').default, undefined);
+  assert.doesNotMatch(field('firecrawl_job_status').description, /defaults to false/i);
+  assert.equal(field('firecrawl_batch_status').default, false);
+});
+
 test('unmigrated embedders keep Jobs discovery, routes and status defaults', async t => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url, undefined, {});
@@ -731,6 +758,10 @@ test('unmigrated embedders keep Jobs discovery, routes and status defaults', asy
   ]) {
     const result = await client.callTool({ name: 'firecrawl_job_' + action, arguments: args });
     assert.equal(api.seen.at(-1).url, '/v2/jobs' + path);
+    if (action === 'status') {
+      assert.equal(result.structuredContent.job.id, jobId);
+      assert.equal(result.structuredContent.ops[0].data.markdown, '# Ready');
+    }
     assert.notEqual(result.isError, true);
     assert.doesNotMatch(JSON.stringify(result.content), /Deprecated/);
   }
