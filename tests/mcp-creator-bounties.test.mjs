@@ -7,8 +7,8 @@ import { callExpectingError, startStdio } from './helpers/exchange-mcp.mjs';
 import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 import { startFakeVaultApi } from './helpers/vault-api.mjs';
 
-const SAVE = 'firecrawl_vault_save';
-const STATUS = 'firecrawl_vault_status';
+const SAVE = 'firecrawl_alexandria_save';
+const STATUS = 'firecrawl_alexandria_status';
 const OPPORTUNITIES = 'firecrawl_creator_opportunities';
 const BASE = '/exchange/creator-providers';
 
@@ -198,7 +198,7 @@ test('an item a safety review holds is not submitted to the bounty, and the resu
   assert.notEqual(result.status, 'published');
   assert.equal(result.bounty.id, 'b-stripe');
   assert.equal(result.bounty.status, 'not_submitted');
-  assert.match(result.bounty.message, /^The item is not published yet \(\w+\), so it was not submitted to the bounty\. Once it is published, call firecrawl_vault_save with its documentId, publish: true, bountyId and contactEmail\.$/);
+  assert.match(result.bounty.message, /^The item is not published yet \(\w+\), so it was not submitted to the bounty\. Once it is published, call firecrawl_alexandria_save with its documentId, publish: true, bountyId and contactEmail\.$/);
   assert.equal(api.requests.filter((request) => request.path.startsWith('/exchange/publisher/')).length, 0);
 });
 

@@ -15,11 +15,11 @@
         }
       },
       "tools": [
-        "firecrawl_scrape@9a9ce730d25b",
+        "firecrawl_scrape@a396e3a09978",
         "firecrawl_map@ae737748a26d",
-        "firecrawl_search@ea6b371f6613",
+        "firecrawl_search@b863be6235ce",
         "alexandria_library_search@075f67209680",
-        "alexandria_library_read@377abfef45ac",
+        "alexandria_library_read@362969eb2da9",
         "firecrawl_save_skill@233ef6fb6655",
         "firecrawl_feedback@9e211568c486",
         "firecrawl_crawl@9c548d3f105a",
@@ -37,11 +37,15 @@
         "firecrawl_monitor_run@a83d4aa3c22d",
         "firecrawl_monitor_checks@95a80831d1a1",
         "firecrawl_monitor_check@b604d5efe0ea",
-        "firecrawl_job_create@a0372ee874ff",
-        "firecrawl_job_run@88336bd4951e",
-        "firecrawl_job_status@ffd1917726a0",
-        "firecrawl_job_export@1b79b60395af",
-        "firecrawl_job_cancel@fe3ee8249d4e",
+        "firecrawl_batch_create@9003cb5d51e4",
+        "firecrawl_batch_run@ffca0900a47c",
+        "firecrawl_job_run@eb29bf54c5d3",
+        "firecrawl_batch_status@5b56244e85d4",
+        "firecrawl_job_status@c990b2b143e5",
+        "firecrawl_batch_export@e31282865255",
+        "firecrawl_job_export@fd84c49fe7f1",
+        "firecrawl_batch_cancel@8e1c39263ffc",
+        "firecrawl_job_cancel@fe82ea9c158f",
         "firecrawl_research_search_papers@a8002448b154",
         "firecrawl_research_inspect_paper@fd92f04c5c95",
         "firecrawl_research_related_papers@035d0773873c",
@@ -71,8 +75,8 @@
         }
       },
       "tools": [
-        "firecrawl_scrape@9a9ce730d25b",
-        "firecrawl_search@ea6b371f6613",
+        "firecrawl_scrape@a396e3a09978",
+        "firecrawl_search@b863be6235ce",
         "firecrawl_parse@8eb51c124117"
       ]
     }
