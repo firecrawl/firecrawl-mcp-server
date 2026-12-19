@@ -2969,7 +2969,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
           const message = rawMessage ?? 'The library returned no result.';
           const ownCode = rawError && Object.hasOwn(rawError, 'code') ? rawError.code : undefined;
           const code =
-            typeof ownCode === 'string' && /^(?:[a-z][a-z0-9_]{2,63}|[A-Z][A-Z0-9_]{2,63})$/.test(ownCode)
+            typeof ownCode === 'string' && /^[A-Za-z][A-Za-z0-9_]{2,63}$/.test(ownCode)
               ? ownCode
               : undefined;
           const ownStatus = rawError && Object.hasOwn(rawError, 'status') ? rawError.status : undefined;
