@@ -159,6 +159,11 @@ import {
   searchDomainsAreExclusive,
   dedicatedSearchToolFields,
   searchToolBaseFields,
+  runMultiQuerySearch,
+  SEARCH_QUERIES_SOURCES_MESSAGE,
+  SEARCH_QUERY_FIELDS_CONFLICT_MESSAGE,
+  searchQueriesHaveResultSources,
+  searchQueryFieldsAreExclusive,
   termsWriteError,
 } from './tool-helpers.js';
 import { REDACTED_URL_MESSAGE, hasRedactedUrlHost, httpUrl, normalizeToolArguments } from './tool-arguments.js';
@@ -671,6 +676,11 @@ export {
   searchDomainsAreExclusive,
   searchToolBaseFields,
   dedicatedSearchToolFields,
+  runMultiQuerySearch,
+  SEARCH_QUERIES_SOURCES_MESSAGE,
+  SEARCH_QUERY_FIELDS_CONFLICT_MESSAGE,
+  searchQueriesHaveResultSources,
+  searchQueryFieldsAreExclusive,
   SEARCH_RESULT_SOURCES,
   annotateResultPositions,
 } from './tool-helpers.js';
@@ -2522,7 +2532,7 @@ For a legal or regulatory question, \`categories: ["gov"]\` returns results in \
 
 ${dedicatedAlexandria ? ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS : ALEXANDRIA_SEARCH_INSTRUCTIONS}
 
-Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? ' For 3 or more queries in authenticated sessions, `' + jobTools.create + '` runs them in parallel with automatic deduplication, progressive volume discounts, and multi-format export.' : ''}
+Returns result groups in \`data\` and an operation \`id\`. \`queries\` runs 2 to 5 searches at once, each billed as one search.${jobToolsAvailable ? ' Authenticated sessions run more via `' + jobTools.create + '`, in parallel with deduplication, volume discounts and multi-format export.' : ''}
 `,
     outputSchema: fullSearchOutputSchema,
     parameters: z
@@ -2543,6 +2553,8 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
       })
       .refine(searchDomainsAreExclusive, SEARCH_DOMAINS_CONFLICT_MESSAGE)
       .refine(searchCategoriesAreCompatible, SEARCH_CATEGORIES_CONFLICT_MESSAGE)
+      .refine(searchQueryFieldsAreExclusive, SEARCH_QUERY_FIELDS_CONFLICT_MESSAGE)
+      .refine(searchQueriesHaveResultSources, SEARCH_QUERIES_SOURCES_MESSAGE)
       .refine(
         searchQueryIsValid,
         dedicatedAlexandria
@@ -2575,7 +2587,8 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
       );
     },
     execute: async (args: unknown, { session, log, client: mcpClient }: ToolContext, tool = 'firecrawl_search'): Promise<ContentResult> => {
-      const { query, ...opts } = args as Record<string, unknown>;
+      const { query, queries, ...opts } = args as Record<string, unknown>;
+      const searchQueries = Array.isArray(queries) && queries.length ? (queries as string[]) : undefined;
 
       const requestedSources = normalizeSearchSources(
         Array.isArray(opts.sources) && opts.sources.length ? opts.sources : ['web']
@@ -2599,7 +2612,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
 
       const cleaned = removeEmptyTopLevel(searchOpts);
       const searchQuery = (query as string | undefined) ?? '';
-      log.info('Searching', { query: searchQuery });
+      log.info('Searching', searchQueries ? { queries: searchQueries } : { query: searchQuery });
       const searchBody = {
         query: searchQuery,
         ...(cleaned as any),
@@ -2634,6 +2647,49 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
       assertNetworkAndParseFormatOptions(
         (searchBody.scrapeOptions as Record<string, unknown> | undefined)?.formats
       );
+      if (searchQueries) {
+        const share = byteBudget && Math.floor(byteBudget / searchQueries.length);
+        const shown = (envelope: Record<string, any>) => {
+          const entry = annotateResultPositions(withoutDiscoveredToolPrices(envelope));
+          return share ? (fitSearchResponse(entry, share) as Record<string, any>) : entry;
+        };
+        if (isKeylessMode(session)) {
+          return structuredCompact(
+            await runMultiQuerySearch(
+              searchQueries,
+              searchBody,
+              (body) => keylessPost('/v2/search', body, session),
+              (envelope) => {
+                const entry = { ...shown(envelope) };
+                delete entry.id;
+                return entry;
+              }
+            )
+          );
+        }
+        const client = getClient(session);
+        return structuredCompact(
+          await runMultiQuerySearch(
+            searchQueries,
+            searchBody,
+            async (body, index) => {
+              const httpRes = await relayExchangeError(
+                () =>
+                  postSearchWithFallback(
+                    client,
+                    body,
+                    index === 0 && addsAlexandria && opts.domainTools !== true,
+                    index === 0 ? requestedSources : (body.sources as unknown[]),
+                    cloudSearchFields
+                  ),
+                { tool, alexandriaTools }
+              );
+              return httpRes?.data ?? {};
+            },
+            shown
+          )
+        );
+      }
       if (isKeylessMode(session)) {
         const json = await keylessPost('/v2/search', searchBody, session);
         // Search feedback requires an authenticated account. Do not expose its

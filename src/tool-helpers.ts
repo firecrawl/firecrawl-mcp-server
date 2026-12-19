@@ -48,6 +48,17 @@ const searchDomainSchema = z
     'Domain must be a valid hostname without protocol or path'
   );
 
+export const SEARCH_MAX_QUERIES = 5;
+
+const searchQueriesSchema = z
+  .array(z.string().trim().min(1))
+  .min(2)
+  .max(SEARCH_MAX_QUERIES)
+  .optional()
+  .describe(
+    `Instead of \`query\`, 2 to ${SEARCH_MAX_QUERIES} queries run as separate searches in parallel, for a question that splits into parts such as several entities or steps. Every other option applies to each query. Results come back per query in \`data.searches\`, in order, each with its own \`id\` for search feedback. Each query is billed as one search, so the call costs the per-search charge times the number of queries. Alexandria tools are discovered once, from the first query, into \`data.tools\`.`
+  );
+
 // Parameter fields shared by both firecrawl_search surfaces. The full surface
 // adds `scrapeOptions` on top; the search surface uses these as-is (strict, no
 // scrapeOptions). Defining the field set once keeps the two surfaces from
@@ -57,7 +68,9 @@ export const searchToolBaseFields = {
   query: z
     .string()
     .min(1)
-    .describe('Query for web and semantic tool discovery. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. Catalogue browsing is available through firecrawl_find_tools.'),
+    .optional()
+    .describe('Query for web and semantic tool discovery. Required unless `queries` is set. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. Catalogue browsing is available through firecrawl_find_tools.'),
+  queries: searchQueriesSchema,
   domainTools: z
     .boolean()
     .optional()
@@ -96,8 +109,83 @@ export const dedicatedSearchToolFields = {
   query: z
     .string()
     .min(1)
-    .describe('Query for web and semantic tool discovery. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. Browse the whole library with ' + ALEXANDRIA_LIBRARY_TOOL + '.'),
+    .optional()
+    .describe('Query for web and semantic tool discovery. Required unless `queries` is set. Operators include quoted phrases, `-term`, `site:host`, `inurl:term`, `intitle:term`, and `related:host`; the set is non-exhaustive. Browse the whole library with ' + ALEXANDRIA_LIBRARY_TOOL + '.'),
 };
+
+export function searchQueryFieldsAreExclusive(args: { query?: string; queries?: string[] }): boolean {
+  return !(args.query !== undefined && args.queries?.length);
+}
+export const SEARCH_QUERY_FIELDS_CONFLICT_MESSAGE = 'Pass query or queries, not both';
+
+// A fan-out runs web, news or image searches; Alexandria discovery stays one lookup.
+export function searchQueriesHaveResultSources(args: { queries?: string[]; sources?: unknown[] }): boolean {
+  if (!args.queries?.length || !args.sources?.length) return true;
+  return args.sources.some((source) => !hasAlexandria([source]));
+}
+export const SEARCH_QUERIES_SOURCES_MESSAGE =
+  'queries needs a web, news or images source; use query for Alexandria-only discovery';
+
+/**
+ * The /v2/search body for each query. Only the first keeps Alexandria sources
+ * and domain tools, so Exchange sees one discovery lookup however many queries run.
+ */
+export function multiQuerySearchBodies(
+  body: Record<string, unknown>,
+  queries: string[]
+): Record<string, unknown>[] {
+  const sources = Array.isArray(body.sources)
+    ? body.sources.filter((source) => !hasAlexandria([source]))
+    : body.sources;
+  return queries.map((query, index) => {
+    if (index === 0) return { ...body, query };
+    const rest: Record<string, unknown> = { ...body, query, sources, domainTools: false };
+    delete rest.toolDetail;
+    return rest;
+  });
+}
+
+/**
+ * Runs one search per query in parallel and returns one envelope: each query's
+ * own response in `data.searches`, in order, and the first query's Alexandria
+ * tools in `data.tools`. A failed query carries its error; when all fail, the
+ * first error is thrown.
+ */
+export async function runMultiQuerySearch(
+  queries: string[],
+  body: Record<string, unknown>,
+  post: (body: Record<string, unknown>, index: number) => Promise<any>,
+  shape: (envelope: Record<string, any>) => Record<string, any>
+): Promise<Record<string, unknown>> {
+  const settled = await Promise.allSettled(
+    multiQuerySearchBodies(body, queries).map((searchBody, index) => post(searchBody, index))
+  );
+  if (settled.every((result) => result.status === 'rejected')) {
+    throw (settled[0] as PromiseRejectedResult).reason;
+  }
+  let tools: unknown;
+  let creditsUsed = 0;
+  const searches = settled.map((result, index) => {
+    const query = queries[index];
+    if (result.status === 'rejected') {
+      const reason = result.reason;
+      return { query, success: false, error: reason instanceof Error ? reason.message : String(reason) };
+    }
+    const envelope = shape({ ...(result.value ?? {}) });
+    if (typeof envelope.creditsUsed === 'number') creditsUsed += envelope.creditsUsed;
+    if (index === 0 && envelope.data?.tools !== undefined) {
+      tools = envelope.data.tools;
+      envelope.data = { ...envelope.data };
+      delete envelope.data.tools;
+    }
+    return { query, ...envelope };
+  });
+  return {
+    success: true,
+    data: { searches, ...(tools !== undefined ? { tools } : {}) },
+    creditsUsed,
+  };
+}
 
 // Both surfaces forbid specifying includeDomains and excludeDomains together.
 export function searchDomainsAreExclusive(args: {
