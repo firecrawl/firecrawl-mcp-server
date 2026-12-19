@@ -89,7 +89,7 @@ import { registerDeveloperTools } from './developer';
 import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
-import { BATCH_TOOLS, JOB_TOOLS, OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
+import { BATCH_TOOLS, CLOUD_JOB_ID_PATTERN, JOB_TOOLS, OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
@@ -3540,10 +3540,8 @@ List returned results that are stale or broken, such as a creator item that no l
     return z.uuid().safeParse(value).success;
   }
 
-  function isOpaqueJobId(value: string): boolean {
-    // The original Jobs feedback endpoint requires a server-minted hex ID.
-    return jobTools === JOB_TOOLS ? /^job_[0-9a-f]{16,32}$/.test(value) : OPAQUE_JOB_ID_PATTERN.test(value);
-  }
+  const useCloudJobIds = config.safeMode || isFirecrawlCloudApiUrl(config.apiUrl);
+  const jobIdPattern = useCloudJobIds ? CLOUD_JOB_ID_PATTERN : OPAQUE_JOB_ID_PATTERN;
 
   /** Where a job's ID is found in the result of the tool that ran it. */
   function jobIdSource(endpoint: string): string {
@@ -3560,9 +3558,10 @@ List returned results that are stale or broken, such as a creator item that no l
 
   const JOB_ID_ERROR =
     'jobId is copied exactly from the result you rate: the metadata.scrapeId of a firecrawl_scrape or firecrawl_parse result, or the top-level id of a firecrawl_search or firecrawl_map result. A URL is not a job ID; send it in url';
-  const JOBS_JOB_ID_ERROR = jobTools === JOB_TOOLS
-    ? `jobId is required for jobs feedback: send ${jobIdSource('jobs')}`
-    : 'jobId for jobs feedback must be the opaque job_... ID returned by firecrawl_batch_create, firecrawl_batch_run, or firecrawl_batch_status. A URL is not a job ID; send it in url';
+  const JOBS_JOB_ID_ERROR = (useCloudJobIds
+    ? 'Invalid job ID. A server-minted jobId is required for jobs feedback. Use'
+    : 'jobId for jobs feedback must be') +
+    ` the opaque job_... ID returned by ${jobTools.create}, ${jobTools.run}, or ${jobTools.status}. A URL is not a job ID; send it in url`;
   const JOB_ID_DESCRIPTION =
     'The ID of the job you rate, copied exactly: metadata.scrapeId for scrape and parse, the top-level id for search and map, or job.id (job_...) for jobs. Never empty and never a URL. Omit it for alexandria.';
   const RATING_DESCRIPTION =
@@ -3714,7 +3713,7 @@ Returns submission status, feedback ID, and accounting fields.
             ctx.addIssue({ code: 'custom', path: ['jobId'], message: `jobId is required for ${value.endpoint} feedback: send ${jobIdSource(value.endpoint)}` });
           }
         } else if (value.endpoint === 'jobs') {
-          if (!isOpaqueJobId(value.jobId)) {
+          if (!jobIdPattern.test(value.jobId)) {
             ctx.addIssue({ code: 'custom', path: ['jobId'], message: JOBS_JOB_ID_ERROR });
           }
         } else if (!isUuid(value.jobId)) {
@@ -4579,6 +4578,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     resolveOutbound,
   });
   registerJobRunTools(server, {
+    jobIdPattern,
     tools: jobTools,
     apiUrl: config.apiUrl,
     resolveOutbound,

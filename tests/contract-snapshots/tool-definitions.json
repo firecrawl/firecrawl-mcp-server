@@ -1521,7 +1521,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@281553a8f430": {
+  "firecrawl_batch_create@3c76dab5dd30": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1747,6 +1747,9 @@
         "ops": {
           "description": "Per-operation receipts and statuses when initial `ops` were supplied."
         },
+        "data": {
+          "description": "Drop-in operation results when initial `ops` ran synchronously."
+        },
         "export": {
           "description": "Generated export artifact when `export` was requested alongside synchronous initial `ops`."
         }
@@ -1851,7 +1854,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@0da20a36c361": {
+  "firecrawl_batch_run@61bfa798877e": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -2071,6 +2074,9 @@
         },
         "ops": {
           "description": "Per-operation receipts and statuses for the submitted batch."
+        },
+        "data": {
+          "description": "Drop-in operation results when `async` is false."
         },
         "export": {
           "description": "Generated export artifact when `export` was requested alongside synchronous ops."
@@ -5010,7 +5016,239 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@b0b740852385": {
+  "firecrawl_job_run@9dd7c86afa26": {
+    "annotations": {
+      "title": "Run Firecrawl batch operations",
+      "readOnlyHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false
+    },
+    "title": "Run Firecrawl batch operations",
+    "description": "Deprecated. Use firecrawl_batch_run when available. Existing job IDs still work. Append operations to an existing job_... handle only.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "pattern": "^job_[0-9a-f]{16,32}$",
+          "description": "Existing job_... handle."
+        },
+        "ops": {
+          "minItems": 1,
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "search",
+                  "scrape",
+                  "pipe",
+                  "alexandria"
+                ],
+                "description": "Operation kind: \"search\" (web search), \"scrape\" (page fetch), \"pipe\" (search and auto-scrape top unique results in parallel), or \"alexandria\" (provider capability)."
+              },
+              "query": {
+                "description": "Search query (required for \"search\" and \"pipe\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000
+              },
+              "url": {
+                "description": "Page URL (required for \"scrape\").",
+                "type": "string",
+                "maxLength": 4096,
+                "format": "uri"
+              },
+              "limit": {
+                "description": "Maximum search results for \"search\" or \"pipe\".",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 100
+              },
+              "scrapeTop": {
+                "description": "Number of top unique search URLs to auto-scrape in a \"pipe\" op (default 5).",
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 25
+              },
+              "formats": {
+                "description": "Output formats for \"scrape\", e.g. [\"markdown\"].",
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "onlyMainContent": {
+                "description": "Return main page content only for \"scrape\".",
+                "type": "boolean"
+              },
+              "scrapeOptions": {
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "provider": {
+                "description": "Alexandria provider ID (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "tool": {
+                "description": "Alexandria capability name (required for \"alexandria\").",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "args": {
+                "description": "Capability arguments for \"alexandria\".",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
+              },
+              "includeDomains": {
+                "description": "Restrict search or pipe results to these domains.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "excludeDomains": {
+                "description": "Exclude these domains from search or pipe results.",
+                "maxItems": 50,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "tag": {
+                "description": "Optional tag to group operations for filtered status checks or exports.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "op"
+            ]
+          },
+          "description": "One or more operations to run in parallel inside the job (search, scrape, pipe, or alexandria)."
+        },
+        "async": {
+          "description": "Set true for immediate non-blocking enqueue (202); read results later with firecrawl_batch_status(wait: true). Recommended for batches > 10 ops; automatically enabled when omitted on batches > 20 ops without inline export.",
+          "type": "boolean"
+        },
+        "concurrency": {
+          "description": "Maximum parallel workers for this batch (defaults to your plan concurrency limit, capped at your team limit, max 500). For large batches (>10 ops) on lower-concurrency plans, set async: true and poll with firecrawl_batch_status(wait: true).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "export": {
+          "description": "Optional export to generate immediately after synchronous ops finish (defaults to markdown). Cannot be combined with async: true.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "default": "markdown",
+              "description": "Output filetype (default \"markdown\").",
+              "type": "string",
+              "enum": [
+                "json",
+                "jsonl",
+                "csv",
+                "tsv",
+                "markdown",
+                "xlsx",
+                "zip"
+              ]
+            },
+            "tag": {
+              "description": "Export only operations with this tag.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "status": {
+              "description": "Include only completed ops (default) or all ops.",
+              "type": "string",
+              "enum": [
+                "completed",
+                "all"
+              ]
+            },
+            "columns": {
+              "description": "Optional column subset for csv, tsv, or xlsx.",
+              "maxItems": 50,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "inline": {
+              "description": "Return raw text content inline for text formats up to the 100 KB response limit (defaults to true for text formats).",
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "jobId",
+        "ops"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_job_run",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "notice": {
+          "description": "How to retrieve omitted batch results, when applicable."
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "job": {
+          "description": "Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running)."
+        },
+        "ops": {
+          "description": "Per-operation receipts and statuses for the submitted batch."
+        },
+        "data": {
+          "description": "Drop-in operation results when `async` is false."
+        },
+        "export": {
+          "description": "Generated export artifact when `export` was requested alongside synchronous ops."
+        }
+      },
+      "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_job_run@c5419e0ca35f": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5230,6 +5468,9 @@
         },
         "ops": {
           "description": "Per-operation receipts and statuses for the submitted batch."
+        },
+        "data": {
+          "description": "Drop-in operation results when `async` is false."
         },
         "export": {
           "description": "Generated export artifact when `export` was requested alongside synchronous ops."

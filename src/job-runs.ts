@@ -4,6 +4,7 @@
  * status across agents, and export results in 7 formats.
  */
 
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import {
   type ContentResult,
@@ -29,6 +30,7 @@ interface SessionData {
 }
 
 export interface JobRunsApiConfig {
+  jobIdPattern: RegExp;
   tools: typeof JOB_TOOLS | typeof BATCH_TOOLS;
   apiUrl?: string;
   resolveOutbound(session?: SessionData): {
@@ -43,6 +45,9 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const AUTO_ASYNC_OPS_THRESHOLD = 20;
 const MIN_WAIT_TIMEOUT_MS = 100;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
+// Firecrawl Cloud validates both operations and feedback against this format.
+// Other APIs can mint opaque handles with a broader alphabet.
+export const CLOUD_JOB_ID_PATTERN = /^job_[0-9a-f]{16,32}$/;
 export const OPAQUE_JOB_ID_PATTERN = /^job_[a-zA-Z0-9_-]+$/;
 export const JOB_TOOLS = {
   path: '/jobs',
@@ -292,7 +297,14 @@ const MAX_INLINE_BYTES = 100_000;
 function batchResult(value: unknown, tools: JobRunsApiConfig['tools']): ContentResult {
   if (!isPlainRecord(value)) return structuredCompact(value);
   const result = { ...value };
-  if (tools === BATCH_TOOLS && Array.isArray(result.ops)) {
+  // Some backends return receipts plus a separate result array. Only drop
+  // that array when every result is also present on the corresponding op.
+  if (
+    tools === BATCH_TOOLS &&
+    Array.isArray(result.data) &&
+    Array.isArray(result.ops) &&
+    isDeepStrictEqual(result.data, result.ops.map(op => isPlainRecord(op) ? op.data : undefined))
+  ) {
     delete result.data;
   }
   const fits = () => Buffer.byteLength(JSON.stringify(result)) <= MAX_INLINE_BYTES;
@@ -343,7 +355,7 @@ export function registerJobRunTools(
       name: JOB_TOOLS[action],
       canList: session => !create && canList(session),
       parameters: run && tool.parameters instanceof z.ZodObject
-        ? tool.parameters.extend({ jobId: z.string().regex(OPAQUE_JOB_ID_PATTERN, 'Use firecrawl_batch_create for new batches.').describe('Existing job_... handle.') })
+        ? tool.parameters.extend({ jobId: z.string().regex(api.jobIdPattern, 'Use firecrawl_batch_create for new batches.').describe('Existing job_... handle.') })
         : tool.parameters,
       description: run ? notice + ' Append operations to an existing job_... handle only.' : notice + ' ' + tool.description,
       execute: async (args, context) => {
@@ -475,7 +487,7 @@ export function registerJobRunTools(
         .string()
         .min(1)
         .refine(
-          (value) => value === 'new' || OPAQUE_JOB_ID_PATTERN.test(value),
+          (value) => value === 'new' || api.jobIdPattern.test(value),
           `jobId must be an opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call (never an invented name or slug).`
         )
         .describe(

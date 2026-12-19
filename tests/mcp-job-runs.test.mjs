@@ -16,12 +16,18 @@ async function startFakeJobsApi(t) {
     seen.push({ method: req.method, url: req.url, body });
     res.writeHead(200, { 'content-type': 'application/json' });
 
+    if (body?.label === 'duplicate' || body?.label === 'distinct') {
+      const data = { markdown: 'result' };
+      const op = { data: body.label === 'duplicate' ? data : { markdown: 'other' } };
+      res.end(JSON.stringify({ success: true, ops: [op], data: [data] }));
+      return;
+    }
     if (body?.label === 'large') {
       const data = { markdown: '🌐'.repeat(32000) };
       res.end(JSON.stringify({ success: true, job: { id: 'job_big' }, ops: [{ id: 'op_1', data }], data: [data] }));
       return;
     }
-    if (req.method === 'POST' && req.url === '/v2/batches') {
+    if (req.method === 'POST' && (req.url === '/v2/batches' || req.url === '/v2/jobs')) {
       const hasOps = Array.isArray(body?.ops) && body.ops.length > 0;
       res.end(
         JSON.stringify({
@@ -40,7 +46,7 @@ async function startFakeJobsApi(t) {
       return;
     }
 
-    if (req.method === 'POST' && req.url?.startsWith('/v2/batches/') && req.url.endsWith('/ops')) {
+    if (req.method === 'POST' && req.url?.endsWith('/ops')) {
       res.end(
         JSON.stringify({
           success: true,
@@ -725,5 +731,64 @@ test('unmigrated embedders keep Jobs discovery, routes and status defaults', asy
     assert.equal(api.seen.at(-1).url, '/v2/jobs' + path);
     assert.notEqual(result.isError, true);
     assert.doesNotMatch(JSON.stringify(result.content), /Deprecated/);
+  }
+});
+
+test('sync create and run preserve top-level results when receipts have no data', async t => {
+  const api = await startFakeJobsApi(t);
+  const ops = [{ op: 'search', query: 'test' }];
+  for (const batchTools of [false, true]) {
+    const client = await connect(t, api.url, undefined, { batchTools });
+    const prefix = batchTools ? 'firecrawl_batch_' : 'firecrawl_job_';
+    const { tools } = await client.listTools();
+    for (const action of ['create', 'run']) {
+      const name = prefix + action;
+      const result = await client.callTool({
+        name,
+        arguments: { ops, async: false, ...(action === 'run' ? { jobId: 'job_0123456789abcdef' } : {}) },
+      });
+      const expected = action === 'create' ? [{ markdown: '# Hello from job' }] : [{ discoveredCount: 2, scrapedCount: 2 }];
+      assert.deepEqual(result.structuredContent.data, expected, name);
+      assert.deepEqual(JSON.parse(result.content[0].text).data, expected, name);
+      assert.ok(tools.find(tool => tool.name === name).outputSchema.properties.data, name);
+    }
+  }
+});
+
+test('Batch removes only exact duplicate results and Jobs retains both copies', async t => {
+  const api = await startFakeJobsApi(t);
+  for (const batchTools of [false, true]) {
+    const client = await connect(t, api.url, undefined, { batchTools });
+    for (const label of ['duplicate', 'distinct']) {
+      const result = await client.callTool({
+        name: batchTools ? 'firecrawl_batch_create' : 'firecrawl_job_create',
+        arguments: { label, ops: [{ op: 'search', query: 'test' }] },
+      });
+      const body = result.structuredContent;
+      assert.equal(body.ops[0].data.markdown, label === 'duplicate' ? 'result' : 'other');
+      assert.deepEqual(body.data, batchTools && label === 'duplicate' ? undefined : [{ markdown: 'result' }]);
+    }
+  }
+});
+
+test('feedback and run validate the same handles regardless of tool names', async t => {
+  const api = await startFakeJobsApi(t);
+  for (const batchTools of [false, true]) {
+    const run = batchTools ? 'firecrawl_batch_run' : 'firecrawl_job_run';
+    const ops = [{ op: 'search', query: 'test' }];
+    const jobId = 'job_01J9XYZ_abc-123';
+    const feedback = { endpoint: 'jobs', jobId, rating: 'bad', note: 'no results' };
+    const custom = await connect(t, api.url, undefined, { batchTools });
+    await custom.callTool({ name: run, arguments: { jobId, ops } });
+    await custom.callTool({ name: 'firecrawl_feedback', arguments: feedback });
+    assert.equal(api.seen.at(-2).url, '/v2/' + (batchTools ? 'batches' : 'jobs') + '/' + jobId + '/ops');
+    assert.equal(api.seen.at(-1).body.jobId, jobId);
+
+    const hosted = await connect(t, api.url, undefined, { batchTools, safeMode: true, creatorRollout: false });
+    const before = api.seen.length;
+    await assert.rejects(hosted.callTool({ name: run, arguments: { jobId, ops } }), /opaque job_/);
+    await assert.rejects(hosted.callTool({ name: 'firecrawl_feedback', arguments: feedback }), /opaque job_.*A URL is not a job ID/);
+    await assert.rejects(custom.callTool({ name: 'firecrawl_feedback', arguments: { ...feedback, jobId: 'https:\/\/example.com' } }), /jobId for jobs feedback must be the opaque job_.*A URL is not a job ID/);
+    assert.equal(api.seen.length, before);
   }
 });

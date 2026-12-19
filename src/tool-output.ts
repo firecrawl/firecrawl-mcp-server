@@ -610,6 +610,7 @@ export const jobCreateOutputSchema = z
     error,
     job: unknown('Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
     ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
+    data: unknown('Drop-in operation results when initial `ops` ran synchronously.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous initial `ops`.'),
   })
   .describe('Created Firecrawl job handle and optional initial operation results.');
@@ -621,6 +622,7 @@ export const jobRunOutputSchema = z
     error,
     job: unknown('Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
     ops: unknown('Per-operation receipts and statuses for the submitted batch.'),
+    data: unknown('Drop-in operation results when `async` is false.'),
     export: unknown('Generated export artifact when `export` was requested alongside synchronous ops.'),
   })
   .describe('Result of enqueuing or executing operations inside a Firecrawl job.');
