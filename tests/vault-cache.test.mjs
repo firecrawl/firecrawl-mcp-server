@@ -4,8 +4,10 @@ import {
   createCreatorRolloutCache,
   lruAdd,
   lruGet,
+  lruHas,
   lruSet,
   OPT_IN_CACHE_SIZE,
+  SESSION_SEEN_CACHE_SIZE,
   UTC_DAY_MS,
   utcDay,
 } from '../dist/vault-cache.js';
@@ -23,8 +25,9 @@ function fakeClock(start = Date.UTC(2026, 11, 20, 12, 0, 0)) {
   };
 }
 
-test('OPT_IN_CACHE_SIZE is 50,000 and holds well over 1,000 entries up to the 50,000 cap', async () => {
+test('OPT_IN_CACHE_SIZE is 50,000, holds >1,000 entries up to 50,000 LRU, and preserves same-day session_seen past cohort eviction', async () => {
   assert.equal(OPT_IN_CACHE_SIZE, 50_000);
+  assert.equal(SESSION_SEEN_CACHE_SIZE, 200_000);
   const clock = fakeClock();
   const cache = createCreatorRolloutCache({
     ttlMs: 15 * 60_000,
@@ -47,6 +50,7 @@ test('OPT_IN_CACHE_SIZE is 50,000 and holds well over 1,000 entries up to the 50
     await cache.get('k-' + i, load, onSeen);
   }
   assert.equal(cache.size, OPT_IN_CACHE_SIZE);
+  assert.equal(cache.seenSize, OPT_IN_CACHE_SIZE);
   assert.equal(lookups, OPT_IN_CACHE_SIZE);
   assert.equal(seen, OPT_IN_CACHE_SIZE);
 
@@ -62,14 +66,24 @@ test('OPT_IN_CACHE_SIZE is 50,000 and holds well over 1,000 entries up to the 50
   // Inserting one more key past 50,000 evicts key 1 (the least recently used), not key 0.
   await cache.get('k-overflow', load, onSeen);
   assert.equal(cache.size, OPT_IN_CACHE_SIZE);
+  assert.equal(cache.seenSize, OPT_IN_CACHE_SIZE + 1);
   assert.equal(lookups, OPT_IN_CACHE_SIZE + 1);
+  assert.equal(seen, OPT_IN_CACHE_SIZE + 1);
 
   await cache.get('k-0', load, onSeen);
   assert.equal(lookups, OPT_IN_CACHE_SIZE + 1, 'promoted key 0 survived eviction');
 
+  // Key 1 was evicted from cohort cache so it refreshes, but same-day session_seen stays deduplicated.
   await cache.get('k-1', load, onSeen);
-  assert.equal(lookups, OPT_IN_CACHE_SIZE + 2, 'least recently used key 1 was evicted');
+  assert.equal(lookups, OPT_IN_CACHE_SIZE + 2, 'least recently used key 1 was evicted from cohort cache');
+  assert.equal(seen, OPT_IN_CACHE_SIZE + 1, 'same-day session_seen survived cohort eviction');
   assert.equal(cache.size, OPT_IN_CACHE_SIZE);
+
+  // Crossing UTC midnight clears the prior day's seen set and emits again.
+  clock.set(Date.UTC(2026, 11, 21, 0, 1, 0));
+  await cache.get('k-1', load, onSeen);
+  assert.equal(cache.seenSize, 1);
+  assert.equal(seen, OPT_IN_CACHE_SIZE + 2);
 });
 
 test('repeated calls within the same UTC day emit session_seen only once even across TTL expiry', async () => {
@@ -253,7 +267,7 @@ test('concurrent lookups for the same key share one upstream load and emit sessi
   assert.equal(seen, 1);
 });
 
-test('lruGet, lruSet, and lruAdd promote on access/update and evict least recently used', () => {
+test('lruGet, lruSet, lruHas, and lruAdd promote on access/update and evict least recently used', () => {
   const map = new Map();
   lruSet(map, 'a', 1, 2);
   lruSet(map, 'b', 2, 2);
@@ -273,7 +287,8 @@ test('lruGet, lruSet, and lruAdd promote on access/update and evict least recent
   const set = new Set();
   lruAdd(set, 'x', 2);
   lruAdd(set, 'y', 2);
-  lruAdd(set, 'x', 2);
+  assert.equal(lruHas(set, 'x'), true, 'hit promotes x to most recently used');
+  assert.equal(lruHas(set, 'missing'), false);
   lruAdd(set, 'z', 2);
   assert.deepEqual([...set], ['x', 'z']);
 

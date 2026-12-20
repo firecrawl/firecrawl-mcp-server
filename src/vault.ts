@@ -21,7 +21,7 @@ import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError
 import { originHeaders, requestHarness, requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { structuredText, withStructured } from './tool-output';
-import { createCreatorRolloutCache, lruAdd, lruGet, lruSet, OPT_IN_CACHE_SIZE } from './vault-cache.js';
+import { createCreatorRolloutCache, lruAdd, lruGet, lruHas, lruSet, OPT_IN_CACHE_SIZE } from './vault-cache.js';
 
 interface SessionData {
   firecrawlApiKey?: string;
@@ -1697,7 +1697,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
           bounties: optedIn && !a.context && bounties.length ? bounties.slice(0, 5).map((bounty) => bountySummary(bounty)) : undefined,
           bountyHint,
           suggestion: suggestionOf(themes),
-          optInQuestion: optedIn === false && a.optIn === undefined && !optInAsked.has(key) ? (lruAdd(optInAsked, key, OPT_IN_CACHE_SIZE), OPT_IN_QUESTION) : undefined,
+          optInQuestion: optedIn === false && a.optIn === undefined && !lruHas(optInAsked, key) ? (lruAdd(optInAsked, key, OPT_IN_CACHE_SIZE), OPT_IN_QUESTION) : undefined,
           nextSteps: nextSteps.length ? nextSteps : undefined,
         })
       );
