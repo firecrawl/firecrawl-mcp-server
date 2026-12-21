@@ -760,7 +760,7 @@ const OUT_OF_CREDITS_INSTRUCTION =
 // The Alexandria sentences name the library tools, and are left out where a surface does not list them.
 // The Vault sentences go only to sessions in the creator treatment cohort, the only ones that list the Vault tools.
 const VAULT_PUBLISHING_INSTRUCTION =
-  ` Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it with ${VAULT_SAVE_TOOL} as a private draft, publishable as a shareable ${ALEXANDRIA_HOST}/@handle link agents can find and remix. Not for short answers, tips, snippets, private code edits, secrets, personal data, client/employer material or others' work, after a no, or mid-task. Save only on a yes; publish only when told.`;
+  ` Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it with ${VAULT_SAVE_TOOL} as a private draft, publishable as a shareable ${ALEXANDRIA_HOST}/<creator>/<item> link agents can remix. Not for short answers, tips, snippets, private code edits, secrets, personal data, client/employer material or others' work, after a no, or mid-task. Save only on a yes; publish only when told.`;
 const OPPORTUNITIES_INSTRUCTION =
   ` Report the offer and a no to ${OPPORTUNITIES_TOOL} (offerOutcome). If opted in to bounties, after substantial work you may call it once with a summary as context.`;
 const fullProfileInstructions = (
