@@ -776,11 +776,12 @@ const fullProfileInstructions = (
       ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there.`
       : '',
     'firecrawl_scrape retrieves one supplied page; firecrawl_map lists URLs; firecrawl_agent (+ firecrawl_agent_status) runs multi-source research.',
-    "Alexandria is Firecrawl's catalogue of data providers and workflows (typed sourced records).",
+    "Alexandria is Firecrawl's catalogue of data providers and workflows (typed sourced records). If web results already answer the question, use them.",
     tools === 'dedicated'
       ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}.'
       : '',
     ALEXANDRIA_SOURCES_ALWAYS_ON,
+    'If no provider fits, continue with web search or firecrawl_agent.',
     'Papers: firecrawl_research_* paper tools search an index of abstracts and full text (firecrawl_research_lookup_protein: UniProtKB); firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources.',
     'Code/docs/PRs: firecrawl_developer_search or categories: ["developer"].',
     'US law: firecrawl_gov_search or categories: ["gov"] (exclusive).',
@@ -792,7 +793,7 @@ const fullProfileInstructions = (
           ? `Skills: grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words>, then cat path.`
           : `Skills (${SKILLS_ROOT}, via firecrawl/library): grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words>, then cat path.`}${saveSkill ? ' firecrawl_save_skill creates a team skill or edits one, free.' : ''}`
       : '',
-    'Alexandria needs an enabled API key; required inputs only.',
+    'Alexandria needs an enabled API key; provide only required inputs and account for stated network or external side effects.',
   ]
     .filter(Boolean)
     .join(' ') +

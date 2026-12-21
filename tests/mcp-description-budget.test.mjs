@@ -13,9 +13,10 @@ test('every tool description and server instructions fit the 2,048-character cap
   const { client, init } = await startStdioWithApi(t);
   const { tools } = await client.request('tools/list', {});
   assertAlexandriaMetadata(tools, init.instructions, { tools: 'dedicated' });
+  assert.equal(typeof init.instructions, 'string', 'server instructions must be a string');
   assert.ok(
-    (init.instructions ?? '').length <= CAP,
-    `server instructions are ${(init.instructions ?? '').length} chars (max ${CAP})`
+    init.instructions.length <= CAP,
+    `server instructions are ${init.instructions.length} chars (max ${CAP})`
   );
   for (const tool of tools) {
     assert.ok((tool.description ?? '').length <= CAP, `${tool.name} description is ${(tool.description ?? '').length} chars`);
