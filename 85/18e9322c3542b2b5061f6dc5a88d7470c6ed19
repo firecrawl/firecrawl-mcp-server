@@ -1,0 +1,29 @@
+tests/mcp-creator-hashmap-exp.test.mjs
+  s_64afe6319752b8::t_26f9c96dca78a1 17,26,35-36,40,48,67,70,75-77,79-80
+tests/contract-snapshots/tool-definitions.json
+  s_64afe6319752b8::t_dcb7ef8141ad55 11370-11826
+src/mcp/runtime.ts
+  s_64afe6319752b8::t_713d23adb2c4c9 195-196,672-674
+src/server.ts
+  s_64afe6319752b8::t_713d23adb2c4c9 2538-2544,2550-2552,2687,2706
+tests/contract-snapshots/stdio-creator-treatment.json
+  s_64afe6319752b8::t_dcb7ef8141ad55 5,19
+tests/mcp-following-unread.test.mjs
+  s_64afe6319752b8::t_dcb7ef8141ad55 56-59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "8518e9322c3542b2b5061f6dc5a88d7470c6ed19",
+  "prompts": {},
+  "sessions": {
+    "s_64afe6319752b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dee40d8e-df72-4928-837b-02be92a49339",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
