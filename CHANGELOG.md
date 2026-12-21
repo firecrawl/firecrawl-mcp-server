@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- When an Alexandria result is too large to return inline, each call's preview now keeps the `warnings` the API returned for that call.
+
 ## [3.46.0] - 2026-12-18
 
 ### Added
