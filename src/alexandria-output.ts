@@ -79,6 +79,7 @@ function previewItem(item: any, maxBytes: number) {
     provider: item.provider,
     capability: item.capability,
     type: Array.isArray(data) ? 'array' : data === null ? 'null' : typeof data,
+    ...(Array.isArray(item.warnings) && item.warnings.length ? { warnings: item.warnings } : {}),
   };
   const shape = {
     ...base,
