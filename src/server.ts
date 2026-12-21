@@ -526,9 +526,10 @@ export interface FirecrawlMcpServerHooks {
 }
 
 export interface FirecrawlMcpServerOptions {
-  /** Opt into Batch names and /v2/batches once the host and API support them.
-   * Existing integrations keep Jobs until they upgrade. The CLI opts in. */
-  batchTools?: boolean;
+  /** Omitted or false keeps Jobs. True serves Batch with deprecated aliases (CLI).
+   * During client review, 'both' adds Batch while preserving Jobs and its hints.
+   * 'batch-only' removes Jobs, including cached aliases, after migration. */
+  batchTools?: boolean | 'both' | 'batch-only';
   /** Firecrawl API base URL. Unset targets the Firecrawl cloud. */
   apiUrl?: string;
   /** Credential used when a request does not carry one. */
@@ -2332,8 +2333,9 @@ export function createFirecrawlMcpServer(
     };
   }
 
-  // Use Batch only when the host opts in and its tool filter permits batch creation.
-  const jobTools = options.batchTools && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true)
+  // Keep hints usable by clients whose allowlists still contain only Jobs.
+  const batchEnabled = options.batchTools && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true);
+  const jobTools = options.batchTools === 'batch-only' || (batchEnabled && options.batchTools === true)
     ? BATCH_TOOLS
     : JOB_TOOLS;
   const jobToolsAvailable =
@@ -4600,13 +4602,15 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
   });
+  const jobsApi = { jobIdPattern, apiUrl: config.apiUrl, resolveOutbound, hasCredential };
   registerJobRunTools(server, {
-    jobIdPattern,
+    ...jobsApi,
     tools: jobTools,
-    apiUrl: config.apiUrl,
-    resolveOutbound,
-    hasCredential,
+    legacyAliases: options.batchTools === true,
   });
+  if (batchEnabled && options.batchTools === 'both') {
+    registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
+  }
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);

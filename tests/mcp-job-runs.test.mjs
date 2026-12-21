@@ -886,3 +886,52 @@ test('feedback and run validate the same handles regardless of tool names', asyn
     assert.equal(api.seen.length, before);
   }
 });
+
+test('both families preserve the Jobs contract while clients approve Batch', async t => {
+  const api = await startFakeJobsApi(t);
+  const options = { batchTools: 'both' };
+  const client = await connect(t, api.url, undefined, options);
+  const { tools } = await client.listTools();
+  const original = await connect(t, api.url, undefined, {});
+  assert.deepEqual(tools.filter(tool => !tool.name.startsWith('firecrawl_batch_')), (await original.listTools()).tools);
+  const ops = [{ op: 'search', query: 'example' }];
+  const jobId = 'job_0123456789abcdef01234567';
+  for (const [family, path] of [['job', '/v2/jobs'], ['batch', '/v2/batches']]) {
+    for (const [action, args, suffix] of [
+      ['create', { ops, async: false, label: 'duplicate' }, ''],
+      ['run', { ops, jobId: 'new', async: false }, '/new/ops'],
+      ['status', { jobId }, '/' + jobId + (family === 'batch' ? '?includeData=false' : '')],
+      ['export', { jobId, format: 'csv' }, '/' + jobId + '/export'],
+      ['cancel', { jobId }, '/' + jobId + '/cancel'],
+    ]) {
+      const name = 'firecrawl_' + family + '_' + action;
+      const listed = tools.filter(tool => tool.name === name);
+      assert.equal(listed.length, 1, name);
+      assert.ok(!listed[0]._meta?.['anthropic/alwaysLoad'], name);
+      const result = await client.callTool({ name, arguments: args });
+      assert.notEqual(result.isError, true, name);
+      assert.equal(api.seen.at(-1).url, path + suffix, name);
+      assert.doesNotMatch(JSON.stringify(result.content), /Deprecated/);
+      if (action === 'create') {
+        assert.deepEqual(result.structuredContent.data, family === 'job' ? [{ markdown: 'result' }] : undefined);
+      }
+      if (action === 'run' && family === 'job') assert.ok(result.structuredContent.data.length);
+    }
+  }
+  const keyless = await connect(t, api.url, { authType: 'keyless' }, options);
+  assert.ok(!(await keyless.listTools()).tools.some(tool => /^firecrawl_(job|batch)_/.test(tool.name)));
+});
+
+test('batch-only removes even cached Jobs calls while keeping existing handles usable', async t => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url, undefined, { batchTools: 'batch-only' });
+  const { tools } = await client.listTools();
+  assert.doesNotMatch(JSON.stringify(tools), /firecrawl_job_/);
+  assert.equal(tools.filter(tool => tool.name.startsWith('firecrawl_batch_')).length, 5);
+  await assert.rejects(client.callTool({ name: 'firecrawl_job_create', arguments: {} }), /Unknown tool/i);
+  assert.equal(api.seen.length, 0);
+  const jobId = 'job_0123456789abcdef01234567';
+  const status = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId, includeData: true } });
+  assert.equal(status.structuredContent.job.id, jobId);
+  assert.equal(status.structuredContent.ops[0].data.markdown, '# Ready');
+});

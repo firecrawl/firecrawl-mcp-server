@@ -34,6 +34,7 @@ interface SessionData {
 export interface JobRunsApiConfig {
   jobIdPattern: RegExp;
   tools: typeof JOB_TOOLS | typeof BATCH_TOOLS;
+  legacyAliases: boolean;
   apiUrl?: string;
   resolveOutbound(session?: SessionData): {
     credential?: string;
@@ -366,7 +367,7 @@ export function registerJobRunTools(
       tool = { ...tool, outputSchema: withBatchNotice(tool.outputSchema) };
     }
     server.addTool({ ...tool, name: tools[action] });
-    if (!isBatch) return;
+    if (!isBatch || !api.legacyAliases) return;
     const create = action === 'create';
     const run = action === 'run';
     let parameters = tool.parameters;
