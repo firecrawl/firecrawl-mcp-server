@@ -6,6 +6,22 @@
 
 - A keyed `firecrawl_scrape` of a URL names an Alexandria provider for the page's site in `agent_hints`, when one covers it, with the `alexandria_library_search` call that lists its capabilities and the `alexandria_library_read` call that runs one, or the `firecrawl_find_tools` and `firecrawl_scrape` calls on a surface whose `toolFilter` leaves either library tool out. The lookup runs beside the scrape, sends only the host to `/exchange/skills/resolve`, is cached per credential and host for 10 minutes, and is dropped when it is not back within 500 ms of the scrape starting. `domainTools`, `lockdown` and `zeroDataRetention` skip it. The stdio and local HTTP server turn it on against the Firecrawl cloud; embedders opt in with the `scrapeProviderHints` option. The scrape output schema now declares `agent_hints`.
 
+## [3.46.0] - 2026-12-18
+
+### Added
+
+- The CLI exposes five on-demand tools for authenticated sessions. Use `firecrawl_batch_create` to start a batch, then `firecrawl_batch_run`, `firecrawl_batch_status`, `firecrawl_batch_export` or `firecrawl_batch_cancel` with the same `jobId`. Existing `job_` handles work. Embedders opt in with `batchTools: true` once their API supports `/v2/batches`.
+- Set `FIRECRAWL_CREATOR_ALERTS_ENABLED=true` to enable the `firecrawl://following/unread` resource and `firecrawl_creator_alerts` tool.
+
+### Changed
+
+- With Batch enabled, `firecrawl_job_create` is hidden from discovery but still accepts cached calls. The other four Jobs tools remain available for existing handles and are deprecated. Batch status omits operation data by default. Use `includeData: true` with pagination or export for larger results. Inline output is limited to 100 KB per representation.
+- The Vault save, status and remix tools now use the `firecrawl_alexandria_` prefix. `firecrawl_alexandria_save` accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+
+### Fixed
+
+- `firecrawl_gov_search` accepts `limit` as an alias for `k` and removes session fields before validating input.
+
 ## [3.45.0] - 2026-12-17
 
 ### Added
@@ -22,7 +38,7 @@
 ### Added
 
 - `outboundRequest` may return `identity`, a stable id for the caller where its credential changes per request (such as a freshly signed token). The creator cohort, opt-in and offer caches are keyed on it instead of the credential.
-- `firecrawl_vault_save` takes the `app` (one HTML document, up to 256 KB so it fits in one tool call; the API takes 512 KB) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
+- `firecrawl_vault_save` takes the `app` (one HTML document, up to 256 KB in this release) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
 - In the creator treatment cohort, the agent offers once, unprompted, to save a working, reusable artifact it just built (single-file HTML app, runnable workflow, dataset or playbook) as a Vault draft when the user seems satisfied; it never calls `firecrawl_vault_save` without a yes, and publishing still needs explicit confirmation.
 - `firecrawl_creator_opportunities` returns unmet demand themes, open bounties and a suggestion, records the user's explicit opt-in to bounties, and for an opted-in team matches bounties against a short summary of the user's work. `firecrawl_vault_save` adds `bountyHint` after a publish for an opted-in team, and with `bountyId` and `contactEmail` claims the bounty and submits the published item for review. `firecrawl_vault_status` adds `demand`.
 - Creator rollout: an authenticated session against the Firecrawl cloud API or in hosted mode (`FIRECRAWL_CREATOR_ROLLOUT` / `creatorRollout` override this) looks up its cohort once with `GET /exchange/creator-providers/rollout` (within 300 ms, kept for 15 minutes per credential; an error or a timeout means control). Only the treatment cohort lists `firecrawl_vault_save`, `firecrawl_vault_status`, `firecrawl_remix` and `firecrawl_creator_opportunities` and gets the one-time offer and `creatorHint`; a control session lists none of them, its instructions do not mention them, and a call to one is refused with `creator_tools_unavailable`. Creator events (`session_seen`, `opportunities_viewed`, `bounty_shown`, share offer made, accepted and declined, bounty accepted and declined) go to `POST /exchange/creator-providers/contribution-events` without being waited on, and `firecrawl_creator_opportunities` takes `offerOutcome`, `offerKind` and `bountyId` to report an offer.
