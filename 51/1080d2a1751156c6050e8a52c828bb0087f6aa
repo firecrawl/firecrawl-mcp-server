@@ -1,0 +1,19 @@
+src/creator-hashmap-exp.ts
+  s_64afe6319752b8::t_958364a4330abf 53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "511080d2a1751156c6050e8a52c828bb0087f6aa",
+  "prompts": {},
+  "sessions": {
+    "s_64afe6319752b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dee40d8e-df72-4928-837b-02be92a49339",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
