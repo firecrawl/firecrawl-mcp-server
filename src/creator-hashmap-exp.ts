@@ -50,6 +50,7 @@ export function creatorLinkKey(raw: string): string | undefined {
   } catch {
     return undefined;
   }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined;
   const host = url.hostname.toLowerCase();
   let id: string | undefined;
   if (host === 'youtu.be') id = url.pathname.split('/')[1];
