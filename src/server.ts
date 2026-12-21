@@ -791,9 +791,9 @@ const fullProfileInstructions = (
     skills
       ? `${tools === 'dedicated'
           ? `Skills: grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words>, then cat path.`
-          : `Skills (${SKILLS_ROOT}, via firecrawl/library): grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words>, then cat path.`}${saveSkill ? ' firecrawl_save_skill creates a team skill or edits one, free.' : ''}`
+          : `Skills (${SKILLS_ROOT}, via firecrawl/library): grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words> (keyword matching: when no listed skill fits the task, none covers it), then cat path.`}${saveSkill ? ' firecrawl_save_skill creates a team skill or edits one, free.' : ''}`
       : '',
-    'Alexandria needs an API key; provide required inputs only and account for stated network or external side effects.',
+    'Alexandria needs an enabled API key; provide required inputs only and account for stated network or external side effects.',
   ]
     .filter(Boolean)
     .join(' ') +
