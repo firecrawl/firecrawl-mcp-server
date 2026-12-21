@@ -1279,7 +1279,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_alexandria_status@e5d84102ffb9": {
+  "firecrawl_alexandria_status@c49f41f27cff": {
     "annotations": {
       "title": "Alexandria status",
       "readOnlyHint": true,
@@ -1288,7 +1288,7 @@
       "openWorldHint": false
     },
     "title": "Alexandria status",
-    "description": "See the user's Firecrawl Alexandria spaces: each space with its status, its drafts or published items, how often agents have read it, opened and remixed its items (apart from search impressions), what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Alexandria spaces of the account and, when there is one, its drafts. vault picks a space by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_alexandria_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in Alexandria, or when the user asks how their Alexandria space is doing. An account without an Alexandria space gets the dashboard link where one is created.",
+    "description": "See the user's Firecrawl Alexandria spaces: each space with its status, drafts or published items, reads, agent opens, remix signals (MCP fetches and web intent when available), search impressions, what agents looked for and did not find (topic narrows it), and one item in full with what agents receive for it. Read-only; nothing is saved or published here. With no arguments it lists the Alexandria spaces of the account and, when there is one, its drafts. vault picks a space by slug; show chooses drafts (default), published or all; documentId reads one item with its agentPreview and similarTo; formats: true returns each format's sections, rules and starter skeleton, to structure a research brief, dataset, playbook or FAQ before saving it with firecrawl_alexandria_save. Use it to find the documentId of a draft the user wants to publish, to check what is already in Alexandria, or when the user asks how their Alexandria space is doing. An account without an Alexandria space gets the dashboard link where one is created.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1441,7 +1441,7 @@
           "description": "What agents searched for and did not find (themes, with how many teams asked as a band) and how many bounties are open."
         },
         "engagement": {
-          "description": "What agents did with this Alexandria space's items in the last 30 days: agentOpens and remixes beside raw searchImpressions, feedback {good, partial, bad, stale}, and topItems."
+          "description": "Last 30 days: agentOpens, searchImpressions, feedback, topItems, and remixes (all remix signals). Where available, mcpRemixFetches and webRemixIntents are subsets of remixes, not completed edits."
         },
         "formats": {
           "description": "With formats: true, each format's name, description, sections, rules and skeleton."
