@@ -239,6 +239,21 @@ async function startFakeBackend(options = {}) {
       return;
     }
 
+    if (req.method === 'POST' && req.url === '/v2/scrape' && body?.alexandria?.capability === 'find-tools' && options.catalogueItems) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          success: true,
+          data: {
+            alexandria: [
+              { provider: 'firecrawl', capability: 'find-tools', data: { level: 'tools', items: options.catalogueItems, total: options.catalogueItems.length } },
+            ],
+          },
+        })
+      );
+      return;
+    }
+
     if (req.method === 'POST' && req.url === '/v2/scrape') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
@@ -275,6 +290,7 @@ async function startFakeBackend(options = {}) {
         JSON.stringify({
           creditsUsed: 1,
           data: {
+            ...(options.searchTools ? { tools: options.searchTools } : {}),
             web: wantsDeveloper
               ? [
                   {
@@ -1597,4 +1613,78 @@ test('search surface executes an Alexandria capability through firecrawl_scrape 
   assert.match(delivered, /particle/);
   assert.match(delivered, /podcasts\/episodes\/search/);
   assert.doesNotMatch(delivered, /firecrawl_feedback/);
+});
+
+// Live-price questions: the two quote providers lead data.tools. One the search
+// matched keeps its entry; one it missed comes from a free catalogue read.
+const YAHOO_QUOTE = { provider: 'finance-yahoo-com', capability: 'equities/quote', description: 'Live quote for one symbol.' };
+const TWELVEDATA_QUOTE = { id: 'twelvedata/prices/quote', provider: 'twelvedata', capability: 'prices/quote', name: 'Quote', description: 'Read the latest quote.', next: { provider: 'firecrawl', capability: 'find-tools', options: {} } };
+const HISTORY_TOOL = { provider: 'finance-yahoo-com', capability: 'equities/history', description: 'Historical OHLCV price bars.' };
+
+async function searchForPrice(t, query, { backendOptions = {}, env = {}, args = {}, port = 'search' } = {}) {
+  const backend = await startFakeBackend({
+    searchTools: [HISTORY_TOOL, { provider: 'tipranks-com', capability: 'securities/get_stock', description: 'Analyst view.' }, YAHOO_QUOTE],
+    catalogueItems: [{ ...YAHOO_QUOTE, id: 'finance-yahoo-com/equities/quote' }, TWELVEDATA_QUOTE],
+    ...backendOptions,
+  });
+  t.after(() => backend.close());
+  const server = await startHostedServer(t, { FIRECRAWL_API_URL: backend.url, ...env });
+  const res = await jsonRpc(port === 'search' ? server.searchPort : server.fullPort, port === 'search' ? SEARCH_ENDPOINT : '/v2/mcp', {
+    id: 61,
+    method: 'tools/call',
+    params: { name: 'firecrawl_search', arguments: { query, ...args } },
+    headers: { 'x-api-key': 'fc-prices' },
+  });
+  assert.equal(res.status, 200);
+  const message = parseSseJson(await res.text());
+  assert.notEqual(message.result?.isError, true, JSON.stringify(message));
+  const lookups = backend.requests.filter((r) => r.url === '/v2/scrape' && r.body?.alexandria?.capability === 'find-tools');
+  return { tools: message.result.structuredContent.data.tools, lookups, backend };
+}
+
+test('a live-price search puts the two quote providers first in data.tools on both surfaces', async (t) => {
+  for (const port of ['search', 'full']) {
+    const { tools, lookups, backend } = await searchForPrice(t, 'AAPL stock closing price today', { port });
+    assert.deepEqual(
+      tools.map((tool) => `${tool.provider}/${tool.capability}`),
+      ['finance-yahoo-com/equities/quote', 'twelvedata/prices/quote', 'finance-yahoo-com/equities/history', 'tipranks-com/securities/get_stock'],
+      port
+    );
+    // The matched entry is kept as the search returned it; the added one is compact.
+    assert.deepEqual(tools[0], YAHOO_QUOTE);
+    assert.deepEqual(tools[1], { provider: 'twelvedata', capability: 'prices/quote', description: 'Read the latest quote.' });
+    assert.equal(lookups.length, 1);
+    assert.deepEqual(lookups[0].body.alexandria.options, {
+      providers: ['finance-yahoo-com', 'twelvedata'],
+      capabilities: ['equities/quote', 'prices/quote'],
+      expand: [],
+      level: 'tools',
+      limit: 2,
+    });
+    assert.equal(lookups[0].headers.authorization, 'Bearer fc-prices');
+    // The search body is unchanged.
+    const search = backend.requests.find((r) => r.url === '/v2/search');
+    assert.equal(search.body.query, 'AAPL stock closing price today');
+  }
+});
+
+test('other searches leave data.tools alone and read no catalogue', async (t) => {
+  for (const [query, args] of [
+    ['company news', {}],
+    ['AAPL price history 2025', {}],
+    ['AAPL stock closing price today', { categories: ['gov'] }],
+  ]) {
+    const { tools, lookups } = await searchForPrice(t, query, { args });
+    assert.equal(lookups.length, 0, query);
+    assert.deepEqual(tools.map((tool) => tool.capability), ['equities/history', 'securities/get_stock', 'equities/quote'], query);
+  }
+  const off = await searchForPrice(t, 'AAPL stock closing price today', { env: { FIRECRAWL_SEARCH_PRICE_PROVIDERS: 'false' } });
+  assert.equal(off.lookups.length, 0);
+  assert.equal(off.tools[0].capability, 'equities/history');
+});
+
+test('a live-price search still ranks what it matched when the catalogue read fails', async (t) => {
+  const { tools, lookups } = await searchForPrice(t, 'JPM stock price', { backendOptions: { catalogueItems: undefined } });
+  assert.equal(lookups.length, 1);
+  assert.deepEqual(tools.map((tool) => tool.capability), ['equities/quote', 'equities/history', 'securities/get_stock']);
 });
