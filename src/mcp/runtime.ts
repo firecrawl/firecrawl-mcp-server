@@ -655,24 +655,25 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
 
     server.setRequestHandler('tools/list', async () => {
       toolList ??= await Promise.all(
-        listed.map(async (tool) => ({
-          annotations: tool.annotations,
-          ...(tool.annotations?.title && { title: tool.annotations.title }),
-          ...(tool.icons && { icons: tool.icons }),
-          description: tool.description?.trim(),
-          inputSchema: tool.parameters
-            ? openMaps(closeObjects((tool.transformInputSchema ?? ((schema) => schema))(
-                (await toJsonSchema(tool.parameters as never)) as JsonObject
-              )))
-            : { additionalProperties: false, properties: {}, type: 'object' },
-          name: tool.name,
-          ...(outputSchemaOf(tool) && {
-            outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)),
-          }),
-          ...((tool.metaFor ? tool.metaFor(session) : tool._meta) && {
-            _meta: tool.metaFor ? tool.metaFor(session) : tool._meta,
-          }),
-        }))
+        listed.map(async (tool) => {
+          const meta = tool.metaFor ? tool.metaFor(session) : tool._meta;
+          return {
+            annotations: tool.annotations,
+            ...(tool.annotations?.title && { title: tool.annotations.title }),
+            ...(tool.icons && { icons: tool.icons }),
+            description: tool.description?.trim(),
+            inputSchema: tool.parameters
+              ? openMaps(closeObjects((tool.transformInputSchema ?? ((schema) => schema))(
+                  (await toJsonSchema(tool.parameters as never)) as JsonObject
+                )))
+              : { additionalProperties: false, properties: {}, type: 'object' },
+            name: tool.name,
+            ...(outputSchemaOf(tool) && {
+              outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)),
+            }),
+            ...(meta && { _meta: meta }),
+          };
+        })
       );
       return { tools: toolList } as never;
     });
