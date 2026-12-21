@@ -46,6 +46,7 @@ export interface JobRunsApiConfig {
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const AUTO_ASYNC_OPS_THRESHOLD = 20;
+const MAX_LIST_LIMIT = 100;
 const MIN_WAIT_TIMEOUT_MS = 100;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
 // Firecrawl Cloud validates both operations and feedback against this format.
@@ -613,6 +614,14 @@ export function registerJobRunTools(
     description:
       `Inspect a Firecrawl ${noun} by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).`,
     outputSchema: jobStatusOutputSchema,
+    // A page of jobs is smaller than a page of operations on one job.
+    transformInputSchema: isBatch
+      ? schema => ({
+          ...schema,
+          if: { required: ['jobId'] },
+          else: { properties: { limit: { maximum: MAX_LIST_LIMIT } } },
+        })
+      : undefined,
     parameters: z.object({
       jobId: z
         .string()
@@ -663,8 +672,8 @@ export function registerJobRunTools(
       } = args;
 
       if (!jobId) {
-        if (limit !== undefined && limit > 100) {
-          throw new UserError('limit must be at most 100 when listing recent jobs without a jobId.');
+        if (limit !== undefined && limit > MAX_LIST_LIMIT) {
+          throw new UserError(`limit must be at most ${MAX_LIST_LIMIT} when listing recent jobs without a jobId.`);
         }
         const data = await jobsRequest(api, session, origin, api.tools.path, {
           method: 'GET',

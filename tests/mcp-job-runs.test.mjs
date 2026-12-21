@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import test from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createFirecrawlMcpServer } from '../dist/server.js';
 import { getFreePort } from './helpers/exchange-mcp.mjs';
@@ -884,6 +885,32 @@ test('feedback and run validate the same handles regardless of tool names', asyn
     await assert.rejects(hosted.callTool({ name: 'firecrawl_feedback', arguments: feedback }), /opaque job_.*A URL is not a job ID/);
     await assert.rejects(custom.callTool({ name: 'firecrawl_feedback', arguments: { ...feedback, jobId: 'https:\/\/example.com' } }), /jobId for jobs feedback must be the opaque job_.*A URL is not a job ID/);
     assert.equal(api.seen.length, before);
+  }
+});
+
+test('Batch status schema and execution agree on list and single-job page limits', async t => {
+  const api = await startFakeJobsApi(t);
+  const client = await connect(t, api.url, undefined, { batchTools: 'both' });
+  const { tools } = await client.listTools();
+  const name = 'firecrawl_batch_status';
+  const schema = tools.find(tool => tool.name === name).inputSchema;
+  const validate = new AjvJsonSchemaValidator().getValidator(schema);
+  const jobId = 'job_0123456789abcdef01234567';
+  for (const [args, valid] of [
+    [{}, true],
+    [{ limit: 100 }, true],
+    [{ limit: 101 }, false],
+    [{ jobId, limit: 101 }, true],
+    [{ jobId, limit: 500 }, true],
+    [{ jobId, limit: 501 }, false],
+  ]) {
+    assert.equal(validate(args).valid, valid, JSON.stringify(args));
+    const before = api.seen.length;
+    const call = client.callTool({ name, arguments: args });
+    if (valid) assert.notEqual((await call).isError, true);
+    else if (args.jobId) await assert.rejects(call, /parameter validation failed/);
+    else assert.equal((await call).isError, true);
+    assert.equal(api.seen.length, before + Number(valid));
   }
 });
 

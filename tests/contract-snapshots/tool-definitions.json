@@ -2340,7 +2340,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_status@5b56244e85d4": {
+  "firecrawl_batch_status@b1862c5c3049": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -2390,6 +2390,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500
+        }
+      },
+      "if": {
+        "required": [
+          "jobId"
+        ]
+      },
+      "else": {
+        "properties": {
+          "limit": {
+            "maximum": 100
+          }
         }
       },
       "additionalProperties": false
@@ -5755,7 +5767,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@c990b2b143e5": {
+  "firecrawl_job_status@c37a190f3f83": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -5804,6 +5816,18 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500
+        }
+      },
+      "if": {
+        "required": [
+          "jobId"
+        ]
+      },
+      "else": {
+        "properties": {
+          "limit": {
+            "maximum": 100
+          }
         }
       },
       "additionalProperties": false
