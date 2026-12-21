@@ -21,6 +21,7 @@ import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError
 import { originHeaders, requestHarness, requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { structuredText, withStructured } from './tool-output';
+import { createCreatorRolloutCache, lruAdd, lruGet, lruHas, lruSet, OPT_IN_CACHE_SIZE } from './vault-cache.js';
 
 interface SessionData {
   firecrawlApiKey?: string;
@@ -1073,31 +1074,23 @@ function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined
 
 /**
  * The creator cohort of a session's caller, looked up within 300 ms and kept for 15 minutes.
- * An error or a timeout means control, retried after a minute. A stdio session is authenticated
- * once, so it keeps the cohort it opened with, matching the instructions it was sent.
+ * An error or a timeout means control, retried after a minute. `session_seen` is sent at most
+ * once per UTC day per caller. A stdio session is authenticated once, so it keeps the cohort
+ * it opened with, matching the instructions it was sent.
  */
 export function creatorRollout(api: VaultApiConfig): (session: SessionData | undefined) => Promise<CreatorCohort> {
-  const cache = new Map<string, { cohort: Promise<CreatorCohort>; until: number }>();
+  const cache = createCreatorRolloutCache({ ttlMs: ROLLOUT_TTL_MS, retryMs: ROLLOUT_RETRY_MS, maxEntries: OPT_IN_CACHE_SIZE });
   return (session) => {
     const key = optInKey(api, session);
-    const cached = cache.get(key);
-    if (cached && Date.now() < cached.until) return cached.cohort;
-    const entry = { cohort: Promise.resolve<CreatorCohort>('control'), until: Date.now() + ROLLOUT_TTL_MS };
-    entry.cohort = vaultClient(api, session, requestOrigin(undefined, session))('GET', '/rollout', { timeoutMs: ROLLOUT_BUDGET_MS }).then(
-      (body) => {
-        const rollout = isPlain(body.rollout) ? body.rollout : body;
-        sendCreatorEvents(api, session, [{ kind: 'session_seen' }]);
-        return rollout.cohort === 'treatment' ? 'treatment' : 'control';
-      },
-      () => {
-        entry.until = Date.now() + ROLLOUT_RETRY_MS;
-        return 'control';
-      }
+    return cache.get(
+      key,
+      () =>
+        vaultClient(api, session, requestOrigin(undefined, session))('GET', '/rollout', { timeoutMs: ROLLOUT_BUDGET_MS }).then((body) => {
+          const rollout = isPlain(body.rollout) ? body.rollout : body;
+          return rollout.cohort === 'treatment' ? 'treatment' : 'control';
+        }),
+      () => sendCreatorEvents(api, session, [{ kind: 'session_seen' }])
     );
-    cache.delete(key);
-    if (cache.size >= OPT_IN_CACHE_SIZE) cache.delete(cache.keys().next().value as string);
-    cache.set(key, entry);
-    return entry.cohort;
   };
 }
 
@@ -1106,7 +1099,6 @@ export function creatorRollout(api: VaultApiConfig): (session: SessionData | und
 type SettingsCache = Map<string, { optedIn: boolean; at: number }>;
 const OPT_IN_TTL_MS = 15 * 60_000;
 const MAX_MATCH_CHARS = 1_000;
-const OPT_IN_CACHE_SIZE = 1_000;
 
 /** One cache entry per caller, kept as a hash: its stable identity where the embedder gives one, else its credential. */
 function optInKey(api: VaultApiConfig, session: SessionData | undefined): string {
@@ -1115,8 +1107,7 @@ function optInKey(api: VaultApiConfig, session: SessionData | undefined): string
 }
 
 function rememberOptIn(cache: SettingsCache, key: string, optedIn: boolean): void {
-  if (cache.size >= OPT_IN_CACHE_SIZE) cache.delete(cache.keys().next().value as string);
-  cache.set(key, { optedIn, at: Date.now() });
+  lruSet(cache, key, { optedIn, at: Date.now() }, OPT_IN_CACHE_SIZE);
 }
 
 const optInOf = (body: Json): boolean => {
@@ -1126,8 +1117,11 @@ const optInOf = (body: Json): boolean => {
 
 /** Whether the team opted in to bounties, read once and then cached; undefined when the API cannot say. */
 async function contributionOptIn(request: VaultRequest, cache: SettingsCache, key: string, timeoutMs?: number): Promise<boolean | undefined> {
-  const cached = cache.get(key);
-  if (cached && Date.now() - cached.at < OPT_IN_TTL_MS) return cached.optedIn;
+  const cached = lruGet(cache, key);
+  if (cached) {
+    if (Date.now() - cached.at < OPT_IN_TTL_MS) return cached.optedIn;
+    cache.delete(key);
+  }
   const settings = await request('GET', '/contribution-settings', { timeoutMs }).catch(() => undefined);
   if (!settings) return undefined;
   const optedIn = optInOf(settings);
@@ -1647,9 +1641,11 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
           offersMade.delete(key);
           if (a.offerOutcome === 'made') {
             const now = Date.now();
-            for (const [other, at] of offersMade) if (now - at >= OFFER_WINDOW_MS) offersMade.delete(other);
-            if (offersMade.size >= OPT_IN_CACHE_SIZE) offersMade.delete(offersMade.keys().next().value as string);
-            offersMade.set(key, now);
+            for (const [other, at] of offersMade) {
+              if (now - at < OFFER_WINDOW_MS) break;
+              offersMade.delete(other);
+            }
+            lruSet(offersMade, key, now, OPT_IN_CACHE_SIZE);
           }
         }
         sendCreatorEvents(api, session, [
@@ -1666,7 +1662,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         });
         optedIn = isPlain(saved.settings) || saved.bountiesOptIn !== undefined ? optInOf(saved) : a.optIn;
         rememberOptIn(optInCache, key, optedIn);
-        optInAsked.add(key);
+        lruAdd(optInAsked, key, OPT_IN_CACHE_SIZE);
       } else {
         optedIn = await contributionOptIn(request, optInCache, key);
       }
@@ -1701,7 +1697,7 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
           bounties: optedIn && !a.context && bounties.length ? bounties.slice(0, 5).map((bounty) => bountySummary(bounty)) : undefined,
           bountyHint,
           suggestion: suggestionOf(themes),
-          optInQuestion: optedIn === false && a.optIn === undefined && !optInAsked.has(key) ? (optInAsked.add(key), OPT_IN_QUESTION) : undefined,
+          optInQuestion: optedIn === false && a.optIn === undefined && !lruHas(optInAsked, key) ? (lruAdd(optInAsked, key, OPT_IN_CACHE_SIZE), OPT_IN_QUESTION) : undefined,
           nextSteps: nextSteps.length ? nextSteps : undefined,
         })
       );
