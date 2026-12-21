@@ -1313,6 +1313,10 @@ test('primary search profile agent language satisfies metadata policy gates', as
   const tools = await listToolDefinitions(port, SEARCH_ENDPOINT, headers);
 
   assertAlexandriaMetadata(tools, initialize.instructions, { hosted: true, tools: 'dedicated' });
+  assert.ok(
+    (initialize.instructions ?? '').length <= 2048,
+    `search profile instructions are ${(initialize.instructions ?? '').length} chars (max 2048)`
+  );
   assertAgentMetadataPolicy(
     [initialize.instructions, ...tools.map((tool) => tool.description ?? '')],
     assert
