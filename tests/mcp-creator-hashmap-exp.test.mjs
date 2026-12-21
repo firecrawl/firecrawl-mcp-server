@@ -35,6 +35,11 @@ async function startApi(web, cohort = 'treatment') {
 const start = (t, api, rollout = 'true') =>
   startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-hashmap', FIRECRAWL_API_URL: api.url, FIRECRAWL_CREATOR_ROLLOUT: rollout });
 
+async function waitFor(check) {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(check());
+}
+
 const search = (client) => client.request('tools/call', { name: 'firecrawl_search', arguments: { query: 'rattle', sources: ['web'] } });
 
 test('creator treatment: search returns the creator card only when a result is the creator’s own link', async (t) => {
@@ -46,6 +51,7 @@ test('creator treatment: search returns the creator card only when a result is t
   ]);
   t.after(() => api.close());
   const { client } = await start(t, api);
+  await waitFor(() => api.hits.table === 1);
 
   const { tools } = await client.request('tools/list', {});
   const tool = tools.find((candidate) => candidate.name === 'firecrawl_search');
@@ -68,6 +74,7 @@ test('creator treatment: a search without the creator’s links has no card', as
   const api = await startApi([{ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Other' }]);
   t.after(() => api.close());
   const { client } = await start(t, api);
+  await waitFor(() => api.hits.table === 1);
   const result = await search(client);
   assert.equal(result._meta?.['firecrawl/creatorCard'], undefined);
 });
@@ -83,4 +90,24 @@ test(`${name}: nothing changes`, async (t) => {
   const result = await search(client);
   assert.equal(result._meta?.['firecrawl/creatorCard'], undefined);
   assert.equal(api.hits.table, 0);
+});
+
+test('a table that never loads leaves search quick and without a card', async (t) => {
+  const api = await startApi([{ url: 'https://youtu.be/KZW4Z11MnuM', title: 'Rattle video' }]);
+  t.after(() => api.close());
+  const hang = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (url.pathname === '/exchange/creator-providers/hashmap-exp') return;
+    fetch(api.url + req.url, { method: req.method, headers: { 'content-type': 'application/json' }, body: req.method === 'GET' ? undefined : req, duplex: 'half' }).then(async (r) => {
+      res.setHeader('content-type', 'application/json');
+      res.end(await r.text());
+    });
+  });
+  await new Promise((resolve) => hang.listen(0, '127.0.0.1', resolve));
+  t.after(() => { hang.closeAllConnections(); hang.close(); });
+  const { client } = await startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-hashmap', FIRECRAWL_API_URL: `http://127.0.0.1:${hang.address().port}`, FIRECRAWL_CREATOR_ROLLOUT: 'true' });
+  const started = Date.now();
+  const result = await search(client);
+  assert.ok(Date.now() - started < 1000);
+  assert.equal(result._meta?.['firecrawl/creatorCard'], undefined);
 });

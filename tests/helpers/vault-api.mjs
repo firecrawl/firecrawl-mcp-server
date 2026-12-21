@@ -168,7 +168,7 @@ export async function startFakeVaultApi(options = {}) {
     for await (const chunk of req) raw += chunk;
     const body = raw && (req.headers['content-type'] ?? '').includes('application/json') ? JSON.parse(raw) : undefined;
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-    // The rollout lookup and creator events are kept apart from requests: every session makes them.
+    // The rollout lookup, creator table and creator events are kept apart from requests: every session makes them.
     if (url.pathname === BASE + '/rollout' && req.method === 'GET') {
       rolloutLookups.push({ headers: req.headers });
       if (options.rolloutDelayMs) await new Promise((resolve) => setTimeout(resolve, options.rolloutDelayMs));
@@ -183,6 +183,10 @@ export async function startFakeVaultApi(options = {}) {
       events.push(...(body?.events ?? []));
       res.writeHead(200, { 'content-type': 'application/json' });
       return res.end(JSON.stringify({ success: true, recorded: body?.events?.length ?? 0 }));
+    }
+    if (url.pathname === BASE + '/hashmap-exp' && req.method === 'GET') {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Not found.' }));
     }
     requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, headers: req.headers });
     const json = (status, payload, headers = {}) => {

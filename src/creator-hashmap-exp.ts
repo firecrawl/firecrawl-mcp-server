@@ -141,12 +141,9 @@ export function creatorTableCache(apiUrl: string | undefined, fetcher: typeof fe
       }
     })());
   return {
-    /** Waits for the first load only; later refreshes run behind the cached copy. */
-    async get(): Promise<Table | undefined> {
-      if (Date.now() >= freshUntil) {
-        const pending = refresh();
-        if (!table) await pending;
-      }
+    /** The copy in memory, never waiting: a stale one refreshes in the background, a missing one means no card. */
+    get(): Table | undefined {
+      if (Date.now() >= freshUntil) void refresh();
       return table;
     },
   };

@@ -18,6 +18,10 @@ async function startFakeFeedApi(handler, { cohort = 'treatment' } = {}) {
       res.end(JSON.stringify({ success: true, rollout: { cohort } }));
       return;
     }
+    if (url.pathname === '/exchange/creator-providers/hashmap-exp') {
+      res.writeHead(404).end();
+      return;
+    }
     if (url.pathname === '/exchange/creator-providers/contribution-events') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ success: true }));

@@ -940,6 +940,8 @@ export function createFirecrawlMcpServer(
       if (referrer) session.clientReferrer = referrer;
       if (creatorCohort && !isLocalKeylessStartup() && hasCredential(session)) {
         session.creatorCohort = await creatorCohort(session);
+        // Starts loading the link table, so it is in memory by the first search.
+        if (session.creatorCohort === 'treatment') creatorTable?.get();
       }
       return session;
     });
@@ -2541,7 +2543,7 @@ Enumerate URLs indexed under one website through Firecrawl without fetching each
   if (creatorTable) server.addResource({ ...creatorCardResource, canAccess: (session) => creatorTreated(session as SessionData | undefined) });
   const searchMeta = { 'anthropic/alwaysLoad': true };
   const withCreatorCard = async (result: ContentResult, response: unknown, session?: SessionData): Promise<ContentResult> => {
-    const table = creatorTreated(session) ? await creatorTable?.get() : undefined;
+    const table = creatorTreated(session) ? creatorTable?.get() : undefined;
     const card = table && creatorCardFor(table, searchResultUrls(response));
     return card ? { ...result, _meta: { ...result._meta, [CREATOR_CARD_META_KEY]: card } } : result;
   };
