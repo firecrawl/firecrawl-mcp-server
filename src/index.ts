@@ -67,6 +67,9 @@ const options: FirecrawlMcpServerOptions = {
   creatorAlerts:
     process.env.FIRECRAWL_CREATOR_ALERTS_ENABLED === 'true' ||
     process.env.FIRECRAWL_CREATOR_ALERTS_ENABLED === '1',
+  creatorHashmapExp:
+    process.env.FIRECRAWL_CREATOR_HASHMAP_EXP === 'true' ||
+    process.env.FIRECRAWL_CREATOR_HASHMAP_EXP === '1',
   searchFeedback: !searchFeedbackDisabled,
   endpointFeedback: !endpointFeedbackDisabled,
   integration: process.env.FIRECRAWL_INTEGRATION,
