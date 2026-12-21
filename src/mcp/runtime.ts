@@ -192,6 +192,8 @@ export interface Tool<Auth> {
   outputSchema?: StandardSchemaV1;
   annotations?: { title?: string; [key: string]: unknown };
   _meta?: Record<string, unknown>;
+  /** The `_meta` listed for one session, in place of `_meta`. */
+  metaFor?: (auth: Auth | undefined) => Record<string, unknown> | undefined;
   canAccess?: (auth: Auth) => boolean;
   canList?: (auth: Auth) => boolean;
   beforeValidate?: (
@@ -667,7 +669,9 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           ...(outputSchemaOf(tool) && {
             outputSchema: strictJsonSchema(await toJsonSchema(outputSchemaOf(tool) as never)),
           }),
-          ...(tool._meta && { _meta: tool._meta }),
+          ...((tool.metaFor ? tool.metaFor(session) : tool._meta) && {
+            _meta: tool.metaFor ? tool.metaFor(session) : tool._meta,
+          }),
         }))
       );
       return { tools: toolList } as never;

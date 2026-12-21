@@ -53,7 +53,10 @@ test('creator alerts resource and tool stay disabled unless FIRECRAWL_CREATOR_AL
     FIRECRAWL_CREATOR_ROLLOUT: 'true',
     FIRECRAWL_CREATOR_ALERTS_ENABLED: '',
   });
-  assert.equal(Object.hasOwn(init.capabilities, 'resources'), false);
+  if (Object.hasOwn(init.capabilities, 'resources')) {
+    const { resources } = await client.request('resources/list', {});
+    assert.equal(resources.some((resource) => resource.uri === RESOURCE_URI), false);
+  }
   const { tools } = await client.request('tools/list', {});
   assert.equal(tools.some((tool) => tool.name === TOOL_NAME), false);
 });

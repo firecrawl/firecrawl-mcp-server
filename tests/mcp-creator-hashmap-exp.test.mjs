@@ -14,7 +14,7 @@ const TABLE = {
   },
 };
 
-async function startApi(web) {
+async function startApi(web, cohort = 'treatment') {
   const hits = { table: 0 };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -23,7 +23,7 @@ async function startApi(web) {
       hits.table += 1;
       return res.end(JSON.stringify(TABLE));
     }
-    if (url.pathname === '/exchange/creator-providers/rollout') return res.end(JSON.stringify({ success: true, rollout: { cohort: 'control' } }));
+    if (url.pathname === '/exchange/creator-providers/rollout') return res.end(JSON.stringify({ success: true, rollout: { cohort } }));
     if (url.pathname === '/v2/search') return res.end(JSON.stringify({ success: true, data: { web } }));
     res.statusCode = 404;
     res.end('{}');
@@ -32,12 +32,12 @@ async function startApi(web) {
   return { url: `http://127.0.0.1:${server.address().port}`, hits, close: () => new Promise((r) => server.close(r)) };
 }
 
-const start = (t, api, flag) =>
-  startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-hashmap', FIRECRAWL_API_URL: api.url, FIRECRAWL_CREATOR_HASHMAP_EXP: flag });
+const start = (t, api, rollout = 'true') =>
+  startStdio(t, { CLOUD_SERVICE: 'false', FIRECRAWL_API_KEY: 'fc-hashmap', FIRECRAWL_API_URL: api.url, FIRECRAWL_CREATOR_ROLLOUT: rollout });
 
 const search = (client) => client.request('tools/call', { name: 'firecrawl_search', arguments: { query: 'rattle', sources: ['web'] } });
 
-test('with the experiment on, search returns the creator card only when a result is the creator’s own link', async (t) => {
+test('creator treatment: search returns the creator card only when a result is the creator’s own link', async (t) => {
   const api = await startApi([
     { url: 'https://example.com/rattle', title: 'Rattle' },
     { url: 'https://youtu.be/KZW4Z11MnuM', title: 'Rattle video' },
@@ -45,7 +45,7 @@ test('with the experiment on, search returns the creator card only when a result
     { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Not theirs' },
   ]);
   t.after(() => api.close());
-  const { client } = await start(t, api, '1');
+  const { client } = await start(t, api);
 
   const { tools } = await client.request('tools/list', {});
   const tool = tools.find((candidate) => candidate.name === 'firecrawl_search');
@@ -64,18 +64,20 @@ test('with the experiment on, search returns the creator card only when a result
   assert.equal(api.hits.table, 1);
 });
 
-test('with the experiment on, a search without the creator’s links has no card', async (t) => {
+test('creator treatment: a search without the creator’s links has no card', async (t) => {
   const api = await startApi([{ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Other' }]);
   t.after(() => api.close());
-  const { client } = await start(t, api, '1');
+  const { client } = await start(t, api);
   const result = await search(client);
   assert.equal(result._meta?.['firecrawl/creatorCard'], undefined);
 });
 
-test('with the experiment off, nothing changes', async (t) => {
-  const api = await startApi([{ url: 'https://youtu.be/KZW4Z11MnuM', title: 'Rattle video' }]);
+for (const [name, cohort, rollout] of [['creator control', 'control', 'true'], ['rollout off', 'treatment', 'false']])
+test(`${name}: nothing changes`, async (t) => {
+  const api = await startApi([{ url: 'https://youtu.be/KZW4Z11MnuM', title: 'Rattle video' }], cohort);
   t.after(() => api.close());
-  const { client } = await start(t, api, '');
+  const { client } = await start(t, api, rollout);
+  await assert.rejects(client.request('resources/read', { uri: CARD_URI }));
   const { tools } = await client.request('tools/list', {});
   assert.equal(tools.find((tool) => tool.name === 'firecrawl_search')._meta.ui, undefined);
   const result = await search(client);

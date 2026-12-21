@@ -562,11 +562,6 @@ export interface FirecrawlMcpServerOptions {
    * `firecrawl_creator_alerts` read tool. Defaults to false.
    */
   creatorAlerts?: boolean;
-  /**
-   * Experiment: firecrawl_search adds a creator card (MCP Apps) when a result
-   * links to a verified creator's own content. Defaults to false.
-   */
-  creatorHashmapExp?: boolean;
   /** Register firecrawl_search_feedback. Defaults to true. */
   searchFeedback?: boolean;
   /** Register firecrawl_feedback. Defaults to true. */
@@ -847,7 +842,6 @@ export function createFirecrawlMcpServer(
     requireCredential: options.requireCredential ?? false,
     creatorRollout: options.creatorRollout ?? ((options.safeMode ?? false) || isFirecrawlCloudApiUrl(options.apiUrl)),
     creatorAlerts: options.creatorAlerts ?? false,
-    creatorHashmapExp: options.creatorHashmapExp ?? false,
     // A stdio server pointed at an API of its own, such as Firecrawl Local or
     // a self-hosted instance. That API may hold the account itself, so it is
     // the one to say who may use Alexandria. Never for HTTP, where each
@@ -2541,16 +2535,21 @@ Enumerate URLs indexed under one website through Firecrawl without fetching each
   });
 
   const searchFields = dedicatedAlexandria ? dedicatedSearchToolFields : searchToolBaseFields;
-  const creatorTable = config.creatorHashmapExp ? creatorTableCache(config.apiUrl) : undefined;
-  if (creatorTable) server.addResource(creatorCardResource);
-  const withCreatorCard = async (result: ContentResult, response: unknown): Promise<ContentResult> => {
-    const table = await creatorTable?.get();
+  // Creator cards follow the creator rollout: treatment sessions only.
+  const creatorTreated = (session?: SessionData) => session?.creatorCohort === 'treatment';
+  const creatorTable = creatorCohort ? creatorTableCache(config.apiUrl) : undefined;
+  if (creatorTable) server.addResource({ ...creatorCardResource, canAccess: (session) => creatorTreated(session as SessionData | undefined) });
+  const searchMeta = { 'anthropic/alwaysLoad': true };
+  const withCreatorCard = async (result: ContentResult, response: unknown, session?: SessionData): Promise<ContentResult> => {
+    const table = creatorTreated(session) ? await creatorTable?.get() : undefined;
     const card = table && creatorCardFor(table, searchResultUrls(response));
     return card ? { ...result, _meta: { ...result._meta, [CREATOR_CARD_META_KEY]: card } } : result;
   };
   const searchTool = {
     name: 'firecrawl_search',
-    _meta: { 'anthropic/alwaysLoad': true, ...(creatorTable ? creatorCardToolMeta : {}) },
+    _meta: searchMeta,
+    metaFor: (session: SessionData | undefined) =>
+      creatorTable && creatorTreated(session) ? { ...searchMeta, ...creatorCardToolMeta } : searchMeta,
     annotations: {
       title: 'Firecrawl web search',
       readOnlyHint: true, // Runs a web search and returns results; does not modify external sites.
@@ -2685,7 +2684,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         // Positions are still stamped: they identify a result regardless of auth.
         const keylessResponse = { ...(json ?? {}) };
         delete keylessResponse.id;
-        return withCreatorCard(searchResult(keylessResponse), keylessResponse);
+        return withCreatorCard(searchResult(keylessResponse), keylessResponse, session);
       }
       assertFormatOptions(
         (searchBody.scrapeOptions as Record<string, unknown> | undefined)?.formats
@@ -2704,7 +2703,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool, alexandriaTools });
-      return withCreatorCard(searchResult(httpRes?.data ?? {}, true), httpRes?.data);
+      return withCreatorCard(searchResult(httpRes?.data ?? {}, true), httpRes?.data, session);
     },
   } satisfies RegisteredTool;
   server.addTool(searchTool);
