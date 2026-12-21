@@ -27,4 +27,18 @@ test('every tool description fits the 2,048-character cap and keeps the routing 
   assert.match(byName.get('alexandria_library_search'), /^Send \{"command": "<shell command>"\}\. Find the task's data source first: [^]* `cat \/library\/skills\/search\/<words>` [^]*\. Explore the Alexandria library: Firecrawl's catalogue of data providers/);
   assert.match(byName.get('alexandria_library_search'), /read-only filesystem, using shell commands/);
   assert.match(byName.get('alexandria_library_read'), /^Run capabilities of Alexandria data providers/);
+
+  // Server instructions must also fit Claude Code's 2,048-character cap so specialized
+  // routing, library contract paths, and skills guidance are never silently truncated.
+  assert.ok(
+    init.instructions.length <= CAP,
+    `server instructions are ${init.instructions.length} chars (cap ${CAP})`
+  );
+  const head = init.instructions.slice(0, CAP);
+  assert.match(head, /firecrawl_developer_search/);
+  assert.match(head, /firecrawl_gov_search/);
+  assert.match(head, /firecrawl_research_\*/);
+  assert.match(head, /firecrawl_research_lookup_protein/);
+  assert.match(head, /\/library\/<category>\/<provider>\/<capability>\.md/);
+  assert.match(head, /firecrawl_save_skill/);
 });
