@@ -3225,13 +3225,15 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
   ): Promise<Record<string, unknown>> {
     const deadline = timeout === undefined ? Infinity : performance.now() + timeout * 1000;
     while (performance.now() < deadline) {
-      let waitMs = Math.max(1000, pollInterval * 1000);
+      // Node treats delays above the signed 32-bit timer limit as 1 ms.
+      let waitMs = Math.min(2_147_483_647, Math.max(1000, pollInterval * 1000));
       try {
         // Poll the first page only; result pages are read once the crawl ends.
         const res = await (client as any).http.get(
           `/v2/crawl/${encodeURIComponent(jobId)}`,
           originHeaders(origin)
         );
+        if (performance.now() >= deadline) break;
         if (
           ['completed', 'failed', 'cancelled'].includes(String(res?.data?.status ?? ''))
         ) {

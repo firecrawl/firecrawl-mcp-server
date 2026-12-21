@@ -11,7 +11,7 @@ import {
 
 const CRAWL_ID = 'crawl-1';
 
-async function startCrawlApi(startRefusal) {
+async function startCrawlApi(startRefusal, completionDelayMs = 0) {
   const requests = [];
   let statusReads = 0;
   const server = createServer(async (req, res) => {
@@ -31,6 +31,10 @@ async function startCrawlApi(startRefusal) {
     }
     if (req.url === `/v2/crawl/${CRAWL_ID}`) {
       statusReads += 1;
+      if (completionDelayMs) {
+        await new Promise((resolve) => setTimeout(resolve, completionDelayMs));
+        return json(200, { success: true, status: 'completed', data: [] });
+      }
       if (statusReads === 2) {
         return json(429, { success: false, error: 'Rate limit exceeded.', retry_after_seconds: 1 }, { 'retry-after': '1' });
       }
@@ -131,7 +135,15 @@ test('crawl stops polling at the requested wait timeout', async (t) => {
   const message = await callCrawl(t, api, { timeout: 0.25, pollInterval: 10 });
 
   assert.equal(message.result?.isError, true, JSON.stringify(message));
-  assert.match(message.result.content[0].text, /did not complete within 0\.25s/);
+  assert.match(message.result.content[0].text, /Crawl job crawl-1 did not complete within 0\.25s/);
   assert.equal(api.requests.filter(({ url }) => url === `/v2/crawl/${CRAWL_ID}`).length, 1);
   assert.equal(api.requests.filter(({ url }) => url.endsWith('?skip=1')).length, 0);
+});
+
+test('crawl rejects a completed status received after the deadline', async (t) => {
+  const api = await startCrawlApi(undefined, 400);
+  t.after(() => api.close());
+  const message = await callCrawl(t, api, { timeout: 0.25 });
+  assert.equal(message.result?.isError, true, JSON.stringify(message));
+  assert.match(message.result.content[0].text, /Crawl job crawl-1 did not complete within 0\.25s/);
 });
