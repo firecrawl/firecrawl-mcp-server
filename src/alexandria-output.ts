@@ -81,7 +81,14 @@ function previewItem(item: any, maxBytes: number) {
     type: Array.isArray(data) ? 'array' : data === null ? 'null' : typeof data,
   };
   const warned = Array.isArray(item.warnings) && item.warnings.length > 0;
-  const warnings = (limits: Limits) => (warned ? { warnings: clip(item.warnings, limits) } : {});
+  const warnings = (limits: Limits) => {
+    if (!warned) return {};
+    const kept = item.warnings.slice(0, limits.rows).map((warning: unknown) =>
+      isObject(warning) ? Object.fromEntries(Object.entries(warning).map(([key, value]) => [key, clip(value, limits, 6)])) : warning
+    );
+    const omitted = item.warnings.length - kept.length;
+    return { warnings: kept, ...(omitted > 0 ? { warningsOmitted: omitted } : {}) };
+  };
   const tightest = HEAD_LIMITS[HEAD_LIMITS.length - 1]!;
   const shape = {
     ...base,
