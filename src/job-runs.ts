@@ -500,6 +500,15 @@ export function registerJobRunTools(
     },
   });
 
+  // Both API ID patterns are anchored. Also accept the exact sentinel "new".
+  const runIdPattern = new RegExp(`^new$|${api.jobIdPattern.source}`);
+  const runIdError = `jobId must be an opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call (never an invented name or slug).`;
+  const runId = z.string().min(1);
+  // Publish the pattern for Batch while keeping the existing Jobs schema stable.
+  const runJobId = isBatch
+    ? runId.regex(runIdPattern, runIdError)
+    : runId.refine(value => runIdPattern.test(value), runIdError);
+
   register('run', {
     annotations: {
       title: `Run Firecrawl ${noun} operations`,
@@ -513,16 +522,9 @@ export function registerJobRunTools(
       `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${tools.create}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.`,
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
-      jobId: z
-        .string()
-        .min(1)
-        .refine(
-          (value) => value === 'new' || api.jobIdPattern.test(value),
-          `jobId must be an opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call (never an invented name or slug).`
-        )
-        .describe(
-          `Opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.`
-        ),
+      jobId: runJobId.describe(
+        `Opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.`
+      ),
       ops: z
         .array(jobOpSchema)
         .min(1)

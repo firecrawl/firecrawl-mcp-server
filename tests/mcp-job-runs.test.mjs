@@ -887,6 +887,35 @@ test('feedback and run validate the same handles regardless of tool names', asyn
   }
 });
 
+test('Batch run advertises the same IDs it accepts for cloud and custom APIs', async t => {
+  const api = await startFakeJobsApi(t);
+  for (const safeMode of [true, false]) {
+    const client = await connect(t, api.url, undefined, { batchTools: 'both', safeMode, creatorRollout: false });
+    const { tools } = await client.listTools();
+    const name = 'firecrawl_batch_run';
+    const field = tools.find(tool => tool.name === name).inputSchema.properties.jobId;
+    assert.equal(typeof field.pattern, 'string');
+    const pattern = new RegExp(field.pattern);
+    for (const [jobId, valid] of [
+      ['new', true],
+      ['job_0123456789abcdef', true],
+      ['job_01J9XYZ_abc-123', !safeMode],
+      ['job_123', !safeMode],
+      ['new-job', false],
+      ['renew', false],
+      ['xjob_0123456789abcdef', false],
+      ['job_0123456789abcdef/ops', false],
+    ]) {
+      assert.equal(pattern.test(jobId), valid, jobId);
+      const before = api.seen.length;
+      const call = client.callTool({ name, arguments: { jobId, ops: [{ op: 'search', query: 'example' }] } });
+      if (valid) assert.notEqual((await call).isError, true, jobId);
+      else await assert.rejects(call, /opaque job_/);
+      assert.equal(api.seen.length, before + Number(valid), jobId);
+    }
+  }
+});
+
 test('both families preserve the Jobs contract while clients approve Batch', async t => {
   const api = await startFakeJobsApi(t);
   const options = { batchTools: 'both' };
