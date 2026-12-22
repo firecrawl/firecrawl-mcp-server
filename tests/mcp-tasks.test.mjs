@@ -497,10 +497,13 @@ test('any server instance answers tasks/get and tasks/cancel for a task another 
     { markdown: 'page two' },
   ]);
 
-  result(await other.rpc('tasks/cancel', { taskId: crawl.taskId }));
+  api.state.crawl = 'scraping';
+  const runningCrawl = await callTool(starter, 'firecrawl_crawl', { url: 'https://example.com' });
+  assert.equal((await getTask(other, runningCrawl.taskId)).status, 'working');
+  result(await other.rpc('tasks/cancel', { taskId: runningCrawl.taskId }));
   assert.ok(
     api.requests.some((r) => r.method === 'DELETE' && r.url === `/v2/crawl/${CRAWL_ID}`),
-    'the other instance cancels the job through the API'
+    'the other instance cancels the running job through the API'
   );
 
   const { error } = await other.rpc('tasks/result', { taskId: crawl.taskId });

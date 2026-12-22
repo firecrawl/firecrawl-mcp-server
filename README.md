@@ -90,7 +90,7 @@ A fixed-scope search surface is also hosted at:
 https://mcp.firecrawl.dev/v2/mcp-search
 ```
 
-It exposes a fixed set of twelve tools: `firecrawl_search`, `firecrawl_developer_search`, `firecrawl_gov_search`, the four `firecrawl_research_*` paper tools, the two Alexandria tools `firecrawl_find_tools` and `firecrawl_scrape`, and the [enrich tools](#15b-enrich-tools) `people_company_search` and `people_company_enrich`, and the [jobs tool](#15c-jobs-tool-jobs_search) `jobs_search`. Its `firecrawl_search` fetches no page content.
+It exposes a fixed set of twelve tools: `firecrawl_search`, `firecrawl_developer_search`, `firecrawl_gov_search`, the four `firecrawl_research_*` paper tools, the two Alexandria tools `firecrawl_find_tools` and `firecrawl_scrape`, and the [enrich tools](#13b-enrich-tools) `people_company_search` and `people_company_enrich`, and the [jobs tool](#13c-jobs-tool-jobs_search) `jobs_search`. Its `firecrawl_search` fetches no page content.
 
 ### Running with npx
 
@@ -561,9 +561,9 @@ To get the full text of a few results in the same call, add `"scrapeOptions": { 
 
 Set `highlights` to `true` to request query-relevant highlights or `false` to keep the original search snippets. Omit it to use the API's default behavior.
 
-Add `"sources": ["alexandria"]` for semantic tool discovery in `data.tools`, optionally mixed with web/news/images. A query is required. Use `alexandria_library_search` to explore the whole library and read contracts (`firecrawl_find_tools` on the search-only endpoint); see [Alexandria Tools](#15-alexandria-tools).
+Add `"sources": ["alexandria"]` for semantic tool discovery in `data.tools`, optionally mixed with web/news/images. A query is required. Use `alexandria_library_search` to explore the whole library and read contracts (`firecrawl_find_tools` on the search-only endpoint); see [Alexandria Tools](#13-alexandria-tools).
 
-For scientific papers, see [Research Tools](#12-research-tools-firecrawl_research_): they search paper abstracts and full text, while `categories: ["research"]` here filters ordinary web results to research-affiliated websites.
+For scientific papers, see [Research Tools](#10-research-tools-firecrawl_research_): they search paper abstracts and full text, while `categories: ["research"]` here filters ordinary web results to research-affiliated websites.
 
 **Returns:**
 
@@ -962,7 +962,7 @@ Search an index built for coding agents. The index covers GitHub issues, merged 
 
 `firecrawl_search` with `categories: ["developer"]` searches the same index beside the web results. Use this tool instead when you want the matched passages, the `skills` filter, or no web results in the response. The search-only endpoint exposes both tools, and the same choice applies there.
 
-### 14b. Government Index Search Tool (`firecrawl_gov_search`)
+### 12b. Government Index Search Tool (`firecrawl_gov_search`)
 
 Search primary law and regulatory material from US federal, state, and local government sources: statutes, regulations, codes, court opinions, and other government publications.
 
@@ -1109,7 +1109,7 @@ for data is not consent, and no automatic acceptance or uncertain retries occur.
 No credits are charged for the blocked retrieval. After the admin confirms acceptance, call the same
 tool again with the identical payload and `requestId`.
 
-### 15b. Enrich Tools
+### 13b. Enrich Tools
 
 People and company search and enrichment over Alexandria's B2B data providers. Both tools are listed wherever the server has a credential: they are not listed in local keyless mode or to keyless sessions. The [search-only endpoint](#search-only-endpoint) includes them too. They need a Firecrawl credential (an API key or OAuth access) on a team with Alexandria access.
 
@@ -1152,7 +1152,7 @@ The response has `people` and `companies` lists with one entry per input, each w
 
 Both tools also accept, and drop, the `conversationId` and `objective` fields agents carry between Firecrawl tools.
 
-### 15c. Jobs Tool (`jobs_search`)
+### 13c. Jobs Tool (`jobs_search`)
 
 `jobs_search` finds job postings and tells whether a posting is still open. It is listed wherever the enrich tools are, the [search-only endpoint](#search-only-endpoint) included, and needs the same credential. It sends its input as a single request to Alexandria's jobs route, `firecrawl/jobs/auto`, which picks the mode and the providers:
 
@@ -1175,7 +1175,7 @@ Every row has the same fields: `title`, `company`, `company_domain`, `location`,
 
 The response also carries `mode`, `count`, `next_cursor`, `providers` (each provider call with its `status`, the rows it `returned` and `dropped`, and its `credits`), `credits`, `credits_pending`, `stopped` and `notes`; `employers` with `group_by`; and, for a company, `boards` (the boards read and what each covers) and `resolution` (how the board was found). When no board is found for a company, the rows come from job sites and `notes` says so. Against a Firecrawl API that does not serve the route yet, the tool fails with `jobs_search_unavailable`.
 
-### 15d. Shopping Tool (`shopping_search`)
+### 13d. Shopping Tool (`shopping_search`)
 
 `shopping_search` searches products across online stores and reads every store's offer on one product, through Alexandria's Firecrawl Shopping provider (`firecrawl-shopping`). It is listed wherever the enrich tools are, except the [search-only endpoint](#search-only-endpoint), and needs the same credential. Each call sends one request, and the input picks the capability:
 
@@ -1195,7 +1195,7 @@ A `product_token` call takes only `more_stores` and `next_page`; the search inpu
 
 The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged the provider's listed price, reported in `credits`; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
 
-### 15e. Alexandria Creator Tools (`firecrawl_alexandria_save`, `firecrawl_alexandria_status`, `firecrawl_alexandria_remix`, `firecrawl_creator_opportunities`)
+### 13e. Alexandria Creator Tools (`firecrawl_alexandria_save`, `firecrawl_alexandria_status`, `firecrawl_alexandria_remix`, `firecrawl_creator_opportunities`)
 
 An Alexandria space is a creator's own space in Alexandria: agents find its items, read them, and receive the creator's credit and usage policy with them. `firecrawl_alexandria_save` and `firecrawl_alexandria_status` let a creator save what they wrote, or made with their AI app, to Alexandria without leaving the conversation; `firecrawl_alexandria_remix` fetches anyone's published item for an agent to adapt. They, and `firecrawl_creator_opportunities`, are listed only for sessions with a credential in the creator treatment cohort (see [Creator rollout](#creator-rollout)), never on the [search-only endpoint](#search-only-endpoint).
 
