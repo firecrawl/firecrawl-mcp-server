@@ -1055,9 +1055,18 @@ test('batch-only removes even cached Jobs calls while keeping existing handles u
   const { tools } = await client.listTools();
   assert.doesNotMatch(JSON.stringify(tools), /firecrawl_job_/);
   assert.equal(tools.filter(tool => tool.name.startsWith('firecrawl_batch_')).length, 5);
-  await assert.rejects(client.callTool({ name: 'firecrawl_job_create', arguments: {} }), /Unknown tool/i);
-  assert.equal(api.seen.length, 0);
   const jobId = 'job_0123456789abcdef01234567';
+  const ops = [{ op: 'search', query: 'example' }];
+  for (const [name, args] of [
+    ['firecrawl_job_create', { ops }],
+    ['firecrawl_job_run', { jobId, ops }],
+    ['firecrawl_job_status', { jobId }],
+    ['firecrawl_job_export', { jobId, format: 'csv' }],
+    ['firecrawl_job_cancel', { jobId }],
+  ]) {
+    await assert.rejects(client.callTool({ name, arguments: args }), /Unknown tool/i, name);
+    assert.equal(api.seen.length, 0, name);
+  }
   const status = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId, includeData: true } });
   assert.equal(status.structuredContent.job.id, jobId);
   assert.equal(status.structuredContent.ops[0].data.markdown, '# Ready');
