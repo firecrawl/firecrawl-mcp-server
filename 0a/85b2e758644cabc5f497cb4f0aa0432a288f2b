@@ -1,0 +1,23 @@
+src/vault.ts
+  s_64afe6319752b8::t_7f90425139a7ee 1059-1061,1078-1080,1085-1091,1097
+tests/vault-cache.test.mjs
+  s_64afe6319752b8::t_7f90425139a7ee 232-274
+src/vault-cache.ts
+  s_64afe6319752b8::t_7f90425139a7ee 11-12,18-21,121-135,154,170,179,183,186,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "0a85b2e758644cabc5f497cb4f0aa0432a288f2b",
+  "prompts": {},
+  "sessions": {
+    "s_64afe6319752b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dee40d8e-df72-4928-837b-02be92a49339",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
