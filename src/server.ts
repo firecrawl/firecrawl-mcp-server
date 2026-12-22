@@ -4607,7 +4607,8 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
     hasCredential,
-    batchToolAvailable: serveBoth ? (name: string) => hooks.toolFilter?.(name) ?? true : undefined,
+    batchToolAvailable: (name: string) =>
+      (serveBoth || jobTools === BATCH_TOOLS) && (hooks.toolFilter?.(name) ?? true),
   };
   registerJobRunTools(server, { ...jobsApi, tools: jobTools, legacyAliases: useBatchAliases });
   if (serveBoth) {

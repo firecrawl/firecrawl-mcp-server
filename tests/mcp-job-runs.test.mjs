@@ -1012,10 +1012,6 @@ test('both mode filters each Batch tool independently and recommends only availa
       assert.equal(job.description.startsWith('Deprecated.'), available, job.name);
       assert.equal(job.description.includes(replacement), available, job.name);
     }
-    if (hidden === 'firecrawl_batch_create') {
-      const run = tools.find(tool => tool.name === 'firecrawl_batch_run');
-      assert.doesNotMatch(JSON.stringify(run), /firecrawl_batch_create/);
-    }
     const before = api.seen.length;
     await assert.rejects(client.callTool({ name: hidden, arguments: {} }), /Unknown tool/i);
     assert.equal(api.seen.length, before);
@@ -1024,6 +1020,33 @@ test('both mode filters each Batch tool independently and recommends only availa
     assert.equal(status.structuredContent.job.id, jobId);
     assert.equal(api.seen.at(-1).url, '/v2/batches/' + jobId + '?includeData=false');
   }
+});
+
+test('run descriptions and validation errors never suggest a filtered Batch create tool', async t => {
+  const api = await startFakeJobsApi(t);
+  for (const batchTools of ['both', 'batch-only']) {
+    const client = await connect(t, api.url, undefined, {
+      batchTools,
+      unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_create' },
+    });
+    const { tools } = await client.listTools();
+    const runNames = batchTools === 'both' ? ['firecrawl_batch_run', 'firecrawl_job_run'] : ['firecrawl_batch_run'];
+    for (const name of runNames) {
+      const run = tools.find(tool => tool.name === name);
+      assert.ok(run, name);
+      assert.doesNotMatch(run.description, /firecrawl_batch_create/);
+      assert.doesNotMatch(run.inputSchema.properties.jobId.description, /firecrawl_batch_create/);
+      await assert.rejects(
+        client.callTool({ name, arguments: { jobId: 'invalid', ops: [{ op: 'search', query: 'example' }] } }),
+        error => {
+          assert.match(error.message, /opaque job_/);
+          assert.doesNotMatch(error.message, /firecrawl_batch_create/);
+          return true;
+        }
+      );
+    }
+  }
+  assert.equal(api.seen.length, 0);
 });
 
 test('batch-only removes even cached Jobs calls while keeping existing handles usable', async t => {
