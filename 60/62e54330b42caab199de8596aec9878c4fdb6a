@@ -1,0 +1,27 @@
+CHANGELOG.md
+  s_64afe6319752b8::t_68fe7dc03ad52b 5-8
+src/vault-cache.ts
+  s_64afe6319752b8::t_f0c7e3f6e05538 98-102,188-192,196
+README.md
+  s_64afe6319752b8::t_68fe7dc03ad52b 1244
+src/vault.ts
+  s_64afe6319752b8::t_f0c7e3f6e05538 24,1091
+tests/vault-cache.test.mjs
+  s_64afe6319752b8::t_f0c7e3f6e05538 5,248,277-295,297-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.5.2",
+  "base_commit_sha": "6062e54330b42caab199de8596aec9878c4fdb6a",
+  "prompts": {},
+  "sessions": {
+    "s_64afe6319752b8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "dee40d8e-df72-4928-837b-02be92a49339",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Developers Digest <124798203+developersdigest@users.noreply.github.com>"
+    }
+  }
+}
