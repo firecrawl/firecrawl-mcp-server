@@ -35,7 +35,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/server": "2.5.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "firecrawl": "4.61.0",
     "hono": "^4.13.27",
     "xsschema": "^0.4.4",
@@ -72,8 +72,8 @@
   "homepage": "https://github.com/firecrawl/firecrawl-mcp-server#readme",
   "devDependencies": {
     "@eslint/js": "10.0.1",
-    "@modelcontextprotocol/client": "2.5.0",
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@types/node": "^24.19.5",
     "@typescript-eslint/eslint-plugin": "8.75.0",
     "@typescript-eslint/parser": "8.75.0",
