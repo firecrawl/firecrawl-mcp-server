@@ -378,11 +378,6 @@ function requestUrl(req: IncomingMessage): URL | undefined {
   }
 }
 
-function declaresExtension(request: ModernRequest, id: string): boolean {
-  const extensions = request.clientCapabilities.extensions;
-  return typeof extensions === 'object' && extensions !== null && Object.hasOwn(extensions, id);
-}
-
 function hostnameOf(url: string): string | undefined {
   try {
     return new URL(url).hostname.toLowerCase().replace(/\.$/, '') || undefined;
@@ -803,11 +798,8 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
                 `Tool '${name}' returned a '${value.resultType}' result, which needs protocol revision 2026-07-28.`
               );
             }
-            if (value.resultType === 'task' && !declaresExtension(modern, TASKS_EXTENSION)) {
-              throw new MissingRequiredClientCapabilityError({
-                requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
-              } as never);
-            }
+            // A task for a client that did not declare the extension is
+            // cancelled and refused by the SDK's TasksExtension.
             return value;
           }
           if (value === undefined || value === null) {
