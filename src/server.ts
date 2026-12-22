@@ -522,9 +522,10 @@ export interface FirecrawlMcpServerHooks {
 }
 
 export interface FirecrawlMcpServerOptions {
-  /** Opt into Batch names and /v2/batches once the host and API support them.
-   * Existing integrations keep Jobs until they upgrade. The CLI opts in. */
-  batchTools?: boolean;
+  /** Omitted or false keeps Jobs. True serves Batch with deprecated aliases (CLI).
+   * 'both' keeps Jobs callable and recommends each available Batch replacement.
+   * 'batch-only' removes Jobs, including cached aliases, after migration. */
+  batchTools?: boolean | 'both' | 'batch-only';
   /** Firecrawl API base URL. Unset targets the Firecrawl cloud. */
   apiUrl?: string;
   /** Credential used when a request does not carry one. */
@@ -2302,10 +2303,9 @@ export function createFirecrawlMcpServer(
     };
   }
 
-  // Use Batch only when the host opts in and its tool filter permits batch creation.
-  const jobTools = options.batchTools && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true)
-    ? BATCH_TOOLS
-    : JOB_TOOLS;
+  // Only the legacy boolean opt-in falls back to Jobs when Batch creation is filtered.
+  const useBatchAliases = options.batchTools === true && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true);
+  const jobTools = options.batchTools === 'batch-only' || useBatchAliases ? BATCH_TOOLS : JOB_TOOLS;
   const jobToolsAvailable =
     Boolean(
       config.apiKey ||
@@ -4306,13 +4306,20 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
   });
-  registerJobRunTools(server, {
+  // In both mode addTool applies the host filter to each name independently.
+  const serveBoth = options.batchTools === 'both';
+  const jobsApi = {
     jobIdPattern,
-    tools: jobTools,
     apiUrl: config.apiUrl,
     resolveOutbound,
     hasCredential,
-  });
+    batchToolAvailable: (name: string) =>
+      (serveBoth || jobTools === BATCH_TOOLS) && (hooks.toolFilter?.(name) ?? true),
+  };
+  registerJobRunTools(server, { ...jobsApi, tools: jobTools, legacyAliases: useBatchAliases });
+  if (serveBoth) {
+    registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
+  }
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
   registerGovTools(server, getClient);
