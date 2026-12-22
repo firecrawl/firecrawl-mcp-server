@@ -8,11 +8,19 @@ type RolloutCacheEntry = {
   cohort: RolloutCohort;
   until: number;
   ok: boolean;
+  /** When the API last gave this cohort; absent for a control no answer backs. */
+  answeredAt?: number;
 };
 
 export interface CreatorRolloutCacheOptions {
   ttlMs: number;
   retryMs: number;
+  /** The longest one caller waits; the lookup goes on and its answer is kept. Unset waits for it. */
+  waitMs?: number;
+  /** How long after the API gave it a cohort still stands in for a slow or failed lookup. */
+  staleMs?: number;
+  /** Whether an error is the API turning the caller away, which no earlier answer stands in for. */
+  isRefusal?: (error: unknown) => boolean;
   maxEntries?: number;
   maxSeenEntries?: number;
   now?: () => number;
@@ -87,6 +95,11 @@ function notify(fn: () => void): void {
   }
 }
 
+/** The API turned the caller away, or has no rollout: a definite answer, unlike an outage. */
+export function isRolloutRefusal(error: unknown): boolean {
+  return [401, 403, 404].includes((error as { status?: number } | undefined)?.status ?? 0);
+}
+
 /**
  * Bounded LRU cache for creator rollout cohort lookups with decoupled
  * per-UTC-day `session_seen` deduplication. Concurrent lookups for the same key
@@ -112,6 +125,21 @@ export function createCreatorRolloutCache(options: CreatorRolloutCacheOptions) {
     return true;
   }
 
+  /** The cohort to use while the API gives none: its last answer if recent enough, else control. */
+  function fallback(key: string, at: number): RolloutCohort {
+    const last = entries.get(key);
+    return last?.answeredAt !== undefined && at - last.answeredAt < (options.staleMs ?? 0) ? last.cohort : 'control';
+  }
+
+  function settledWithin(key: string, request: Promise<RolloutCohort>): Promise<RolloutCohort> {
+    if (options.waitMs === undefined) return request;
+    let timer: ReturnType<typeof setTimeout>;
+    const late = new Promise<RolloutCohort>((resolve) => {
+      timer = setTimeout(() => resolve(fallback(key, now())), options.waitMs);
+    });
+    return Promise.race([request, late]).finally(() => clearTimeout(timer));
+  }
+
   return {
     get(
       key: string,
@@ -130,7 +158,7 @@ export function createCreatorRolloutCache(options: CreatorRolloutCacheOptions) {
       }
 
       const pending = inflight.get(key);
-      if (pending) return pending;
+      if (pending) return settledWithin(key, pending);
 
       let loaded: Promise<RolloutCohort>;
       try {
@@ -146,26 +174,33 @@ export function createCreatorRolloutCache(options: CreatorRolloutCacheOptions) {
           lruSet(
             entries,
             key,
-            { cohort, until: doneAt + options.ttlMs, ok: true },
+            { cohort, until: doneAt + options.ttlMs, ok: true, answeredAt: doneAt },
             maxEntries
           );
           if (recordSessionSeen(key, utcDay(doneAt))) notify(onSessionSeen);
           return cohort;
         },
-        () => {
+        (error) => {
           inflight.delete(key);
+          if (options.isRefusal?.(error)) entries.delete(key);
           const doneAt = now();
+          const cohort = fallback(key, doneAt);
+          const answeredAt = entries.get(key)?.answeredAt;
+          const staleAt = (answeredAt ?? -Infinity) + (options.staleMs ?? 0);
+          const retryAt = doneAt + options.retryMs;
+          // An earlier answer still in use is not kept past its own limit.
+          const until = doneAt < staleAt ? Math.min(retryAt, staleAt) : retryAt;
           lruSet(
             entries,
             key,
-            { cohort: 'control', until: doneAt + options.retryMs, ok: false },
+            { cohort, until, ok: false, answeredAt },
             maxEntries
           );
-          return 'control' as const;
+          return cohort;
         }
       );
       inflight.set(key, request);
-      return request;
+      return settledWithin(key, request);
     },
     get size(): number {
       return entries.size;

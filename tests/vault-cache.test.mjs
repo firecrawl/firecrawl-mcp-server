@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createCreatorRolloutCache,
+  isRolloutRefusal,
   lruAdd,
   lruGet,
   lruHas,
@@ -227,6 +228,87 @@ test('failed lookups do not emit session_seen, retry after retryMs, and preserve
   assert.equal(await cache.get('team-err', load, onSeen), 'treatment');
   assert.equal(lookups, 4);
   assert.equal(seen, 1);
+});
+
+test('a lookup slower than waitMs is control for its caller, and its answer serves the next one', async () => {
+  const cache = createCreatorRolloutCache({ ttlMs: 15 * 60_000, retryMs: 60_000, waitMs: 20 });
+  let answer;
+  let lookups = 0;
+  let seen = 0;
+  const load = () => {
+    lookups += 1;
+    return new Promise((resolve) => {
+      answer = resolve;
+    });
+  };
+  const get = () => cache.get('team-slow', load, () => { seen += 1; });
+  assert.equal(await get(), 'control');
+  assert.equal(await get(), 'control', 'a caller during the same lookup waits no longer');
+  answer('treatment');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(await get(), 'treatment');
+  assert.equal(lookups, 1);
+  assert.equal(seen, 1);
+});
+
+test('the last answer stands in for a slow or failed refresh until staleMs', async () => {
+  const clock = fakeClock();
+  const cache = createCreatorRolloutCache({ ttlMs: 15 * 60_000, retryMs: 60_000, waitMs: 20, staleMs: 60 * 60_000, now: clock.now });
+  const seen = () => {};
+  assert.equal(await cache.get('team', async () => 'treatment', seen), 'treatment');
+  clock.advance(16 * 60_000);
+  let fail;
+  const slow = () => new Promise((_, reject) => { fail = reject; });
+  assert.equal(await cache.get('team', slow, seen), 'treatment', 'a slow refresh');
+  fail(new Error('timeout'));
+  await new Promise((resolve) => setImmediate(resolve));
+  const failing = async () => { throw new Error('down'); };
+  assert.equal(await cache.get('team', failing, seen), 'treatment', 'the failed refresh, kept for retryMs');
+  clock.advance(2 * 60_000);
+  assert.equal(await cache.get('team', failing, seen), 'treatment', 'a second failure');
+  clock.advance(60 * 60_000);
+  assert.equal(await cache.get('team', failing, seen), 'control', 'an answer older than staleMs');
+  clock.advance(2 * 60_000);
+  assert.equal(await cache.get('team', async () => 'control', seen), 'control');
+  clock.advance(16 * 60_000);
+  assert.equal(await cache.get('team', failing, seen), 'control', 'a control answer stands in as control');
+});
+
+for (const status of [401, 403, 404]) {
+  test(`a ${status} drops the last answer, and a later outage does not bring it back`, async () => {
+    const clock = fakeClock();
+    const cache = createCreatorRolloutCache({
+      ttlMs: 15 * 60_000,
+      retryMs: 60_000,
+      staleMs: 60 * 60_000,
+      isRefusal: isRolloutRefusal,
+      now: clock.now,
+    });
+    const get = (load) => cache.get('team', load, () => {});
+    const failWith = (code) => async () => { throw Object.assign(new Error('no'), { status: code }); };
+    assert.equal(await get(async () => 'treatment'), 'treatment');
+    clock.advance(16 * 60_000);
+    assert.equal(await get(failWith(503)), 'treatment');
+    clock.advance(2 * 60_000);
+    assert.equal(await get(failWith(status)), 'control');
+    clock.advance(2 * 60_000);
+    assert.equal(await get(failWith(503)), 'control');
+  });
+}
+
+test('an earlier answer is not kept past staleMs by a long retry', async () => {
+  const clock = fakeClock();
+  const cache = createCreatorRolloutCache({ ttlMs: 1_000, retryMs: 60_000, staleMs: 5_000, now: clock.now });
+  let lookups = 0;
+  const failing = async () => { lookups += 1; throw new Error('down'); };
+  await cache.get('team', async () => 'treatment', () => {});
+  clock.advance(2_000);
+  assert.equal(await cache.get('team', failing, () => {}), 'treatment');
+  clock.advance(3_000);
+  assert.equal(await cache.get('team', failing, () => {}), 'control');
+  clock.advance(59_000);
+  assert.equal(await cache.get('team', failing, () => {}), 'control');
+  assert.equal(lookups, 2, 'without an answer to use, retryMs holds');
 });
 
 test('concurrent lookups for the same key share one upstream load and emit session_seen once', async () => {
