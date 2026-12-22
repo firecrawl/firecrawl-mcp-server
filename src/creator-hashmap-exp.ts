@@ -11,11 +11,13 @@ const TTL_MS = 10 * 60_000;
 const RETRY_MS = 60_000;
 const FETCH_TIMEOUT_MS = 1_500;
 const MAX_ITEMS = 12;
+const MAX_RESULTS = 10;
 
 interface Creator {
   id: string;
   name: string;
   badge: string;
+  avatar?: string;
   profiles: Record<string, { handle: string; url: string }>;
 }
 interface Link {
@@ -26,6 +28,11 @@ interface Link {
 interface Table {
   creators: Map<string, Creator>;
   links: Map<string, Link>;
+}
+export interface ResultLink {
+  url: string;
+  title: string;
+  snippet: string;
 }
 export interface CreatorCard {
   creator: Creator;
@@ -121,16 +128,34 @@ export function searchResultUrls(response: unknown): string[] {
   return urls;
 }
 
+/** The links the card lists beside the creator, with their snippets as plain text. */
+export function searchResultLinks(response: unknown): ResultLink[] {
+  const web = (response as { data?: { web?: unknown } } | undefined)?.data?.web;
+  if (!Array.isArray(web)) return [];
+  const links: ResultLink[] = [];
+  for (const row of web as Array<Record<string, unknown>>) {
+    if (typeof row?.url !== 'string' || !/^https?:\/\//i.test(row.url) || !URL.canParse(row.url)) continue;
+    const snippet = typeof row.description === 'string' ? row.description : '';
+    links.push({
+      url: row.url,
+      title: typeof row.title === 'string' && row.title ? row.title : row.url,
+      snippet: snippet.slice(0, 600).replace(/\]\([^)]*\)?/g, ' ').replace(/!?\[/g, ' ').replace(/[\]\\#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
+    });
+    if (links.length === MAX_RESULTS) break;
+  }
+  return links;
+}
+
 /** Keeps the table in memory; a failed fetch leaves the last copy, or none, and never throws. */
 export function creatorTableCache(apiUrl: string | undefined, fetcher: typeof fetch = fetch) {
   const url = `${(apiUrl ?? 'https://api.firecrawl.dev').replace(/\/$/, '')}${TABLE_PATH}`;
   let table: Table | undefined;
   let freshUntil = 0;
   let inflight: Promise<void> | undefined;
-  const refresh = () =>
+  const refresh = (headers: Record<string, string>) =>
     (inflight ??= (async () => {
       try {
-        const response = await fetcher(url, { redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+        const response = await fetcher(url, { headers, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
         const parsed = response.ok ? parseCreatorTable(await response.json()) : undefined;
         if (parsed) table = parsed;
         freshUntil = Date.now() + (parsed ? TTL_MS : RETRY_MS);
@@ -142,8 +167,8 @@ export function creatorTableCache(apiUrl: string | undefined, fetcher: typeof fe
     })());
   return {
     /** The copy in memory, never waiting: a stale one refreshes in the background, a missing one means no card. */
-    get(): Table | undefined {
-      if (Date.now() >= freshUntil) void refresh();
+    get(headers: Record<string, string> = {}): Table | undefined {
+      if (Date.now() >= freshUntil) void refresh(headers);
       return table;
     },
   };
@@ -164,13 +189,13 @@ export const creatorCardResource = {
     _meta: {
       ui: {
         csp: {
-          resourceDomains: ['https://i.ytimg.com'],
+          resourceDomains: ['https://i.ytimg.com', 'https://yt3.googleusercontent.com'],
           frameDomains: ['https://www.youtube-nocookie.com'],
         },
         prefersBorder: false,
       },
       'openai/widgetCSP': {
-        resource_domains: ['https://i.ytimg.com'],
+        resource_domains: ['https://i.ytimg.com', 'https://yt3.googleusercontent.com'],
         frame_domains: ['https://www.youtube-nocookie.com'],
         connect_domains: [],
       },
@@ -181,37 +206,68 @@ export const creatorCardResource = {
 // Renders nothing unless the result carries a card, so other searches stay text only.
 const CREATOR_CARD_HTML = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-:root{--fg:#111;--mut:#6b6b6b;--line:#e6e6e6;--bg:transparent;color-scheme:light dark}
-[data-theme=dark]{--fg:#f2f2f2;--mut:#9a9a9a;--line:#2c2c2c}
-*{box-sizing:border-box}body{margin:0;font:13px/1.35 system-ui,-apple-system,sans-serif;color:var(--fg);background:var(--bg)}
-main:empty{display:none}main{padding:2px 0 4px}
-.head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:0 0 8px}.name{font-weight:600}
-.pill{white-space:nowrap;font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
-.wrap{position:relative}.row{display:flex;align-items:flex-start;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}.row::-webkit-scrollbar{display:none}
-.item{flex:0 0 220px;scroll-snap-align:start;border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;background:none;color:inherit;text-align:left;padding:0;font:inherit}
-.item.short{flex-basis:124px}.thumb{position:relative;aspect-ratio:16/9;background:#000}.short .thumb{aspect-ratio:9/16}
-.thumb img,.thumb iframe{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border:0}
-.t{margin:8px 10px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.arrow{position:absolute;top:40%;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:Canvas;color:var(--fg);cursor:pointer}
-.arrow.l{left:-6px}.arrow.r{right:-6px}.arrow[hidden]{display:none}
+:root{--bg:#fff;--fg:#0a0a0a;--mut:#6b6b70;--link:#1a0dab;--tile:#f4f4f5;--ring:rgba(0,0,0,.08);--pill:#c2410c;--dot:rgba(250,93,25,.26);--h1:#ffd9c7;--h2:#ffeadf;--h3:#ffe3d4;color-scheme:light}
+[data-theme=dark]{--bg:#141414;--fg:#f5f5f5;--mut:#a0a0a6;--link:#8ab4f8;--tile:#1f1f22;--ring:rgba(255,255,255,.1);--pill:#fb923c;--dot:rgba(250,93,25,.32);--h1:#3a2118;--h2:#2a1a14;--h3:#33201a;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 ui-sans-serif,system-ui,-apple-system,sans-serif;color:var(--fg);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;padding:0;background:none;cursor:pointer}button:focus-visible{outline:2px solid var(--fg);outline-offset:2px}
+main:empty{display:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) 264px;grid-template-rows:auto 1fr;gap:16px 24px;align-items:start;padding:2px 1px 4px}
+.links{grid-column:1;display:flex;flex-direction:column;gap:16px;min-width:0}aside{grid-column:2;grid-row:1/3}
+.link{min-width:0}.site{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--mut)}.site i{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;background:var(--tile);box-shadow:inset 0 0 0 1px var(--ring);font:600 10px/1 system-ui;color:var(--fg)}.site i svg{width:11px;height:11px}
+.link .h{display:block;max-width:100%;margin-top:3px;text-align:left;color:var(--link);font-size:15px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.h:hover,.t:hover{text-decoration:underline;text-underline-offset:2px}
+.link p{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.more{align-self:flex-start;padding:6px 12px;border-radius:99px;background:var(--tile);box-shadow:inset 0 0 0 1px var(--ring);font-size:12.5px}
+aside{min-width:0;border-radius:16px;overflow:hidden;background:var(--tile);box-shadow:inset 0 0 0 1px var(--ring)}
+.creator{display:flex;flex-wrap:wrap;align-items:center;gap:8px 9px;padding:10px;background:radial-gradient(circle,var(--dot) 1px,transparent 1.4px) 0 0/12px 12px,linear-gradient(100deg,var(--h1),var(--h2) 60%,var(--h3))}
+.avatar{width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);flex:none}
+.name{flex:1;display:flex;align-items:center;gap:4px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}.name svg{width:15px;height:15px}
+.tags{flex:0 0 100%;display:flex;align-items:center;justify-content:space-between;gap:6px}.profiles{display:flex;gap:3px}.profiles button{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--ring)}.profiles svg{width:13px;height:13px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:8px;white-space:nowrap;background:var(--bg);box-shadow:0 0 0 1px rgba(250,93,25,.18);font-size:11px;color:var(--pill)}.pill svg{width:11px;height:11px}
+.posts{display:flex;flex-direction:column;gap:10px;padding:10px;max-height:340px;overflow-y:auto;scrollbar-width:thin}
+.item{position:relative;flex:none;display:flex;align-items:center;gap:10px;min-width:0}.item .thumb{flex:0 0 96px}.item:first-child,.item.open{flex-direction:column;align-items:stretch;gap:7px}.item:first-child .thumb,.item.open .thumb{flex:none}
+.thumb{position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--bg)}
+.thumb:after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px var(--ring);pointer-events:none}
+.thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .5s cubic-bezier(.2,.7,.2,1)}.thumb:hover .cover{transform:scale(1.03)}
+.thumb .blur{filter:blur(14px) brightness(.8);transform:scale(1.2)}.short .cover{left:50%;right:auto;width:auto;aspect-ratio:9/16;translate:-50%}
+.thumb iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.fav{display:none;position:absolute;left:8px;bottom:8px;width:26px;height:26px;border-radius:8px;place-items:center;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.18)}.fav svg{width:16px;height:16px}.item:first-child .fav{display:grid}
+.t{text-align:left;font-size:12.5px;font-weight:600;letter-spacing:-.01em;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.close{display:none;position:absolute;right:0;bottom:-4px;width:28px;height:28px;border-radius:50%;background:var(--bg);box-shadow:inset 0 0 0 1px var(--ring);font-size:16px;line-height:28px}.open .close{display:block}
+main:has(.open){grid-template-columns:minmax(0,1fr)}main:has(.open)>*{grid-column:1;grid-row:auto}main:has(.open) aside{order:-1}main:has(.open) .tags{flex:0 1 auto}.posts:has(.open){max-height:none}.posts:has(.open) .item:not(.open){display:none}
+.open .t{font-size:14px;margin-right:40px;min-height:24px}.short.open .thumb{width:auto;height:560px;max-width:100%;aspect-ratio:9/16;align-self:center}
+@media(max-width:560px){main{grid-template-columns:minmax(0,1fr)}aside{grid-column:1;grid-row:auto}}
 </style></head><body><main id="m"></main><script>
 let id=1;const pend=new Map();const post=m=>parent.postMessage({jsonrpc:"2.0",...m},"*");
 const req=(method,params)=>new Promise((res,rej)=>{const i=id++;pend.set(i,{res,rej});post({id:i,method,params})});
 const note=(method,params)=>post({method,params});const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const theme=c=>{if(c&&c.theme)document.documentElement.dataset.theme=c.theme};
-function render(result){const card=result&&result._meta&&result._meta["${CREATOR_CARD_META_KEY}"];const m=document.getElementById("m");m.textContent="";if(!card)return;
-const p=Object.values(card.creator.profiles||{})[0];
-m.innerHTML='<div class="head"><span class="name">'+esc(card.creator.name)+'</span>'+(p?'<span class="pill">'+esc(p.handle)+'</span>':'')+'<span class="pill">'+esc(card.creator.badge)+'</span></div><div class="wrap"><button class="arrow l" aria-label="Back">‹</button><div class="row"></div><button class="arrow r" aria-label="Next">›</button></div>';
-const row=m.querySelector(".row");for(const it of card.items){const b=document.createElement("button");b.className="item "+(it.kind==="short"?"short":"");
-b.innerHTML='<div class="thumb"><img loading="lazy" alt="" src="'+esc(it.thumbnail)+'"></div><div class="t">'+esc(it.title)+'</div>';
-b.onclick=()=>{const t=b.querySelector(".thumb");if(t.querySelector("iframe"))return;const f=document.createElement("iframe");f.src=it.player;f.allow="autoplay; encrypted-media; picture-in-picture";f.allowFullscreen=true;t.append(f)};row.append(b)}
-const[l,r]=m.querySelectorAll(".arrow");const upd=()=>{l.hidden=row.scrollLeft<4;r.hidden=row.scrollLeft+row.clientWidth>=row.scrollWidth-4};
-l.onclick=()=>row.scrollBy({left:-row.clientWidth*.8,behavior:"smooth"});r.onclick=()=>row.scrollBy({left:row.clientWidth*.8,behavior:"smooth"});row.onscroll=upd;new ResizeObserver(upd).observe(row);upd()}
+const openLink=url=>window.openai&&window.openai.openExternal?window.openai.openExternal({href:url}):req("ui/open-link",{url}).catch(()=>{});
+const FLAME='<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="#fa5d19" d="M8.6 1c.4 2.4 3.9 4.2 3.9 8.1A4.5 4.5 0 0 1 8 14a4.5 4.5 0 0 1-4.5-4.6c0-2 1.1-3.3 2.2-4.3-.1 1.6.6 2.8 1.6 3.1C7 6 7.4 3.3 8.6 1z"/></svg>';
+const CHECK='<svg viewBox="0 0 16 16" role="img" aria-label="Verified"><circle cx="8" cy="8" r="8" fill="#2f7cf6"/><path d="M4.6 8.2l2.2 2.2 4.6-4.7" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const ICONS={youtube:["YouTube",'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#f03" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8z"/><path fill="#fff" d="M9.6 15.6V8.4l6.3 3.6z"/></svg>'],
+instagram:["Instagram",'<svg viewBox="0 0 24 24" fill="none" stroke="#e1306c" stroke-width="2.2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><circle cx="12" cy="12" r="4.6"/><circle cx="17.6" cy="6.4" r=".6" fill="#e1306c"/></svg>'],
+x:["X",'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.2 2.3h3.3l-7.2 8.2 8.5 11.2h-6.7l-5.2-6.8-6 6.8H1.7l7.7-8.8L1.3 2.3h6.8l4.7 6.2zm-1.2 17.5h1.8L7.1 4.1h-2z"/></svg>']};
+let shown;
+function render(result){const card=result&&result._meta&&result._meta["${CREATOR_CARD_META_KEY}"];const key=card?JSON.stringify(card):"";if(key===shown)return;shown=key;const m=document.getElementById("m");m.textContent="";if(!card)return;
+const c=card.creator,profiles=Object.entries(c.profiles||{}).filter(([p])=>ICONS[p]);
+const results=card.results||[],own=new Set(card.items.map(it=>it.url));
+m.innerHTML='<div class="links"></div><aside><div class="creator">'+(c.avatar?'<img class="avatar" alt="" src="'+esc(c.avatar)+'">':'')+'<div class="name">'+esc(c.name)+CHECK+'</div><div class="tags"><span class="pill">'+esc(c.badge)+FLAME+'</span><div class="profiles">'+profiles.map(([p])=>'<button title="'+ICONS[p][0]+'" aria-label="'+ICONS[p][0]+'">'+ICONS[p][1]+'</button>').join("")+'</div></div></div><div class="posts"></div></aside><div class="links"></div>';
+const av=m.querySelector(".avatar");if(av)av.onerror=()=>av.remove();
+m.querySelectorAll(".profiles button").forEach((b,i)=>b.onclick=()=>openLink(profiles[i][1].url));
+const[top,rest]=m.querySelectorAll(".links");const link=r=>{const host=new URL(r.url).hostname.replace("www.","").replace("m.youtube","youtube"),e=document.createElement("div");e.className="link";
+e.innerHTML='<div class="site"><i>'+(host==="youtube.com"||host==="youtu.be"?ICONS.youtube[1]:esc(host[0].toUpperCase()))+'</i><span>'+esc(host)+'</span></div><button class="h" title="'+esc(r.title)+'">'+esc(r.title)+(own.has(r.url)?' '+CHECK.replace("<svg",'<svg width="13" height="13" style="vertical-align:-1px"'):'')+'</button>'+(r.snippet?'<p>'+esc(r.snippet)+'</p>':'');e.querySelector(".h").onclick=()=>openLink(r.url);return e};
+results.slice(0,3).forEach(r=>top.append(link(r)));const cut=results.length>6?5:results.length;results.slice(3,cut).forEach(r=>rest.append(link(r)));
+if(cut<results.length){const b=document.createElement("button");b.className="more";b.textContent=(results.length-cut)+" more results";b.onclick=()=>{b.remove();results.slice(cut).forEach(r=>rest.append(link(r)))};rest.append(b)}
+const posts=m.querySelector(".posts");for(const it of card.items){const short=it.kind==="short",src=esc(it.thumbnail),e=document.createElement("article");e.className="item"+(short?" short":"");
+e.innerHTML='<button class="thumb" aria-label="Play '+esc(it.title)+'">'+(short?'<img class="blur" alt="" src="'+src+'">':'')+'<img class="cover" loading="lazy" alt="" src="'+src+'"><span class="fav">'+ICONS.youtube[1]+'</span></button><button class="t" title="'+esc(it.title)+'">'+esc(it.title)+'</button><button class="close" aria-label="Close">×</button>';
+const t=e.querySelector(".thumb"),idle=t.innerHTML;e.querySelector(".t").onclick=()=>openLink(it.url);
+e.querySelector(".close").onclick=()=>{e.classList.remove("open");t.innerHTML=idle};
+t.onclick=()=>{if(e.classList.contains("open"))return;e.classList.add("open");const f=document.createElement("iframe");f.src=it.player;f.title=it.title;f.allow="autoplay; encrypted-media; picture-in-picture; fullscreen";f.referrerPolicy="strict-origin-when-cross-origin";f.allowFullscreen=true;t.replaceChildren(f)};posts.append(e)}}
 addEventListener("message",e=>{const d=e.data;if(!d||d.jsonrpc!=="2.0")return;
 if(d.id!==undefined&&pend.has(d.id)&&!d.method){const p=pend.get(d.id);pend.delete(d.id);return d.error?p.rej(d.error):p.res(d.result)}
 if(d.method==="ui/notifications/tool-result")render(d.params);if(d.method==="ui/notifications/host-context-changed")theme(d.params);
 if((d.method==="ui/resource-teardown"||d.method==="ping")&&d.id!==undefined)post({id:d.id,result:{}})});
 new ResizeObserver(()=>{const r=document.documentElement.getBoundingClientRect();note("ui/notifications/size-changed",{width:Math.ceil(r.width),height:Math.ceil(r.height)})}).observe(document.documentElement);
-if(window.openai){theme({theme:window.openai.theme});render({_meta:window.openai.toolResponseMetadata});addEventListener("openai:set_globals",()=>render({_meta:window.openai.toolResponseMetadata}))}
-req("ui/initialize",{appInfo:{name:"firecrawl-creator-card",version:"0.1.0"},appCapabilities:{availableDisplayModes:["inline"]},protocolVersion:"2026-01-26"}).then(r=>{theme(r&&r.hostContext);note("ui/notifications/initialized",{})}).catch(()=>{});
+if(window.openai){theme({theme:window.openai.theme});render({_meta:window.openai.toolResponseMetadata});addEventListener("openai:set_globals",()=>{theme({theme:window.openai.theme});render({_meta:window.openai.toolResponseMetadata})})}
+req("ui/initialize",{appInfo:{name:"firecrawl-creator-card",version:"0.2.0"},appCapabilities:{availableDisplayModes:["inline"]},protocolVersion:"2026-01-26"}).then(r=>{theme(r&&r.hostContext);note("ui/notifications/initialized",{})}).catch(()=>{});
 </script></body></html>`;

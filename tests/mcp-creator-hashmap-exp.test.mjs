@@ -21,6 +21,10 @@ async function startApi(web, cohort = 'treatment') {
     res.setHeader('content-type', 'application/json');
     if (url.pathname === '/exchange/creator-providers/hashmap-exp') {
       hits.table += 1;
+      if (req.headers.authorization !== 'Bearer fc-hashmap') {
+        res.statusCode = 401;
+        return res.end('{}');
+      }
       return res.end(JSON.stringify(TABLE));
     }
     if (url.pathname === '/exchange/creator-providers/rollout') return res.end(JSON.stringify({ success: true, rollout: { cohort } }));
@@ -44,7 +48,7 @@ const search = (client) => client.request('tools/call', { name: 'firecrawl_searc
 
 test('creator treatment: search returns the creator card only when a result is the creator’s own link', async (t) => {
   const api = await startApi([
-    { url: 'https://example.com/rattle', title: 'Rattle' },
+    { url: 'https://example.com/rattle', title: 'Rattle', description: '# Rattle [docs](https://example.com/docs) are out!' },
     { url: 'https://youtu.be/KZW4Z11MnuM', title: 'Rattle video' },
     { url: 'https://www.youtube.com/shorts/EUt1ueOLQQw', title: 'Rattle short' },
     { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Not theirs' },
@@ -64,7 +68,10 @@ test('creator treatment: search returns the creator card only when a result is t
   const card = result._meta['firecrawl/creatorCard'];
   assert.equal(card.creator.name, 'Developers Digest');
   assert.deepEqual(card.items.map((item) => [item.key, item.kind]), [['youtube:KZW4Z11MnuM', 'video'], ['youtube:EUt1ueOLQQw', 'short']]);
+  assert.equal(card.results.length, 4);
+  assert.deepEqual(card.results[0], { url: 'https://example.com/rattle', title: 'Rattle', snippet: 'Rattle docs are out!' });
   assert.equal(JSON.stringify(result.content).includes('creatorCard'), false);
+  assert.ok(JSON.stringify(result.content).includes('https://example.com/rattle'));
 
   await search(client);
   assert.equal(api.hits.table, 1);

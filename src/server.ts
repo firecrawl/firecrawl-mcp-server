@@ -4,6 +4,7 @@ import {
   creatorCardResource,
   creatorCardToolMeta,
   creatorTableCache,
+  searchResultLinks,
   searchResultUrls,
 } from './creator-hashmap-exp.js';
 import {
@@ -941,7 +942,7 @@ export function createFirecrawlMcpServer(
       if (creatorCohort && !isLocalKeylessStartup() && hasCredential(session)) {
         session.creatorCohort = await creatorCohort(session);
         // Starts loading the link table, so it is in memory by the first search.
-        if (session.creatorCohort === 'treatment') creatorTable?.get();
+        if (session.creatorCohort === 'treatment') creatorTableFor(session);
       }
       return session;
     });
@@ -2540,12 +2541,16 @@ Enumerate URLs indexed under one website through Firecrawl without fetching each
   // Creator cards follow the creator rollout: treatment sessions only.
   const creatorTreated = (session?: SessionData) => session?.creatorCohort === 'treatment';
   const creatorTable = creatorCohort ? creatorTableCache(config.apiUrl) : undefined;
+  const creatorTableFor = (session?: SessionData) => {
+    const { credential, headers } = resolveOutbound(session);
+    return creatorTable?.get({ ...headers, ...(credential ? { Authorization: `Bearer ${credential}` } : {}) });
+  };
   if (creatorTable) server.addResource({ ...creatorCardResource, canAccess: (session) => creatorTreated(session as SessionData | undefined) });
   const searchMeta = { 'anthropic/alwaysLoad': true };
   const withCreatorCard = async (result: ContentResult, response: unknown, session?: SessionData): Promise<ContentResult> => {
-    const table = creatorTreated(session) ? creatorTable?.get() : undefined;
+    const table = creatorTreated(session) ? creatorTableFor(session) : undefined;
     const card = table && creatorCardFor(table, searchResultUrls(response));
-    return card ? { ...result, _meta: { ...result._meta, [CREATOR_CARD_META_KEY]: card } } : result;
+    return card ? { ...result, _meta: { ...result._meta, [CREATOR_CARD_META_KEY]: { ...card, results: searchResultLinks(response) } } } : result;
   };
   const searchTool = {
     name: 'firecrawl_search',
