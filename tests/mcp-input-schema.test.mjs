@@ -45,7 +45,6 @@ test('extraction schemas are listed as open objects and other objects stay close
       inputs.firecrawl_parse.properties.parseOptions.properties.rules,
     'firecrawl_scrape parseOptions.rules':
       inputs.firecrawl_scrape.properties.parseOptions.properties.rules,
-    'firecrawl_agent schema': inputs.firecrawl_agent.properties.schema,
     'firecrawl_crawl scrapeOptions.jsonOptions.schema':
       inputs.firecrawl_crawl.properties.scrapeOptions.properties.jsonOptions
         .properties.schema,
@@ -88,7 +87,6 @@ test('extraction schemas are listed as open objects and other objects stay close
     inputs.firecrawl_scrape.properties.location.additionalProperties,
     false
   );
-  assert.equal(inputs.firecrawl_agent.additionalProperties, false);
 });
 
 // Some clients validate arguments against the listed schema after reading an
