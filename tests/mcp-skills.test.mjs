@@ -160,6 +160,21 @@ test('registered resources are served beside skills as they are without them', a
   assert.deepEqual(await refusal(served), await refusal(plain));
 });
 
+test('a registered resource under skill:// stays readable, and listChanged stays off beside skills', async (t) => {
+  const registerResources = ({ addResource }) =>
+    addResource({
+      uri: 'skill://house-rules',
+      name: 'house rules',
+      mimeType: 'text/plain',
+      load: async () => ({ text: 'be kind' }),
+    });
+  const client = await connect(t, await start(t, { registerResources, skills: [ROUTER] }));
+  assert.deepEqual((await client.listResources()).resources.map(({ uri }) => uri), ['skill://house-rules']);
+  assert.equal((await client.readResource({ uri: 'skill://house-rules' })).contents[0].text, 'be kind');
+  assert.match((await client.readResource({ uri: 'skill://router/SKILL.md' })).contents[0].text, /# Router/);
+  assert.deepEqual(client.getServerCapabilities().resources, { listChanged: false });
+});
+
 test('UTF-8 bytes are served as text', async (t) => {
   const bytes = { path: 'lookup', files: { 'SKILL.md': new TextEncoder().encode(LOOKUP.files['SKILL.md']) } };
   const client = await connect(t, await start(t, { skills: [bytes] }));

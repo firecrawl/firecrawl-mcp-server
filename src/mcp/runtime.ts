@@ -265,7 +265,7 @@ export interface McpExtension<Auth> {
    * advertises the identifier, so `settings` is not used.
    */
   sdk?(session: Auth | undefined): ServerExtension;
-  /** The start of every resource URI the `sdk` extension serves; reads of them go to it. */
+  /** The start of every resource URI the `sdk` extension serves; reads of them go to it, except of a registered resource. */
   sdkResources?: string;
   /** Registers the extension's own methods on a server instance. */
   register?(server: Server, session: Auth | undefined): void;
@@ -922,9 +922,10 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
     if (sdkResources.length) {
       server.use('resources/read', async (request, context, next) => {
         const uri = request.params?.uri;
-        return typeof uri === 'string' && !sdkResources.some((prefix) => uri.startsWith(prefix))
-          ? read({ params: { uri } })
-          : next(request, context);
+        const served =
+          typeof uri === 'string' &&
+          (allResources.has(uri) || !sdkResources.some((prefix) => uri.startsWith(prefix)));
+        return served ? read({ params: { uri } }) : next(request, context);
       });
     } else {
       server.setRequestHandler('resources/read', read);
