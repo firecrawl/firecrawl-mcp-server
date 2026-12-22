@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
+
 ### Fixed
 
 - A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.

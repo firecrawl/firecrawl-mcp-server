@@ -9,10 +9,12 @@ import {
   createMcpHandler,
   isLegacyRequest,
   type McpRequestContext,
+  McpServer,
   MissingRequiredClientCapabilityError,
   ProtocolError,
-  Server,
+  type Server,
   type ServerContext,
+  type ServerExtension,
   type StandardSchemaV1,
   WebStandardStreamableHTTPServerTransport,
 } from '@modelcontextprotocol/server';
@@ -258,6 +260,13 @@ export interface McpExtension<Auth> {
    * tool's own on the instances the extension is set up on.
    */
   outputSchemas?(): Record<string, StandardSchemaV1>;
+  /**
+   * The SDK extension that serves this one on an instance. The SDK then
+   * advertises the identifier, so `settings` is not used.
+   */
+  sdk?(session: Auth | undefined): ServerExtension;
+  /** The start of every resource URI the `sdk` extension serves; reads of them go to it. */
+  sdkResources?: string;
   /** Registers the extension's own methods on a server instance. */
   register?(server: Server, session: Auth | undefined): void;
   /**
@@ -586,18 +595,23 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       : [];
     const resources = this.#resources.filter((resource) => resource.canAccess?.(session) ?? true);
     const extensionResources = extensions.some((extension) => extension.readResource);
-    const server = new Server(
+    const sdkResources = extensions.flatMap((extension) => extension.sdkResources ?? []);
+    const ownExtensions = extensions.filter((extension) => !extension.sdk);
+    // McpServer sets up the SDK extensions. The tools and resources stay with
+    // the handlers below, so their capabilities are declared after it is built:
+    // given to the constructor, it would install its own handlers for them.
+    const { server } = new McpServer(
       { name: options.name, version: options.version },
       {
         capabilities: {
-          ...(this.#tools.length ? { tools: {} } : {}),
-          ...(resources.length || extensionResources ? { resources: {} } : {}),
+          // An SDK extension that serves resources would advertise listChanged.
+          ...(sdkResources.length ? { resources: { listChanged: false } } : {}),
           logging: {},
           completions: {},
-          ...(extensions.length
+          ...(ownExtensions.length
             ? {
                 extensions: Object.fromEntries(
-                  extensions.map((extension) => [extension.id, extension.settings ?? {}])
+                  ownExtensions.map((extension) => [extension.id, extension.settings ?? {}])
                 ) as never,
               }
             : {}),
@@ -606,8 +620,13 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           typeof options.instructions === 'function'
             ? options.instructions(session)
             : options.instructions,
+        extensions: extensions.flatMap((extension) => extension.sdk?.(session) ?? []),
       }
     );
+    server.registerCapabilities({
+      ...(this.#tools.length ? { tools: {} } : {}),
+      ...(resources.length || extensionResources ? { resources: {} } : {}),
+    });
     server.onerror = (error) => {
       options.logger.error('[FastMCP error]', error);
     };
@@ -624,7 +643,9 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       );
     });
     if (this.#tools.length) this.#setUpTools(server, session, sessionId, extensions);
-    if (resources.length || extensionResources) this.#setUpResources(server, session, extensions);
+    if (resources.length || extensionResources || sdkResources.length) {
+      this.#setUpResources(server, session, extensions, sdkResources);
+    }
     for (const extension of extensions) extension.register?.(server, session);
     return server;
   }
@@ -837,7 +858,12 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
     });
   }
 
-  #setUpResources(server: Server, session: Auth | undefined, extensions: McpExtension<Auth>[]): void {
+  #setUpResources(
+    server: Server,
+    session: Auth | undefined,
+    extensions: McpExtension<Auth>[],
+    sdkResources: string[]
+  ): void {
     const allResources = new Map(this.#resources.map((resource) => [resource.uri, resource]));
     const resources = new Map(
       this.#resources
@@ -857,7 +883,7 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
         uri: resource.uri,
       })),
     }));
-    server.setRequestHandler('resources/read', async (request) => {
+    const read = async (request: { params: { uri: string } }) => {
       const registered = allResources.get(request.params.uri);
       if (registered && !resources.has(request.params.uri)) {
         throw notFound(request.params.uri);
@@ -892,7 +918,17 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           uri: entry.uri ?? resource.uri,
         })),
       } as never;
-    });
+    };
+    if (sdkResources.length) {
+      server.use('resources/read', async (request, context, next) => {
+        const uri = request.params?.uri;
+        return typeof uri === 'string' && !sdkResources.some((prefix) => uri.startsWith(prefix))
+          ? read({ params: { uri } })
+          : next(request, context);
+      });
+    } else {
+      server.setRequestHandler('resources/read', read);
+    }
   }
 
   async start(options: StartOptions): Promise<void> {

@@ -124,6 +124,42 @@ test('a skill given twice makes start reject', async (t) => {
   );
 });
 
+test('skill files carry the cache hint, and an unknown one is invalid params', async (t) => {
+  const client = await connect(t, await start(t, { skills: [ROUTER] }));
+  const read = await client.readResource({ uri: 'skill://router/references/guide.md' });
+  assert.equal(read.ttlMs, 300_000);
+  assert.equal(read.cacheScope, 'private');
+  await assert.rejects(
+    client.readResource({ uri: 'skill://router/missing.md' }),
+    (error) => error.code === -32602
+  );
+  const { resourceTemplates } = await client.listResourceTemplates();
+  assert.deepEqual(resourceTemplates.map((template) => template.uriTemplate), ['skill://{+path}']);
+});
+
+test('registered resources are served beside skills as they are without them', async (t) => {
+  const registerResources = ({ addResource }) =>
+    addResource({
+      uri: 'ui://test/card',
+      name: 'card',
+      mimeType: 'text/html',
+      load: async () => ({ text: '<p>card</p>' }),
+    });
+  const plain = await connect(t, await start(t, { registerResources }));
+  const served = await connect(t, await start(t, { registerResources, skills: [ROUTER] }));
+  assert.deepEqual((await served.listResources()).resources, (await plain.listResources()).resources);
+  assert.deepEqual(
+    (await served.readResource({ uri: 'ui://test/card' })).contents,
+    (await plain.readResource({ uri: 'ui://test/card' })).contents
+  );
+  const refusal = (client) =>
+    client.readResource({ uri: 'ui://test/missing' }).then(
+      () => assert.fail('read a missing resource'),
+      ({ code, message }) => ({ code, message })
+    );
+  assert.deepEqual(await refusal(served), await refusal(plain));
+});
+
 test('UTF-8 bytes are served as text', async (t) => {
   const bytes = { path: 'lookup', files: { 'SKILL.md': new TextEncoder().encode(LOOKUP.files['SKILL.md']) } };
   const client = await connect(t, await start(t, { skills: [bytes] }));
