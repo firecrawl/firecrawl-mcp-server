@@ -95,6 +95,11 @@ function notify(fn: () => void): void {
   }
 }
 
+/** The API turned the caller away, or has no rollout: a definite answer, unlike an outage. */
+export function isRolloutRefusal(error: unknown): boolean {
+  return [401, 403, 404].includes((error as { status?: number } | undefined)?.status ?? 0);
+}
+
 /**
  * Bounded LRU cache for creator rollout cohort lookups with decoupled
  * per-UTC-day `session_seen` deduplication. Concurrent lookups for the same key
@@ -180,10 +185,15 @@ export function createCreatorRolloutCache(options: CreatorRolloutCacheOptions) {
           if (options.isRefusal?.(error)) entries.delete(key);
           const doneAt = now();
           const cohort = fallback(key, doneAt);
+          const answeredAt = entries.get(key)?.answeredAt;
+          const staleAt = (answeredAt ?? -Infinity) + (options.staleMs ?? 0);
+          const retryAt = doneAt + options.retryMs;
+          // An earlier answer still in use is not kept past its own limit.
+          const until = doneAt < staleAt ? Math.min(retryAt, staleAt) : retryAt;
           lruSet(
             entries,
             key,
-            { cohort, until: doneAt + options.retryMs, ok: false, answeredAt: entries.get(key)?.answeredAt },
+            { cohort, until, ok: false, answeredAt },
             maxEntries
           );
           return cohort;

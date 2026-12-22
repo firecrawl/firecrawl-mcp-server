@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
+
 ## [3.47.0] - 2026-12-22
 
 ### Removed

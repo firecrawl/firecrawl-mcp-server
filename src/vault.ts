@@ -21,7 +21,7 @@ import { type ContentResult, type McpRuntime, type ToolExecuteContext, UserError
 import { originHeaders, requestHarness, requestOrigin } from './origin';
 import { httpUrl } from './tool-arguments.js';
 import { structuredText, withStructured } from './tool-output';
-import { createCreatorRolloutCache, lruAdd, lruGet, lruHas, lruSet, OPT_IN_CACHE_SIZE } from './vault-cache.js';
+import { createCreatorRolloutCache, isRolloutRefusal, lruAdd, lruGet, lruHas, lruSet, OPT_IN_CACHE_SIZE } from './vault-cache.js';
 
 interface SessionData {
   firecrawlApiKey?: string;
@@ -1088,7 +1088,7 @@ export function creatorRollout(api: VaultApiConfig): (session: SessionData | und
     retryMs: ROLLOUT_RETRY_MS,
     waitMs: ROLLOUT_WAIT_MS,
     staleMs: ROLLOUT_STALE_MS,
-    isRefusal: (error) => [401, 403, 404].includes((error as { status?: number }).status ?? 0),
+    isRefusal: isRolloutRefusal,
     maxEntries: OPT_IN_CACHE_SIZE,
   });
   return (session) => {
