@@ -47,6 +47,7 @@ const EXCLUDED_TOOLS = [
   'firecrawl_check_crawl_status',
   'firecrawl_extract',
   'firecrawl_agent',
+  'firecrawl_agent_status',
   'firecrawl_interact',
   'firecrawl_parse',
   'firecrawl_monitor_create',
@@ -1313,6 +1314,11 @@ test('primary search profile agent language satisfies metadata policy gates', as
   const tools = await listToolDefinitions(port, SEARCH_ENDPOINT, headers);
 
   assertAlexandriaMetadata(tools, initialize.instructions, { hosted: true, tools: 'dedicated' });
+  assert.equal(typeof initialize.instructions, 'string', 'search profile instructions must be a string');
+  assert.ok(
+    initialize.instructions.length <= CLAUDE_CODE_TEXT_CAP,
+    `search profile instructions are ${initialize.instructions.length} chars (max ${CLAUDE_CODE_TEXT_CAP})`
+  );
   assertAgentMetadataPolicy(
     [initialize.instructions, ...tools.map((tool) => tool.description ?? '')],
     assert

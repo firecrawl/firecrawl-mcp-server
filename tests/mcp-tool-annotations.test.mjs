@@ -8,7 +8,6 @@ import { getFreePort } from './helpers/exchange-mcp.mjs';
 
 const IDEMPOTENT = {
   firecrawl_crawl: false,
-  firecrawl_agent: false,
   firecrawl_interact: false,
   firecrawl_interact_stop: true,
   firecrawl_monitor_create: false,
@@ -16,8 +15,7 @@ const IDEMPOTENT = {
   firecrawl_monitor_delete: true,
   firecrawl_monitor_run: false,
 };
-// Starts a billed job but only reads the web and returns data, so clients need not confirm it.
-const READ_ONLY = new Set(['firecrawl_agent']);
+const READ_ONLY = new Set();
 
 test('state-changing tools list idempotentHint to a 2.x SDK client', async (t) => {
   const port = await getFreePort();

@@ -311,7 +311,6 @@ test('scheme-less URLs are read as https URLs', async (t) => {
     ['firecrawl_map', { url: 'example.com/page' }],
     ['firecrawl_crawl', { url: 'example.com/page', limit: 1 }],
     ['firecrawl_interact', { url: 'example.com/page', prompt: 'read the title' }],
-    ['firecrawl_agent', { prompt: 'find the title', urls: ['example.com/page'] }],
     ['firecrawl_find_tools', { urls: ['example.com/page'] }],
   ];
   for (const [name, args] of calls) {
@@ -342,7 +341,6 @@ test('a URL whose host the client redacted asks for the URL without a scheme', a
     ['firecrawl_scrape', { url: 'https://<scrubbed-url-domain>/page' }],
     ['firecrawl_crawl', { url: 'https://<scrubbed-url-domain>', limit: 1 }],
     ['firecrawl_map', { url: 'https://<scrubbed-url-domain>/' }],
-    ['firecrawl_agent', { prompt: 'find the title', urls: ['https://<scrubbed-url-domain>/page'] }],
   ]) {
     const message = await full(name, args);
     assert.equal(message.result?.isError, true, name);

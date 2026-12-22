@@ -110,6 +110,29 @@ test('oversized Alexandria results hand off only after retention is confirmed an
   assert.equal(api.requests.length, 3);
 });
 
+test('a retained preview keeps each call\'s warnings', async (t) => {
+  const warnings = [{ code: 'few_filtered_results', message: 'only 3 rows matched the filters' }];
+  const payload = largeAlexandria();
+  payload.data.alexandria[0].warnings = warnings;
+  const { client } = await startStdioWithApi(t, { largeResult: payload, bashRecovery: 'available' });
+  const result = toolText(await client.request('tools/call', { name: 'firecrawl_scrape', arguments: { alexandria: EXCHANGE_CALL } }));
+  assert.equal(result.delivery, 'retained');
+  assert.deepEqual(result.data.alexandria[0].warnings, warnings);
+});
+
+test('a retained preview clips a large warnings list to its budget', async (t) => {
+  const payload = largeAlexandria();
+  payload.data.alexandria[0].warnings = Array.from({ length: 200 }, (_, i) => ({ code: `code_${i}`, message: 'm'.repeat(500) }));
+  const { client } = await startStdioWithApi(t, { largeResult: payload, bashRecovery: 'available' });
+  const result = toolText(await client.request('tools/call', { name: 'firecrawl_scrape', arguments: { alexandria: EXCHANGE_CALL } }));
+  assert.equal(result.delivery, 'retained');
+  assert(JSON.stringify(result.data.alexandria[0]).length <= 2_500 * 4);
+  const preview = result.data.alexandria[0];
+  assert.equal(preview.warnings[0].code, 'code_0');
+  assert(preview.warnings.every((warning) => typeof warning.code === 'string' && typeof warning.message === 'string'));
+  assert.equal(preview.warnings.length + preview.warningsOmitted, 200);
+});
+
 test('unavailable or partially retained responses remain intact', async (t) => {
   for (const bashRecovery of ['missing', 'partial']) {
     const payload = largeAlexandria();

@@ -120,10 +120,16 @@ export function withSkillNavigation(envelope: any, tools: AlexandriaTools) {
   return envelope;
 }
 
+const ALEXANDRIA_CATALOGUE_INTRO =
+  "Alexandria is Firecrawl's catalogue of data providers and workflows";
+const ALEXANDRIA_PREFER_CRITERIA =
+  'same fields across several entities, exact figures or timestamps, provenance, or many records';
 export const ALEXANDRIA_CATALOGUE_VERTICALS =
   'companies, people, jobs, finance and filings, public records and government spending, real estate, places and restaurants, retail and prices, package registries and developer data, news, research, and more';
 export const ALEXANDRIA_CATALOGUE_SENTENCE =
-  "Alexandria is Firecrawl's catalogue of data providers and workflows across " + ALEXANDRIA_CATALOGUE_VERTICALS + '; providers return typed, sourced records through published contracts.';
+  ALEXANDRIA_CATALOGUE_INTRO + ' across ' + ALEXANDRIA_CATALOGUE_VERTICALS + '; providers return typed, sourced records through published contracts.';
+export const ALEXANDRIA_COMPACT_INSTRUCTIONS =
+  'Auth firecrawl_search returns providers in data.tools. ' + ALEXANDRIA_CATALOGUE_INTRO + ' (typed records: ' + ALEXANDRIA_PREFER_CRITERIA + '). If web results already answer the question, use them.';
 export const ALEXANDRIA_SOURCES_ALWAYS_ON =
   'Authenticated searches always add alexandria to the sources, so sources: ["web"] also returns providers; domainTools: false turns off website-matched tools only.';
 
@@ -131,7 +137,7 @@ export const ALEXANDRIA_SOURCES_ALWAYS_ON =
 // copy that changes behaviour sits in the first lines of each description and the
 // mechanics live on the parameters they describe.
 export const ALEXANDRIA_SEARCH_LEAD =
-  'Authenticated search also returns matching Alexandria data providers in data.tools (' + ALEXANDRIA_CATALOGUE_VERTICALS + '). Prefer a provider over scraping pages when the task needs the same fields across several entities, exact figures or timestamps, provenance, or many records; use web results when they already answer the question. ' + ALEXANDRIA_SOURCES_ALWAYS_ON;
+  'Authenticated search also returns matching Alexandria data providers in data.tools (' + ALEXANDRIA_CATALOGUE_VERTICALS + '). Prefer a provider over scraping pages when the task needs the ' + ALEXANDRIA_PREFER_CRITERIA + '; use web results when they already answer the question. ' + ALEXANDRIA_SOURCES_ALWAYS_ON;
 export const ALEXANDRIA_CONTRACT_GUIDANCE =
   'The selected contract marks required inputs and any requiresOneOf groups (at least one member per group); it may include example.request/example.response and a key field under response (which may differ from records). Where pagination is declared, its fields govern paging with the same filters; catalogue next is separate from provider pagination.';
 export const ALEXANDRIA_ENRICH_ROUTING =

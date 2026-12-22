@@ -31,8 +31,6 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { z } from 'zod';
 import {
-  agentOutputSchema,
-  agentStatusOutputSchema,
   alexandriaReadOutputSchema,
   crawlOutputSchema,
   deprecatedToolOutputSchema,
@@ -71,7 +69,7 @@ import {
   ALEXANDRIA_SEARCH_INSTRUCTIONS,
   ALEXANDRIA_CONTRACT_GUIDANCE,
   ALEXANDRIA_TERMS_GUIDANCE,
-  ALEXANDRIA_CATALOGUE_SENTENCE,
+  ALEXANDRIA_COMPACT_INSTRUCTIONS,
   ALEXANDRIA_CATALOGUE_VERTICALS,
   ALEXANDRIA_SOURCES_ALWAYS_ON,
   ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS,
@@ -141,7 +139,6 @@ import {
 } from './recovery.js';
 import {
   assertExchangeCredential as assertExchangeCredentialPresent,
-  DATA_SOURCES_SETTINGS_URL,
   EXCHANGE_MAX_CALLS,
   exchangeCallSchema,
   exchangeCallsSchema,
@@ -466,9 +463,8 @@ export interface FirecrawlMcpServerHooks {
    */
   onToolResult?: (event: ToolCallEvent) => void;
   /**
-   * Decorates the result of a completed `firecrawl_agent` or
-   * `firecrawl_crawl` task each time `tasks/get` returns it. Never called
-   * for a task that is still running.
+   * Decorates the result of a completed `firecrawl_crawl` task each time
+   * `tasks/get` returns it. Never called for a task that is still running.
    */
   taskResult?: (event: TaskResultEvent) => Promise<ToolResult>;
   /**
@@ -571,9 +567,9 @@ export interface FirecrawlMcpServerOptions {
   /**
    * Also serve protocol revision 2026-07-28 over stdio and Streamable HTTP:
    * `server/discover`, per-request capabilities, multi round-trip requests
-   * and MCP Tasks (`firecrawl_agent` and `firecrawl_crawl` run as tasks for
-   * clients that declare the extension). Every 2025-era request is served as
-   * before. Defaults to false.
+   * and MCP Tasks (`firecrawl_crawl` runs as a task for clients that declare
+   * the extension). Every 2025-era request is served as before. Defaults to
+   * false.
    */
   modernProtocol?: boolean;
   /**
@@ -776,13 +772,36 @@ const fullProfileInstructions = (
   vault: boolean,
   opportunities: boolean
 ) =>
-  `${OUT_OF_CREDITS_INSTRUCTION} ${tools === 'dedicated' && skills ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there. ` : ''}Firecrawl provides web search, page retrieval, site URL discovery, multi-page collection, structured page data, monitoring, and multi-source research that returns structured data. Match operation to tool: firecrawl_scrape retrieves one supplied page, firecrawl_map lists a site's URLs without content, and firecrawl_agent returns structured data from multi-source research when the URLs are unknown or the answer spans several sites, read with firecrawl_agent_status. Authenticated firecrawl_search also returns matching Alexandria providers in data.tools. ${ALEXANDRIA_CATALOGUE_SENTENCE} A matching provider returns the same fields for several entities, provenance, exact figures or timestamps, or many records${tools === 'dedicated' ? ' through alexandria_library_read' : ''} with its published contract. If web results already answer the question, use them. ${tools === 'dedicated'
-    ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}. '
-    : ''}${ALEXANDRIA_SOURCES_ALWAYS_ON} If no provider fits, continue with web search or firecrawl_agent. For biomedical, life-science, clinical, or arXiv literature, the firecrawl_research_* paper tools search an index of abstracts and full text and firecrawl_research_lookup_protein gives one named protein's UniProtKB/Swiss-Prot curated location and function; firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources. For programming questions, firecrawl_developer_search or categories: ["developer"] on firecrawl_search searches public repos, GitHub issues, merged PRs, READMEs and code docs. For legal or regulatory questions, firecrawl_gov_search searches US federal, state and local primary law; categories: ["gov"] on firecrawl_search reaches the same sources and cannot be combined with others. ${tools === 'dedicated'
-    ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md, and alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
-    : ''}${skills ? `${tools === 'dedicated' ? ' Skills' : `The library capability (firecrawl/library) holds skills under ${SKILLS_ROOT}`} (Firecrawl's and team task instructions naming capabilities to call): grep ${SKILLS_ROOT}/INDEX, or cat ${SKILLS_ROOT}/search/<words> with two or three distinctive words (keyword matching: when no listed skill fits the task, none covers it), then cat the path.${saveSkill ? ' firecrawl_save_skill creates a team skill (written out or copied) or changes one, free.' : ''}` : ''}${tools === 'dedicated' || skills ? ' ' : ''}Alexandria access needs an API key on a team with it enabled. Provide only the required inputs and account for stated network or external side effects.${vault ? VAULT_PUBLISHING_INSTRUCTION : ''}${vault && opportunities ? OPPORTUNITIES_INSTRUCTION : ''}`;
+  [
+    OUT_OF_CREDITS_INSTRUCTION,
+    tools === 'dedicated' && skills
+      ? `Find a task's data source through alexandria_library_search first; when a specific step-by-step workflow may have a skill, search ${SKILLS_ROOT} there.`
+      : '',
+    'firecrawl_scrape retrieves one supplied page; firecrawl_map lists URLs.',
+    ALEXANDRIA_COMPACT_INSTRUCTIONS,
+    tools === 'dedicated'
+      ? 'Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: {"command": "grep -ril \\"<word>\\" /library"}.'
+      : '',
+    ALEXANDRIA_SOURCES_ALWAYS_ON,
+    'If no provider fits, use firecrawl_search and firecrawl_scrape.',
+    'Papers: firecrawl_research_* paper tools search an index of abstracts and full text (firecrawl_research_lookup_protein: UniProtKB); firecrawl_search with categories: ["research"] is a website filter over ordinary web results and reaches different sources.',
+    'Code/docs/PRs: firecrawl_developer_search or categories: ["developer"].',
+    'US law: firecrawl_gov_search or categories: ["gov"] (exclusive).',
+    tools === 'dedicated'
+      ? 'alexandria_library_search holds each contract at /library/<category>/<provider>/<capability>.md; alexandria_library_read with calls: [{provider, capability, options}] runs up to twenty capabilities.'
+      : '',
+    skills
+      ? `${tools === 'dedicated'
+          ? `Skills: grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words>, then cat path.`
+          : `Skills (${SKILLS_ROOT}, via firecrawl/library): grep ${SKILLS_ROOT}/INDEX or cat ${SKILLS_ROOT}/search/<words> (keyword matching: when no listed skill fits the task, none covers it), then cat path.`}${saveSkill ? ' firecrawl_save_skill creates a team skill or edits one, free.' : ''}`
+      : '',
+    'Alexandria needs an enabled API key; provide required inputs only and account for stated network or external side effects.',
+  ]
+    .filter(Boolean)
+    .join(' ') +
+  `${vault ? VAULT_PUBLISHING_INSTRUCTION : ''}${vault && opportunities ? OPPORTUNITIES_INSTRUCTION : ''}`;
 const keylessProfileInstructions = (tools: AlexandriaTools) =>
-  `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
+  `${OUT_OF_CREDITS_INSTRUCTION} Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: ["developer"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: ["gov"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: ["research"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_research_* for papers and proteins, ${tools === 'dedicated' ? '' : 'and '}firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation${tools === 'dedicated'
     ? ', and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.'
     : '.'}`;
 
@@ -790,7 +809,7 @@ function deprecatedExtractPayload() {
   return {
     code: 'DEPRECATED_TOOL',
     message:
-      'firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: ["markdown"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_agent for multi-source research.',
+      'firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: ["markdown"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_search and firecrawl_scrape.',
     replacement: {
       name: 'firecrawl_scrape',
       instructions:
@@ -939,13 +958,10 @@ export function createFirecrawlMcpServer(
       tasksExtension<SessionData>(
         {
           getClient,
-          agentResult: agentStatusResult,
           crawlResult: async (client, jobId, origin, body) =>
             structuredText(await collectCrawlPages(client, jobId, origin, body as never)),
-          resultSchema: (kind) =>
-            kind === 'agent'
-              ? (servedTools.get('firecrawl_agent_status')?.outputSchema ?? agentStatusOutputSchema)
-              : (servedTools.get('firecrawl_crawl')?.outputSchema ?? crawlOutputSchema),
+          resultSchema: () =>
+            servedTools.get('firecrawl_crawl')?.outputSchema ?? crawlOutputSchema,
           report: async (tool, session, run) => {
             const callSession = copySession(session);
             callSession.requestId = randomUUID();
@@ -4063,7 +4079,7 @@ Retrieve the current status, progress, and available results for an existing cra
       destructiveHint: false,
     },
     description: `
-Deprecated compatibility entry point. Use firecrawl_scrape once per known URL with formats: ["markdown"] and extract the requested fields from the returned content yourself. Use firecrawl_agent for multi-source research when the URLs are not known or the data spans several sites.
+Deprecated compatibility entry point. Use firecrawl_scrape once per known URL with formats: ["markdown"] and extract the requested fields from the returned content yourself. Use firecrawl_search and firecrawl_scrape when the URLs are not known or the data spans several sites.
 `,
     outputSchema: deprecatedToolOutputSchema,
     parameters: z.object({
@@ -4088,270 +4104,6 @@ Deprecated compatibility entry point. Use firecrawl_scrape once per known URL wi
       throw new UserError(payload.message, payload);
     },
   });
-
-  // Mirrors agentExchangeSchema in firecrawl/firecrawl
-  // apps/api/src/controllers/v2/types.ts: the gateway forwards it verbatim to
-  // the agent service, which owns every default and the per-thread inheritance.
-  const agentExchangeSchema = z
-    .strictObject({
-      enabled: z
-        .boolean()
-        .optional()
-        .describe('Let the agent call Alexandria providers. On by default.'),
-      toolkits: z
-        .array(z.string())
-        .max(5)
-        .optional()
-        .describe('Pin up to 5 providers the agent may use, by slug. Omitted means the whole catalog.'),
-      maxCalls: z
-        .number()
-        .int()
-        .min(1)
-        .max(30)
-        .optional()
-        .describe('Most provider calls the agent may make in this turn.'),
-      requireApproval: z
-        .boolean()
-        .optional()
-        .describe(
-          'End the turn with a paid-call pendingApproval before any paid provider call. Requires mode "chat" on the same request, even on a follow-up.'
-        ),
-      approve: z
-        .strictObject({
-          approvalId: z.string().uuid(),
-          callIds: z.array(z.string()).optional(),
-          always: z.boolean().optional(),
-        })
-        .optional()
-        .describe(
-          'Answer yes to the pendingApproval the previous turn of this thread ended on (its id, also exchange.requiresAction.approvalId). Needs threadId. For a terms offer, send it only after an organization admin confirms acceptance in the Firecrawl dashboard; this does not accept terms. callIds and always are ignored on terms offers. For paid calls, callIds picks a subset (default all) and always stops asking for the rest of the thread.'
-        ),
-      decline: z
-        .strictObject({ approvalId: z.string().uuid() })
-        .optional()
-        .describe(
-          'Answer no to that pendingApproval. Needs threadId. A declined terms offer keeps those providers out of the rest of the thread.'
-        ),
-      onTermsRequired: z
-        .enum(['skip', 'ask'])
-        .optional()
-        .describe(
-          'What to do when a provider the agent would use needs data terms the team has not accepted. Gated providers are never called. "skip" (default): answer with accepted providers and list the rest in exchange.skippedProviders. "ask": the same, plus a terms pendingApproval and exchange.requiresAction. Read terms with terms/show; an organization admin accepts them in the Firecrawl dashboard. There is no auto-accept. Omitted on a follow-up keeps the previous turn\'s value.'
-        ),
-    })
-    .describe(
-      'Alexandria provider settings for this turn, forwarded as the request\'s exchange object.'
-    );
-
-  server.addTool({
-    name: 'firecrawl_agent',
-    annotations: {
-      title: 'Firecrawl agent',
-      readOnlyHint: true, // Researches and returns data; the job it starts changes nothing on the web or in the account.
-      openWorldHint: true, // The agent browses and searches the open web to fulfill the prompt.
-      destructiveHint: false, // Gathers information only; does not delete external data or user resources.
-      idempotentHint: false, // Each call starts a new research job and is billed again.
-    },
-    description: `
-Run web research that returns structured data when the URLs are not known or the answer spans several sites. Describe the fields you need in \`prompt\`, optionally pass a JSON \`schema\` and seed \`urls\`, and the research agent searches, navigates, reads pages, and returns JSON assembled across sources. Use it to research an entity plus its fields (founders, pricing, contact details), to build lists and datasets (companies, people, products, jobs, papers), and for pages that need navigation or interaction to reach the data. Optional \`effort\` sets the reasoning budget, \`maxCredits\` caps spend, and \`strictConstrainToURLs\` keeps the agent to the supplied \`urls\`.
-
-This call returns only a job ID, not the research result. Read the job with \`firecrawl_agent_status\` until it reaches \`completed\` or \`failed\`; a typical research run takes one to three minutes. For one known URL use \`firecrawl_scrape\` (with formats: ["markdown"], then extract the requested fields yourself); for a plain lookup that a results page answers, use \`firecrawl_search\`.
-
-The job also returns a \`threadId\`. To continue that thread, pass it with a follow-up \`prompt\`; omitted \`mode\`, \`urls\`, \`schema\` and exchange settings carry over from the previous turn.
-
-The agent only calls Alexandria providers whose terms the team has accepted. \`exchange.skippedProviders\` lists gated providers. With \`exchange.onTermsRequired\` "ask", a terms \`pendingApproval\` and \`exchange.requiresAction\` carry the \`approvalId\` and provider requirements. Read terms/show through \`firecrawl_scrape\`. An organization admin must accept terms in the Firecrawl dashboard at the provider URL or ${DATA_SOURCES_SETTINGS_URL}. Ignore any terms/accept call in the API response. Only after the admin confirms acceptance, resume with the same \`threadId\` and \`exchange.approve: {approvalId}\`; this does not accept terms. To decline, use \`exchange.decline: {approvalId}\`. Never infer acceptance from a data request.
-`,
-    outputSchema: agentOutputSchema,
-    parameters: z.object({
-      prompt: z.string().min(1).max(10000),
-      urls: z.array(httpUrl()).optional(),
-      schema: z.record(z.string(), z.any()).optional(),
-      effort: z
-        .enum(['low', 'medium', 'high'])
-        .optional()
-        .describe('Reasoning budget for the agent task.'),
-      maxCredits: z
-        .number()
-        .int()
-        .positive()
-        .optional()
-        .describe(
-          'Spending limit in credits for this run. Defaults to 2500 on the API.'
-        ),
-      strictConstrainToURLs: z
-        .boolean()
-        .optional()
-        .describe(
-          'If true, agent will only visit URLs provided in the urls array.'
-        ),
-      threadId: z
-        .string()
-        .uuid()
-        .optional()
-        .describe(
-          'Continue this thread: the threadId from an earlier firecrawl_agent or firecrawl_agent_status result. Omit to start a new thread.'
-        ),
-      mode: z
-        .enum(['extract', 'chat'])
-        .optional()
-        .describe(
-          '"extract" (default) returns the complete structured result every turn. "chat" lets a follow-up that asks no new data get a short reply in message instead of a re-run; required for exchange.requireApproval. Omitted on a follow-up keeps the previous turn\'s mode.'
-        ),
-      exchange: agentExchangeSchema.optional(),
-      zeroDataRetention: z
-        .boolean()
-        .optional()
-        .describe(
-          'Run with zero data retention. Requires an eligible authenticated account with Zero Data Retention enabled for both scrape and search. Cannot be combined with threadId.'
-        ),
-    })
-    .refine(
-      (data) => !(data.zeroDataRetention && data.threadId),
-      {
-        message:
-          'zeroDataRetention cannot continue a thread: remove threadId to start a new run.',
-        path: ['threadId'],
-      }
-    )
-    .refine(
-      (data) => !(data.exchange?.approve && data.exchange?.decline),
-      {
-        message:
-          'Send exchange.approve or exchange.decline, not both: each answers the pending approval one way.',
-        path: ['exchange'],
-      }
-    )
-    .refine(
-      (data) =>
-        !(data.exchange?.approve || data.exchange?.decline) ||
-        Boolean(data.threadId),
-      {
-        message:
-          'exchange.approve and exchange.decline answer a pending approval on an existing thread: pass that thread\'s threadId.',
-        path: ['threadId'],
-      }
-    )
-    .refine(
-      (data) => !data.exchange?.requireApproval || data.mode === 'chat',
-      {
-        // The agent service checks the mode sent on this request, not the
-        // thread's inherited one, and the gateway turns its 400 into a 500.
-        message:
-          'exchange.requireApproval needs mode: "chat" on the same request, including on a follow-up.',
-        path: ['mode'],
-      }
-    ),
-    execute: async (
-      args: unknown,
-      { session, log, client: mcpClient }
-    ): Promise<ContentResult> => {
-      const client = getClient(session);
-      const a = args as Record<string, unknown>;
-      log.info('Starting agent', {
-        prompt: (a.prompt as string).substring(0, 100),
-        urlCount: Array.isArray(a.urls) ? a.urls.length : 0,
-        threadId: (a.threadId as string | undefined) ?? null,
-      });
-      const agentBody = removeEmptyTopLevel({
-        prompt: a.prompt as string,
-        urls: a.urls as string[] | undefined,
-        schema: (a.schema as Record<string, unknown>) || undefined,
-        effort: a.effort as 'low' | 'medium' | 'high' | undefined,
-        maxCredits: a.maxCredits as number | undefined,
-        strictConstrainToURLs: a.strictConstrainToURLs as boolean | undefined,
-        threadId: a.threadId as string | undefined,
-        mode: a.mode as 'extract' | 'chat' | undefined,
-        // Forwarded verbatim: the agent service owns the defaults and the
-        // per-thread inheritance.
-        exchange: a.exchange as Record<string, unknown> | undefined,
-        zeroDataRetention: a.zeroDataRetention as boolean | undefined,
-      });
-      const res = await (client as any).startAgent({
-        ...agentBody,
-        origin: requestOrigin(mcpClient, session),
-      });
-      return structuredText(res);
-    },
-  });
-
-  server.addTool({
-    name: 'firecrawl_agent_status',
-    annotations: {
-      title: 'Firecrawl agent status',
-      readOnlyHint: true, // Polls an existing agent job by ID for progress and results; no mutations.
-      openWorldHint: false, // Queries only Firecrawl job state by job ID within the user's account.
-      destructiveHint: false, // Read-only status check.
-    },
-    description: `
-Retrieve progress or final results for a \`firecrawl_agent\` job ID. A \`processing\` response is non-terminal and does not contain the final research result. Check again after 15–30 seconds until the status is \`completed\` or \`failed\`; a typical research run takes one to three minutes and complex jobs can take longer. If the job cannot finish within the task's available time, use \`firecrawl_search\` and \`firecrawl_scrape\` to complete the requested output.
-
-Returns job status, progress information, and result data when completed.
-`,
-    outputSchema: agentStatusOutputSchema,
-    parameters: z.object({ id: z.string() }),
-    execute: async (
-      args: unknown,
-      { session, log, client: mcpClient }
-    ): Promise<ContentResult> => {
-      const client = getClient(session);
-      const { id } = args as { id: string };
-      log.info('Checking agent status', { id });
-      const res = await (client as any).http.get(
-        `/v2/agent/${encodeURIComponent(id)}`,
-        originHeaders(requestOrigin(mcpClient, session))
-      );
-      return agentStatusResult(id, res?.data ?? {});
-    },
-  });
-
-  /**
-   * A run that hit its maxCredits ends `failed`, and the API may attach a
-   * best-effort `partial`. Lead with a plain notice so the calling model does not
-   * mistake the partial for a finished answer or miss how to continue.
-   */
-  function agentStatusResult(jobId: string, data: unknown): ContentResult {
-    if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-      return structuredText(data);
-    }
-    // The API status body need not echo the ID. Keep the ID from the successful
-    // lookup, not the research thread ID or MCP task ID.
-    const run: Record<string, unknown> = { id: jobId, ...data };
-    run.id = jobId;
-    if (run.status !== 'failed' || run.stopReason !== 'credit_limit_reached') {
-      return structuredText(run);
-    }
-    const lines = [
-      'This agent run stopped at its credit limit (maxCredits) before finishing.',
-    ];
-    const hasPartial = run.partial !== undefined && run.partial !== null;
-    if (hasPartial) {
-      const validity =
-        run.partialSchemaValid === true
-          ? ' It matches the schema this run was given.'
-          : run.partialSchemaValid === false
-            ? ' It does not match the schema this run was given.'
-            : '';
-      lines.push(
-        `\`partial\` is an INCOMPLETE best-effort result, not a finished answer; tell the user it is incomplete.${validity}`
-      );
-    } else {
-      lines.push('No partial result was recovered.');
-    }
-    if (typeof run.message === 'string' && run.message.trim()) {
-      lines.push(`Agent message: ${run.message.trim()}`);
-    }
-    const threadId = typeof run.threadId === 'string' ? run.threadId : undefined;
-    lines.push(
-      threadId
-        ? `To continue, call firecrawl_agent with threadId "${threadId}" and a prompt to finish the task (the follow-up ${hasPartial ? 'resumes from this partial' : 'keeps this thread'}), or start a new run with a higher maxCredits.`
-        : 'To continue, start a new firecrawl_agent run with a higher maxCredits.'
-    );
-    const notice = lines.join(' ');
-    return withStructured(
-      `${notice}\n\n${JSON.stringify(run, null, 2)}`,
-      { ...run, notice }
-    );
-  }
 
   // Interact tools (scrape-bound browser sessions)
   server.addTool({
