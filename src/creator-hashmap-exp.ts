@@ -130,9 +130,10 @@ export function searchResultUrls(response: unknown): string[] {
 export function searchResultLinks(response: unknown): ResultLink[] {
   const links = new Map<string, ResultLink>();
   for (const row of searchResultRows(response)) {
-    if (links.has(row.url) || !/^https?:\/\//i.test(row.url) || !URL.canParse(row.url)) continue;
+    const key = creatorLinkKey(row.url) ?? row.url;
+    if (links.has(key) || !/^https?:\/\//i.test(row.url) || !URL.canParse(row.url)) continue;
     const snippet = [row.description, row.snippet].find((text) => typeof text === 'string') as string | undefined;
-    links.set(row.url, {
+    links.set(key, {
       url: row.url,
       title: typeof row.title === 'string' && row.title ? row.title : row.url,
       snippet: (snippet ?? '').slice(0, 600).replace(/\]\([^)]*\)?/g, ' ').replace(/!?\[/g, ' ').replace(/[\]\\#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),

@@ -88,7 +88,7 @@ test('creator treatment: a search without the creator’s links has no card', as
 
 test('creator treatment: a match in the news or video results is listed in the card too', async (t) => {
   const url = 'https://youtu.be/KZW4Z11MnuM';
-  const api = await startApi([], 'treatment', { videos: [{ url, title: 'Rattle video' }], news: [{ url, title: 'Same link' }, { url: 'https://example.com/news', title: 'Rattle news', snippet: 'Out today' }] });
+  const api = await startApi([], 'treatment', { videos: [{ url, title: 'Rattle video' }], news: [{ url: 'https://www.youtube.com/watch?v=KZW4Z11MnuM', title: 'Same video' }, { url: 'https://example.com/news', title: 'Rattle news', snippet: 'Out today' }] });
   t.after(() => api.close());
   const { client } = await start(t, api);
   await waitFor(() => api.hits.table === 1);
