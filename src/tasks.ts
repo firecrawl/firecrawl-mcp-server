@@ -25,10 +25,10 @@ import {
 /**
  * The MCP Tasks extension (`io.modelcontextprotocol/tasks`, protocol revision
  * 2026-07-28). When a client declares it on a `tools/call`,
- * `firecrawl_agent` and `firecrawl_crawl` answer with a task as soon as the
- * Firecrawl API accepts the job, and the client follows it with `tasks/get`
- * and `tasks/cancel`. Tools an embedder adds can answer with their own tasks
- * and serve them through a {@link TaskHandler}.
+ * `firecrawl_crawl` answers with a task as soon as the Firecrawl API accepts
+ * the job, and the client follows it with `tasks/get` and `tasks/cancel`.
+ * Tools an embedder adds can answer with their own tasks and serve them
+ * through a {@link TaskHandler}.
  *
  * A built-in task is a Firecrawl job: the task id carries the job kind, the
  * job id and the creation time, so any server instance can answer for it and
@@ -37,7 +37,7 @@ import {
  */
 export { TASKS_EXTENSION };
 
-type Kind = 'agent' | 'crawl';
+type Kind = 'crawl';
 
 /** A task's state as `tasks/get` reports it. */
 export type TaskState = {
@@ -91,25 +91,20 @@ type FirecrawlTask = TaskState & {
 };
 
 const TASK_TOOLS: Record<string, Kind> = {
-  firecrawl_agent: 'agent',
   firecrawl_crawl: 'crawl',
 };
 const TOOL_OF: Record<Kind, string> = {
-  agent: 'firecrawl_agent',
   crawl: 'firecrawl_crawl',
 };
-const POLL_INTERVAL_MS: Record<Kind, number> = { agent: 5000, crawl: 3000 };
+const POLL_INTERVAL_MS: Record<Kind, number> = { crawl: 3000 };
 const JOB_PATH: Record<Kind, string> = {
-  agent: '/v2/agent/',
   crawl: '/v2/crawl/',
 };
-const TASK_ID = /^fc-(agent|crawl)-([0-9a-z]{1,12})-([A-Za-z0-9-]{1,100})$/;
+const TASK_ID = /^fc-(crawl)-([0-9a-z]{1,12})-([A-Za-z0-9-]{1,100})$/;
 
 /** What the tasks need from the server that registers the tools. */
 export interface TaskJobs<Session> {
   getClient(session: Session | undefined): FirecrawlApp;
-  /** The tool result for a finished agent run, as `firecrawl_agent_status` returns it. */
-  agentResult(jobId: string, data: Record<string, unknown>): ContentResult;
   /** The tool result for a finished crawl, as `firecrawl_crawl` returns it. */
   crawlResult(
     client: FirecrawlApp,
@@ -119,9 +114,7 @@ export interface TaskJobs<Session> {
   ): Promise<ContentResult>;
   /**
    * The schema a completed task's result follows: what a blocking
-   * `firecrawl_crawl` returns for a crawl, and the research result
-   * `firecrawl_agent_status` returns for an agent run, which names every key
-   * the submission does.
+   * `firecrawl_crawl` returns for a crawl.
    */
   resultSchema(kind: Kind): StandardSchemaV1;
   /**
@@ -236,9 +229,7 @@ function progressMessage(kind: Kind, body: Record<string, unknown>): string {
     typeof body.creditsUsed === 'number'
       ? `, ${body.creditsUsed} credits used so far`
       : '';
-  return kind === 'agent'
-    ? `Research in progress${credits}.`
-    : `Crawl in progress${credits}.`;
+  return `Crawl in progress${credits}.`;
 }
 
 const failedJobs = new WeakSet<object>();
@@ -304,10 +295,7 @@ async function readTask<Session extends OriginSession>(
   // with an `isError` result.
   let raw: ContentResult;
   try {
-    raw =
-      kind === 'agent'
-        ? jobs.agentResult(jobId, body)
-        : await jobs.crawlResult(client, jobId, origin, body);
+    raw = await jobs.crawlResult(client, jobId, origin, body);
   } catch (error) {
     const working = unreadable(error, kind, base);
     if (working) return { ...base, ...working };
@@ -373,7 +361,6 @@ export function tasksExtension<Session extends OriginSession>(
   };
   return {
     id: TASKS_EXTENSION,
-    outputSchemas: () => ({ firecrawl_agent: jobs.resultSchema('agent') }),
     async callTool({ name, run }, context) {
       const kind = Object.hasOwn(TASK_TOOLS, name)
         ? TASK_TOOLS[name]
