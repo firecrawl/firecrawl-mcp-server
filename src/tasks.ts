@@ -1,13 +1,17 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
-  CLIENT_CAPABILITIES_META_KEY,
   CLIENT_INFO_META_KEY,
-  MissingRequiredClientCapabilityError,
   ProtocolError,
   type ServerContext,
   type StandardSchemaV1,
 } from '@modelcontextprotocol/server';
+import {
+  declaresTasksExtension,
+  TasksExtension,
+  type DetailedTask,
+  type TaskStore,
+} from '@modelcontextprotocol/server/ext/tasks';
 import type FirecrawlApp from 'firecrawl';
-import { z } from 'zod';
 import {
   formatIssues,
   isDeferred,
@@ -29,6 +33,9 @@ import {
  * the job, and the client follows it with `tasks/get` and `tasks/cancel`.
  * Tools an embedder adds can answer with their own tasks and serve them
  * through a {@link TaskHandler}.
+ *
+ * The SDK's `TasksExtension` serves the methods and checks the client declared
+ * the extension; this file is the store behind it.
  *
  * A built-in task is a Firecrawl job: the task id carries the job kind, the
  * job id and the creation time, so any server instance can answer for it and
@@ -101,6 +108,7 @@ const JOB_PATH: Record<Kind, string> = {
   crawl: '/v2/crawl/',
 };
 const TASK_ID = /^fc-(crawl)-([0-9a-z]{1,12})-([A-Za-z0-9-]{1,100})$/;
+const JOB_ID = /^[A-Za-z0-9-]{1,100}$/;
 
 /** What the tasks need from the server that registers the tools. */
 export interface TaskJobs<Session> {
@@ -144,17 +152,6 @@ class TaskNotFound extends ProtocolError {
   }
 }
 
-export function declaresTasks(context: ServerContext): boolean {
-  const envelope = context.mcpReq.envelope as
-    Record<string, unknown> | undefined;
-  const capabilities = envelope?.[CLIENT_CAPABILITIES_META_KEY] as
-    { extensions?: Record<string, unknown> } | undefined;
-  return Boolean(
-    capabilities?.extensions &&
-    Object.hasOwn(capabilities.extensions, TASKS_EXTENSION)
-  );
-}
-
 function clientOf(context: ServerContext) {
   const envelope = context.mcpReq.envelope as
     Record<string, unknown> | undefined;
@@ -163,6 +160,10 @@ function clientOf(context: ServerContext) {
       { name: string; version: string } | undefined,
     perRequest: Boolean(envelope?.[CLIENT_INFO_META_KEY]),
   };
+}
+
+function encodeTaskId(kind: Kind, jobId: string, createdAtMs: number): string {
+  return `fc-${kind}-${createdAtMs.toString(36)}-${jobId}`;
 }
 
 function decodeTaskId(taskId: string): {
@@ -336,121 +337,125 @@ async function cancelTask<Session extends OriginSession>(
   }
 }
 
-const taskParams = z.looseObject({ taskId: z.string() });
-const updateParams = z.looseObject({
-  taskId: z.string(),
-  inputResponses: z.record(z.string(), z.unknown()).default({}),
-});
-const anyResult = z.record(z.string(), z.unknown());
+/** The methods whose handlers reach the store. */
+const TASK_METHODS = ['tools/call', 'tasks/get', 'tasks/update', 'tasks/cancel'];
+
+type TaskCall<Session> = { session: Session | undefined; context: ServerContext };
+
+/** The store behind the SDK's extension. `current` is the request being served. */
+function taskStore<Session extends OriginSession>(
+  jobs: TaskJobs<Session>,
+  handlers: readonly TaskHandler<Session>[],
+  current: () => TaskCall<Session>
+): TaskStore {
+  const handlerFor = (taskId: string) => handlers.find((handler) => handler.owns(taskId));
+  const caller = (): TaskCaller<Session> => {
+    const { session, context } = current();
+    return { session, client: clientOf(context) };
+  };
+  return {
+    async create({ context, ttlMs, pollIntervalMs }) {
+      const { kind, jobId } = context as { kind: Kind; jobId: string };
+      const createdAtMs = Date.now();
+      const at = new Date(createdAtMs).toISOString();
+      return {
+        taskId: encodeTaskId(kind, jobId, createdAtMs),
+        status: 'working',
+        statusMessage: `Started ${kind} job ${jobId}.`,
+        createdAt: at,
+        lastUpdatedAt: at,
+        ttlMs,
+        pollIntervalMs,
+      };
+    },
+    async get(taskId) {
+      const handler = handlerFor(taskId);
+      if (handler) {
+        const state = await handler.get(taskId, caller());
+        if (!state) return undefined;
+        return {
+          ...state,
+          taskId,
+          lastUpdatedAt: state.lastUpdatedAt ?? new Date().toISOString(),
+        } as DetailedTask;
+      }
+      const { kind } = decodeTaskId(taskId);
+      const { session, context } = current();
+      return (await jobs.report(`tasks/get:${TOOL_OF[kind]}`, session, (callSession) =>
+        readTask(jobs, taskId, callSession, context)
+      )) as DetailedTask;
+    },
+    async update(taskId, inputResponses) {
+      const handler = handlerFor(taskId);
+      if (!handler) {
+        // A built-in task never needs input, so an update only has to name it.
+        decodeTaskId(taskId);
+        return true;
+      }
+      return handler.update
+        ? handler.update(taskId, inputResponses, caller())
+        : Boolean(await handler.get(taskId, caller()));
+    },
+    async cancel(taskId) {
+      const handler = handlerFor(taskId);
+      if (handler) {
+        return handler.cancel
+          ? handler.cancel(taskId, caller())
+          : Boolean(await handler.get(taskId, caller()));
+      }
+      const { kind } = decodeTaskId(taskId);
+      const { session, context } = current();
+      await jobs.report(`tasks/cancel:${TOOL_OF[kind]}`, session, (callSession) =>
+        cancelTask(jobs, taskId, callSession, context)
+      );
+      return true;
+    },
+  };
+}
 
 export function tasksExtension<Session extends OriginSession>(
   jobs: TaskJobs<Session>,
   handlers: readonly TaskHandler<Session>[]
 ): McpExtension<Session> {
-  const handlerFor = (taskId: string) => handlers.find((handler) => handler.owns(taskId));
-  const caller = (session: Session | undefined, context: ServerContext) => ({
-    session,
-    client: clientOf(context),
-  });
-  const requireDeclared = (context: ServerContext) => {
-    if (!declaresTasks(context)) {
-      throw new MissingRequiredClientCapabilityError({
-        requiredCapabilities: { extensions: { [TASKS_EXTENSION]: {} } },
-      } as never);
-    }
-  };
+  // The SDK passes a store the task id and a principal string. These tasks
+  // are read with the caller's own credential, so the store takes the session
+  // and the request from here.
+  const calls = new AsyncLocalStorage<TaskCall<Session>>();
+  const tasks = new TasksExtension(
+    taskStore(jobs, handlers, () => {
+      const call = calls.getStore();
+      if (!call) throw new Error('A task was read outside a request.');
+      return call;
+    })
+  );
   return {
     id: TASKS_EXTENSION,
     async callTool({ name, run }, context) {
       const kind = Object.hasOwn(TASK_TOOLS, name)
         ? TASK_TOOLS[name]
         : undefined;
-      if (!kind || !declaresTasks(context)) return undefined;
+      if (!kind || !declaresTasksExtension(context)) return undefined;
       const result = await run({ task: true });
       if (isDeferred(result)) return result;
       const jobId = result.structuredContent?.id;
-      const createdAtMs = Date.now();
-      const taskId = `fc-${kind}-${createdAtMs.toString(36)}-${jobId}`;
-      if (result.isError || typeof jobId !== 'string' || !TASK_ID.test(taskId))
+      if (result.isError || typeof jobId !== 'string' || !JOB_ID.test(jobId))
         return result;
-      const at = new Date(createdAtMs).toISOString();
-      return {
-        resultType: 'task',
-        taskId,
-        status: 'working',
-        statusMessage: `Started ${kind} job ${jobId}.`,
-        createdAt: at,
-        lastUpdatedAt: at,
+      return tasks.create(context, {
         ttlMs: null,
         pollIntervalMs: POLL_INTERVAL_MS[kind],
-      };
+        context: { kind, jobId },
+      });
     },
-    register(server, session) {
-      server.setRequestHandler(
-        'tasks/get',
-        { params: taskParams, result: anyResult },
-        async (params, context) => {
-          requireDeclared(context);
-          const handler = handlerFor(params.taskId);
-          if (handler) {
-            const state = await handler.get(params.taskId, caller(session, context));
-            if (!state) throw new TaskNotFound(params.taskId);
-            return {
-              ...state,
-              taskId: params.taskId,
-              lastUpdatedAt: state.lastUpdatedAt ?? new Date().toISOString(),
-            };
-          }
-          const { kind } = decodeTaskId(params.taskId);
-          return jobs.report(
-            `tasks/get:${TOOL_OF[kind]}`,
-            session,
-            (callSession) => readTask(jobs, params.taskId, callSession, context)
+    sdk: (session) => ({
+      id: tasks.id,
+      setup(server) {
+        for (const method of TASK_METHODS) {
+          server.use(method, (request, context, next) =>
+            calls.run({ session, context }, () => next(request, context))
           );
         }
-      );
-      // A built-in task never needs input, so an update only has to name it.
-      server.setRequestHandler(
-        'tasks/update',
-        { params: updateParams, result: anyResult },
-        async (params, context) => {
-          requireDeclared(context);
-          const handler = handlerFor(params.taskId);
-          if (!handler) {
-            decodeTaskId(params.taskId);
-            return {};
-          }
-          const inputResponses = context.mcpReq.inputResponses ?? params.inputResponses;
-          const known = handler.update
-            ? await handler.update(params.taskId, inputResponses, caller(session, context))
-            : Boolean(await handler.get(params.taskId, caller(session, context)));
-          if (!known) throw new TaskNotFound(params.taskId);
-          return {};
-        }
-      );
-      server.setRequestHandler(
-        'tasks/cancel',
-        { params: taskParams, result: anyResult },
-        async (params, context) => {
-          requireDeclared(context);
-          const handler = handlerFor(params.taskId);
-          if (handler) {
-            const known = handler.cancel
-              ? await handler.cancel(params.taskId, caller(session, context))
-              : Boolean(await handler.get(params.taskId, caller(session, context)));
-            if (!known) throw new TaskNotFound(params.taskId);
-            return {};
-          }
-          const { kind } = decodeTaskId(params.taskId);
-          await jobs.report(
-            `tasks/cancel:${TOOL_OF[kind]}`,
-            session,
-            (callSession) =>
-              cancelTask(jobs, params.taskId, callSession, context)
-          );
-          return {};
-        }
-      );
-    },
+        tasks.setup(server);
+      },
+    }),
   };
 }

@@ -129,7 +129,7 @@ async function connectHttp(t, api, { tasks = true, legacy = false } = {}) {
   return httpClient(port, '/v2/mcp', { tasks, legacy });
 }
 
-function httpClient(port, endpoint, { tasks = true, legacy = false } = {}) {
+function httpClient(port, endpoint, { tasks = true, legacy = false, apiKey = 'fc-task-test' } = {}) {
   let id = 0;
   return {
     async rpc(method, params = {}) {
@@ -142,7 +142,7 @@ function httpClient(port, endpoint, { tasks = true, legacy = false } = {}) {
           'mcp-method': method,
           'mcp-protocol-version': legacy ? '2025-11-25' : '2026-07-28',
           ...(name ? { 'mcp-name': name } : {}),
-          'x-api-key': 'fc-task-test',
+          'x-api-key': apiKey,
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -715,6 +715,37 @@ test('an embedder task is refused to a client that did not declare the extension
   const { error } = await mcp.rpc('tools/call', { name: 'test_job', arguments: {} });
   assert.equal(error?.code, -32021);
   assert.deepEqual(error.data.requiredCapabilities, { extensions: { [TASKS]: {} } });
+  const task = await getTask(httpClient(port, '/v2/mcp'), 'emb-1');
+  assert.equal(task.status, 'cancelled', 'the job nobody can follow is stopped');
+});
+
+test('task requests served at the same time each reach the store as their own caller', async (t) => {
+  const port = await startEmbedded(t, {
+    unstable_hooks: {
+      registerExtraTools: (_registrar, context) =>
+        context.addTaskHandler({
+          owns: (taskId) => taskId.startsWith('own-'),
+          async get(taskId, caller) {
+            const before = caller.session?.firecrawlApiKey;
+            await new Promise((resolve) => setTimeout(resolve, Math.random() * 20));
+            if (taskId !== `own-${before}`) return undefined;
+            return { status: 'working', statusMessage: before, createdAt: new Date().toISOString(), ttlMs: null };
+          },
+        }),
+    },
+  });
+  const keys = Array.from({ length: 20 }, (_, index) => `fc-caller-${index}`);
+  await Promise.all(
+    keys.map(async (apiKey, index) => {
+      const mcp = httpClient(port, '/v2/mcp', { apiKey });
+      const [own, other] = await Promise.all([
+        getTask(mcp, `own-${apiKey}`),
+        mcp.rpc('tasks/get', { taskId: `own-${keys[(index + 1) % keys.length]}` }),
+      ]);
+      assert.equal(own.statusMessage, apiKey);
+      assert.equal(other.error?.code, -32602);
+    })
+  );
 });
 
 test('without modernProtocol, server/discover is refused as before', async (t) => {

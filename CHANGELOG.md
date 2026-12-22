@@ -5,6 +5,7 @@
 ### Changed
 
 - Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
+- MCP tasks are served by the MCP SDK's `TasksExtension`. Task ids, states, credentials and hooks are unchanged. A completed task's `result` now carries `resultType: "complete"`, and a `tasks/update` without `inputResponses` is `-32602`. When a tool answers with a task but the client did not declare the extension, the task is now cancelled as well as refused.
 
 ### Fixed
 
