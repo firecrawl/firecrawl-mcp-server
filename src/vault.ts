@@ -1056,7 +1056,9 @@ const CREATOR_TOOLS_UNAVAILABLE =
 
 export type CreatorCohort = 'treatment' | 'control';
 type CreatorEvent = { kind: string; surface?: string; documentId?: string; bountyId?: string };
-const ROLLOUT_BUDGET_MS = 300;
+const ROLLOUT_WAIT_MS = 300;
+const ROLLOUT_TIMEOUT_MS = 3_000;
+const ROLLOUT_STALE_MS = 60 * 60_000;
 const ROLLOUT_TTL_MS = 15 * 60_000;
 const ROLLOUT_RETRY_MS = 60_000;
 const EVENT_TIMEOUT_MS = 5_000;
@@ -1073,19 +1075,26 @@ function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined
 }
 
 /**
- * The creator cohort of a session's caller, looked up within 300 ms and kept for 15 minutes.
- * An error or a timeout means control, retried after a minute. `session_seen` is sent at most
+ * The creator cohort of a session's caller, kept for 15 minutes. A caller waits at most 300 ms;
+ * a slower lookup goes on, and its answer serves the next call. Until it answers, and for a
+ * minute after an error, the last answer stands for up to an hour, else control. `session_seen` is sent at most
  * once per UTC day per caller. A stdio session is authenticated once, so it keeps the cohort
  * it opened with, matching the instructions it was sent.
  */
 export function creatorRollout(api: VaultApiConfig): (session: SessionData | undefined) => Promise<CreatorCohort> {
-  const cache = createCreatorRolloutCache({ ttlMs: ROLLOUT_TTL_MS, retryMs: ROLLOUT_RETRY_MS, maxEntries: OPT_IN_CACHE_SIZE });
+  const cache = createCreatorRolloutCache({
+    ttlMs: ROLLOUT_TTL_MS,
+    retryMs: ROLLOUT_RETRY_MS,
+    waitMs: ROLLOUT_WAIT_MS,
+    staleMs: ROLLOUT_STALE_MS,
+    maxEntries: OPT_IN_CACHE_SIZE,
+  });
   return (session) => {
     const key = optInKey(api, session);
     return cache.get(
       key,
       () =>
-        vaultClient(api, session, requestOrigin(undefined, session))('GET', '/rollout', { timeoutMs: ROLLOUT_BUDGET_MS }).then((body) => {
+        vaultClient(api, session, requestOrigin(undefined, session))('GET', '/rollout', { timeoutMs: ROLLOUT_TIMEOUT_MS }).then((body) => {
           const rollout = isPlain(body.rollout) ? body.rollout : body;
           return rollout.cohort === 'treatment' ? 'treatment' : 'control';
         }),
