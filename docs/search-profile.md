@@ -83,8 +83,10 @@ registered here.
 Like the full surface, this surface lists `alexandria_library_search` and
 `alexandria_library_read`, its `firecrawl_scrape` lists a URL only, and
 `firecrawl_find_tools` is unlisted (both earlier forms still answer the calls
-they used to), so follow-up calls in its results (`nextTool`) are addressed to
-`alexandria_library_search` and `alexandria_library_read`.
+they used to). Execution follow-up calls (`nextTool` for retained results and
+`terms/show`) are addressed to `alexandria_library_read`, while direct calls to
+the unlisted `firecrawl_find_tools` still return `nextTool` links addressed to
+`firecrawl_find_tools` for catalogue navigation.
 
 `firecrawl_scrape` is read-only here (`readOnlyHint: true`): the surface runs in
 hosted safe mode, so it takes no browser `actions`, and a named `profile` loads
