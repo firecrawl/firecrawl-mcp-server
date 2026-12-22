@@ -272,6 +272,26 @@ test('the last answer stands in for a slow or failed refresh until staleMs', asy
   assert.equal(await cache.get('team', failing, seen), 'control', 'a control answer stands in as control');
 });
 
+test('a refusal drops the last answer, and a later outage does not bring it back', async () => {
+  const clock = fakeClock();
+  const cache = createCreatorRolloutCache({
+    ttlMs: 15 * 60_000,
+    retryMs: 60_000,
+    staleMs: 60 * 60_000,
+    isRefusal: (error) => error.status === 403,
+    now: clock.now,
+  });
+  const get = (load) => cache.get('team', load, () => {});
+  const failWith = (status) => async () => { throw Object.assign(new Error('no'), { status }); };
+  assert.equal(await get(async () => 'treatment'), 'treatment');
+  clock.advance(16 * 60_000);
+  assert.equal(await get(failWith(503)), 'treatment');
+  clock.advance(2 * 60_000);
+  assert.equal(await get(failWith(403)), 'control');
+  clock.advance(2 * 60_000);
+  assert.equal(await get(failWith(503)), 'control');
+});
+
 test('concurrent lookups for the same key share one upstream load and emit session_seen once', async () => {
   const clock = fakeClock();
   const cache = createCreatorRolloutCache({

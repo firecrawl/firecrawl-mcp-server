@@ -19,6 +19,8 @@ export interface CreatorRolloutCacheOptions {
   waitMs?: number;
   /** How long after the API gave it a cohort still stands in for a slow or failed lookup. */
   staleMs?: number;
+  /** Whether an error is the API turning the caller away, which no earlier answer stands in for. */
+  isRefusal?: (error: unknown) => boolean;
   maxEntries?: number;
   maxSeenEntries?: number;
   now?: () => number;
@@ -173,8 +175,9 @@ export function createCreatorRolloutCache(options: CreatorRolloutCacheOptions) {
           if (recordSessionSeen(key, utcDay(doneAt))) notify(onSessionSeen);
           return cohort;
         },
-        () => {
+        (error) => {
           inflight.delete(key);
+          if (options.isRefusal?.(error)) entries.delete(key);
           const doneAt = now();
           const cohort = fallback(key, doneAt);
           lruSet(

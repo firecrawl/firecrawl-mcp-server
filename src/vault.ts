@@ -1076,10 +1076,11 @@ function sendCreatorEvents(api: VaultApiConfig, session: SessionData | undefined
 
 /**
  * The creator cohort of a session's caller, kept for 15 minutes. A caller waits at most 300 ms;
- * a slower lookup goes on, and its answer serves the next call. Until it answers, and for a
- * minute after an error, the last answer stands for up to an hour, else control. `session_seen` is sent at most
- * once per UTC day per caller. A stdio session is authenticated once, so it keeps the cohort
- * it opened with, matching the instructions it was sent.
+ * a slower lookup goes on, and its answer serves the next call. While the API is slow or down
+ * the last answer stands for up to an hour, else control; an error is retried after a minute.
+ * A refusal is control at once. `session_seen` is sent at most once per UTC day per caller. A
+ * stdio session is authenticated once, so it keeps the cohort it opened with, matching the
+ * instructions it was sent.
  */
 export function creatorRollout(api: VaultApiConfig): (session: SessionData | undefined) => Promise<CreatorCohort> {
   const cache = createCreatorRolloutCache({
@@ -1087,6 +1088,7 @@ export function creatorRollout(api: VaultApiConfig): (session: SessionData | und
     retryMs: ROLLOUT_RETRY_MS,
     waitMs: ROLLOUT_WAIT_MS,
     staleMs: ROLLOUT_STALE_MS,
+    isRefusal: (error) => [401, 403, 404].includes((error as { status?: number }).status ?? 0),
     maxEntries: OPT_IN_CACHE_SIZE,
   });
   return (session) => {
