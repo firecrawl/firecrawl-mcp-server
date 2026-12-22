@@ -34,6 +34,8 @@ interface SessionData {
 export interface JobRunsApiConfig {
   jobIdPattern: RegExp;
   tools: typeof JOB_TOOLS | typeof BATCH_TOOLS;
+  legacyAliases: boolean;
+  batchToolAvailable?: (name: string) => boolean;
   apiUrl?: string;
   resolveOutbound(session?: SessionData): {
     credential?: string;
@@ -45,6 +47,7 @@ export interface JobRunsApiConfig {
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 const AUTO_ASYNC_OPS_THRESHOLD = 20;
+const MAX_LIST_LIMIT = 100;
 const MIN_WAIT_TIMEOUT_MS = 100;
 const MAX_WAIT_TIMEOUT_MS = 30_000;
 // Firecrawl Cloud validates both operations and feedback against this format.
@@ -365,8 +368,20 @@ export function registerJobRunTools(
     if (isBatch && tool.outputSchema instanceof z.ZodObject) {
       tool = { ...tool, outputSchema: withBatchNotice(tool.outputSchema) };
     }
+    // Keep Jobs callable for clients whose tool lists are still under review.
+    const replacement = BATCH_TOOLS[action];
+    if (!isBatch && api.batchToolAvailable?.(replacement)) {
+      const ids = action === 'create'
+        ? 'The returned job.id works with both Jobs and Batch tools.'
+        : 'Reuse the same jobId.';
+      const results = action === 'status' ? ' Set includeData to true for Batch results.' : '';
+      tool = {
+        ...tool,
+        description: `Deprecated. Use ${replacement} when available. ${ids}${results} ${tool.description}`,
+      };
+    }
     server.addTool({ ...tool, name: tools[action] });
-    if (!isBatch) return;
+    if (!isBatch || !api.legacyAliases) return;
     const create = action === 'create';
     const run = action === 'run';
     let parameters = tool.parameters;
@@ -383,6 +398,8 @@ export function registerJobRunTools(
     server.addTool({
       ...tool,
       name: JOB_TOOLS[action],
+      // The Batch-only conditional limit must not change the Jobs alias schema.
+      transformInputSchema: undefined,
       canList: session => !create && canList(session),
       parameters,
       description: run ? notice + ' Append operations to an existing job_... handle only.' : notice + ' ' + tool.description,
@@ -499,6 +516,16 @@ export function registerJobRunTools(
     },
   });
 
+  // Both API ID patterns are anchored. Also accept the exact sentinel "new".
+  const runIdPattern = new RegExp(`^new$|${api.jobIdPattern.source}`, api.jobIdPattern.flags);
+  const runIdSource = isBatch && api.batchToolAvailable?.(tools.create) === false ? 'a previous run' : tools.create;
+  const runIdError = `jobId must be an opaque job_... handle returned by ${runIdSource}, or "new" to create a new job and run ops in one call (never an invented name or slug).`;
+  const runId = z.string().min(1);
+  // Publish the pattern for Batch while keeping the existing Jobs schema stable.
+  const runJobId = isBatch
+    ? runId.regex(runIdPattern, runIdError)
+    : runId.refine(value => value === 'new' || api.jobIdPattern.test(value), runIdError);
+
   register('run', {
     annotations: {
       title: `Run Firecrawl ${noun} operations`,
@@ -509,19 +536,12 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${tools.create}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.`,
+      `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${runIdSource}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.`,
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
-      jobId: z
-        .string()
-        .min(1)
-        .refine(
-          (value) => value === 'new' || api.jobIdPattern.test(value),
-          `jobId must be an opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call (never an invented name or slug).`
-        )
-        .describe(
-          `Opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.`
-        ),
+      jobId: runJobId.describe(
+        `Opaque job_... handle returned by ${runIdSource}, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.`
+      ),
       ops: z
         .array(jobOpSchema)
         .min(1)
@@ -610,6 +630,14 @@ export function registerJobRunTools(
     description:
       `Inspect a Firecrawl ${noun} by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).`,
     outputSchema: jobStatusOutputSchema,
+    // A page of jobs is smaller than a page of operations on one job.
+    transformInputSchema: isBatch
+      ? schema => ({
+          ...schema,
+          if: { required: ['jobId'] },
+          else: { properties: { limit: { maximum: MAX_LIST_LIMIT } } },
+        })
+      : undefined,
     parameters: z.object({
       jobId: z
         .string()
@@ -660,8 +688,8 @@ export function registerJobRunTools(
       } = args;
 
       if (!jobId) {
-        if (limit !== undefined && limit > 100) {
-          throw new UserError('limit must be at most 100 when listing recent jobs without a jobId.');
+        if (limit !== undefined && limit > MAX_LIST_LIMIT) {
+          throw new UserError(`limit must be at most ${MAX_LIST_LIMIT} when listing recent jobs without a jobId.`);
         }
         const data = await jobsRequest(api, session, origin, api.tools.path, {
           method: 'GET',

@@ -6,6 +6,18 @@
 
 - A keyed `firecrawl_scrape` of a URL names an Alexandria provider for the page's site in `agent_hints`, when one covers it, with the `alexandria_library_search` call that lists its capabilities and the `alexandria_library_read` call that runs one, or the `firecrawl_find_tools` and `firecrawl_scrape` calls on a surface whose `toolFilter` leaves either library tool out. The lookup runs beside the scrape, sends only the host to `/exchange/skills/resolve`, is cached per credential and host for 10 minutes, and is dropped when it is not back within 500 ms of the scrape starting. `domainTools`, `lockdown` and `zeroDataRetention` skip it. The stdio and local HTTP server turn it on against the Firecrawl cloud; embedders opt in with the `scrapeProviderHints` option. The scrape output schema now declares `agent_hints`.
 
+## [3.47.0] - 2026-12-22
+
+### Removed
+
+- `firecrawl_agent` and `firecrawl_agent_status` are no longer registered, and a call to either is refused as an unknown tool. Use `firecrawl_search` and `firecrawl_scrape` for multi-source research. The `/v2/agent` API endpoint is unchanged. With `modernProtocol`, only `firecrawl_crawl` runs as an MCP task.
+
+### Changed
+
+- The server instructions and the deprecated `firecrawl_extract` tool point multi-source research at `firecrawl_search` and `firecrawl_scrape`.
+- Embedders: the creator cohort and opt-in caches hold up to 50,000 callers (previously 1,000) and evict the least recently used, and the `session_seen` creator event is sent at most once per caller per UTC day from each server process.
+- The README and `docs/search-profile.md` list the current tool counts: 41 on the full profile and 13 on the search-only endpoint.
+
 ### Fixed
 
 - When an Alexandria result is too large to return inline, each call's preview now keeps the `warnings` the API returned for that call.
