@@ -527,7 +527,7 @@ export interface FirecrawlMcpServerHooks {
 
 export interface FirecrawlMcpServerOptions {
   /** Omitted or false keeps Jobs. True serves Batch with deprecated aliases (CLI).
-   * During client review, 'both' adds Batch while preserving Jobs and its hints.
+   * 'both' keeps Jobs callable and recommends each available Batch replacement.
    * 'batch-only' removes Jobs, including cached aliases, after migration. */
   batchTools?: boolean | 'both' | 'batch-only';
   /** Firecrawl API base URL. Unset targets the Firecrawl cloud. */
@@ -4603,12 +4603,14 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     resolveOutbound,
   });
   const jobsApi = { jobIdPattern, apiUrl: config.apiUrl, resolveOutbound, hasCredential };
+  const serveBoth = batchEnabled && options.batchTools === 'both';
   registerJobRunTools(server, {
     ...jobsApi,
     tools: jobTools,
     legacyAliases: options.batchTools === true,
+    batchToolAvailable: name => Boolean(serveBoth) && (hooks.toolFilter?.(name) ?? true),
   });
-  if (batchEnabled && options.batchTools === 'both') {
+  if (serveBoth) {
     registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
   }
   registerResearchTools(server, getClient);

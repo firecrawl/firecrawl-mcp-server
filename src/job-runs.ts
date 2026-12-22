@@ -35,6 +35,7 @@ export interface JobRunsApiConfig {
   jobIdPattern: RegExp;
   tools: typeof JOB_TOOLS | typeof BATCH_TOOLS;
   legacyAliases: boolean;
+  batchToolAvailable?: (name: string) => boolean;
   apiUrl?: string;
   resolveOutbound(session?: SessionData): {
     credential?: string;
@@ -367,6 +368,18 @@ export function registerJobRunTools(
     if (isBatch && tool.outputSchema instanceof z.ZodObject) {
       tool = { ...tool, outputSchema: withBatchNotice(tool.outputSchema) };
     }
+    // Keep Jobs callable for clients whose tool lists are still under review.
+    const replacement = BATCH_TOOLS[action];
+    if (!isBatch && api.batchToolAvailable?.(replacement)) {
+      const ids = action === 'create'
+        ? 'The returned job.id works with both Jobs and Batch tools.'
+        : 'Reuse the same jobId.';
+      const results = action === 'status' ? ' Set includeData to true for Batch results.' : '';
+      tool = {
+        ...tool,
+        description: `Deprecated. Use ${replacement} when available. ${ids}${results} ${tool.description}`,
+      };
+    }
     server.addTool({ ...tool, name: tools[action] });
     if (!isBatch || !api.legacyAliases) return;
     const create = action === 'create';
@@ -385,6 +398,8 @@ export function registerJobRunTools(
     server.addTool({
       ...tool,
       name: JOB_TOOLS[action],
+      // The Batch-only conditional limit must not change the Jobs alias schema.
+      transformInputSchema: undefined,
       canList: session => !create && canList(session),
       parameters,
       description: run ? notice + ' Append operations to an existing job_... handle only.' : notice + ' ' + tool.description,
@@ -502,13 +517,13 @@ export function registerJobRunTools(
   });
 
   // Both API ID patterns are anchored. Also accept the exact sentinel "new".
-  const runIdPattern = new RegExp(`^new$|${api.jobIdPattern.source}`);
+  const runIdPattern = new RegExp(`^new$|${api.jobIdPattern.source}`, api.jobIdPattern.flags);
   const runIdError = `jobId must be an opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call (never an invented name or slug).`;
   const runId = z.string().min(1);
   // Publish the pattern for Batch while keeping the existing Jobs schema stable.
   const runJobId = isBatch
     ? runId.regex(runIdPattern, runIdError)
-    : runId.refine(value => runIdPattern.test(value), runIdError);
+    : runId.refine(value => value === 'new' || api.jobIdPattern.test(value), runIdError);
 
   register('run', {
     annotations: {

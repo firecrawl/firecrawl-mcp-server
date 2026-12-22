@@ -758,6 +758,9 @@ test('the Jobs status alias keeps API defaults while Batch status defaults to co
   }
 
   const { tools } = await client.listTools();
+  const legacySchema = tools.find(tool => tool.name === 'firecrawl_job_status').inputSchema;
+  assert.equal(legacySchema.if, undefined);
+  assert.equal(legacySchema.else, undefined);
   const field = name => tools.find(tool => tool.name === name).inputSchema.properties.includeData;
   assert.equal(field('firecrawl_job_status').default, undefined);
   assert.doesNotMatch(field('firecrawl_job_status').description, /defaults to false/i);
@@ -949,7 +952,20 @@ test('both families preserve the Jobs contract while clients approve Batch', asy
   const client = await connect(t, api.url, undefined, options);
   const { tools } = await client.listTools();
   const original = await connect(t, api.url, undefined, {});
-  assert.deepEqual(tools.filter(tool => !tool.name.startsWith('firecrawl_batch_')), (await original.listTools()).tools);
+  const baseline = (await original.listTools()).tools;
+  const existing = tools.filter(tool => !tool.name.startsWith('firecrawl_batch_'));
+  assert.deepEqual(existing.map(tool => tool.name), baseline.map(tool => tool.name));
+  for (const [index, tool] of existing.entries()) {
+    const old = baseline[index];
+    if (tool.name.startsWith('firecrawl_job_')) {
+      const replacement = tool.name.replace('firecrawl_job_', 'firecrawl_batch_');
+      assert.ok(tool.description.startsWith(`Deprecated. Use ${replacement} when available.`), tool.name);
+      assert.ok(tool.description.endsWith(old.description), tool.name);
+      assert.deepEqual({ ...tool, description: old.description }, old);
+    } else {
+      assert.deepEqual(tool, old);
+    }
+  }
   const ops = [{ op: 'search', query: 'example' }];
   const jobId = 'job_0123456789abcdef01234567';
   for (const [family, path] of [['job', '/v2/jobs'], ['batch', '/v2/batches']]) {
@@ -976,6 +992,24 @@ test('both families preserve the Jobs contract while clients approve Batch', asy
   }
   const keyless = await connect(t, api.url, { authType: 'keyless' }, options);
   assert.ok(!(await keyless.listTools()).tools.some(tool => /^firecrawl_(job|batch)_/.test(tool.name)));
+});
+
+test('Jobs never recommends a Batch tool the host has filtered out', async t => {
+  const api = await startFakeJobsApi(t);
+  for (const hidden of ['firecrawl_batch_create', 'firecrawl_batch_export']) {
+    const client = await connect(t, api.url, undefined, {
+      batchTools: 'both',
+      unstable_hooks: { toolFilter: name => name !== hidden },
+    });
+    const { tools } = await client.listTools();
+    const names = new Set(tools.map(tool => tool.name));
+    assert.ok(!names.has(hidden));
+    for (const tool of tools.filter(tool => tool.name.startsWith('firecrawl_job_'))) {
+      const replacement = tool.name.replace('firecrawl_job_', 'firecrawl_batch_');
+      assert.equal(tool.description.startsWith('Deprecated.'), names.has(replacement), tool.name);
+      assert.equal(tool.description.includes(replacement), names.has(replacement), tool.name);
+    }
+  }
 });
 
 test('batch-only removes even cached Jobs calls while keeping existing handles usable', async t => {

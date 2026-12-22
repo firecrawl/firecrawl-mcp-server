@@ -5767,7 +5767,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@c37a190f3f83": {
+  "firecrawl_job_status@c990b2b143e5": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -5816,18 +5816,6 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 500
-        }
-      },
-      "if": {
-        "required": [
-          "jobId"
-        ]
-      },
-      "else": {
-        "properties": {
-          "limit": {
-            "maximum": 100
-          }
         }
       },
       "additionalProperties": false
