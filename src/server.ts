@@ -2333,11 +2333,9 @@ export function createFirecrawlMcpServer(
     };
   }
 
-  // Keep hints usable by clients whose allowlists still contain only Jobs.
-  const batchEnabled = options.batchTools && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true);
-  const jobTools = options.batchTools === 'batch-only' || (batchEnabled && options.batchTools === true)
-    ? BATCH_TOOLS
-    : JOB_TOOLS;
+  // Only the legacy boolean opt-in falls back to Jobs when Batch creation is filtered.
+  const useBatchAliases = options.batchTools === true && (hooks.toolFilter?.(BATCH_TOOLS.create) ?? true);
+  const jobTools = options.batchTools === 'batch-only' || useBatchAliases ? BATCH_TOOLS : JOB_TOOLS;
   const jobToolsAvailable =
     Boolean(
       config.apiKey ||
@@ -4602,14 +4600,16 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     apiUrl: config.apiUrl,
     resolveOutbound,
   });
-  const jobsApi = { jobIdPattern, apiUrl: config.apiUrl, resolveOutbound, hasCredential };
-  const serveBoth = batchEnabled && options.batchTools === 'both';
-  registerJobRunTools(server, {
-    ...jobsApi,
-    tools: jobTools,
-    legacyAliases: options.batchTools === true,
-    batchToolAvailable: name => Boolean(serveBoth) && (hooks.toolFilter?.(name) ?? true),
-  });
+  // In both mode addTool applies the host filter to each name independently.
+  const serveBoth = options.batchTools === 'both';
+  const jobsApi = {
+    jobIdPattern,
+    apiUrl: config.apiUrl,
+    resolveOutbound,
+    hasCredential,
+    batchToolAvailable: serveBoth ? (name: string) => hooks.toolFilter?.(name) ?? true : undefined,
+  };
+  registerJobRunTools(server, { ...jobsApi, tools: jobTools, legacyAliases: useBatchAliases });
   if (serveBoth) {
     registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
   }

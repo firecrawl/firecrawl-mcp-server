@@ -518,7 +518,8 @@ export function registerJobRunTools(
 
   // Both API ID patterns are anchored. Also accept the exact sentinel "new".
   const runIdPattern = new RegExp(`^new$|${api.jobIdPattern.source}`, api.jobIdPattern.flags);
-  const runIdError = `jobId must be an opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call (never an invented name or slug).`;
+  const runIdSource = isBatch && api.batchToolAvailable?.(tools.create) === false ? 'a previous run' : tools.create;
+  const runIdError = `jobId must be an opaque job_... handle returned by ${runIdSource}, or "new" to create a new job and run ops in one call (never an invented name or slug).`;
   const runId = z.string().min(1);
   // Publish the pattern for Batch while keeping the existing Jobs schema stable.
   const runJobId = isBatch
@@ -535,11 +536,11 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${tools.create}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.`,
+      `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${runIdSource}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.`,
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: runJobId.describe(
-        `Opaque job_... handle returned by ${tools.create}, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.`
+        `Opaque job_... handle returned by ${runIdSource}, or "new" to create a new job and run ops in one call. Never pass an invented name or slug.`
       ),
       ops: z
         .array(jobOpSchema)

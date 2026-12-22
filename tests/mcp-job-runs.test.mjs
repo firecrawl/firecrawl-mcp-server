@@ -994,21 +994,35 @@ test('both families preserve the Jobs contract while clients approve Batch', asy
   assert.ok(!(await keyless.listTools()).tools.some(tool => /^firecrawl_(job|batch)_/.test(tool.name)));
 });
 
-test('Jobs never recommends a Batch tool the host has filtered out', async t => {
+test('both mode filters each Batch tool independently and recommends only available replacements', async t => {
   const api = await startFakeJobsApi(t);
+  const actions = ['create', 'run', 'status', 'export', 'cancel'];
   for (const hidden of ['firecrawl_batch_create', 'firecrawl_batch_export']) {
     const client = await connect(t, api.url, undefined, {
       batchTools: 'both',
       unstable_hooks: { toolFilter: name => name !== hidden },
     });
     const { tools } = await client.listTools();
-    const names = new Set(tools.map(tool => tool.name));
-    assert.ok(!names.has(hidden));
-    for (const tool of tools.filter(tool => tool.name.startsWith('firecrawl_job_'))) {
-      const replacement = tool.name.replace('firecrawl_job_', 'firecrawl_batch_');
-      assert.equal(tool.description.startsWith('Deprecated.'), names.has(replacement), tool.name);
-      assert.equal(tool.description.includes(replacement), names.has(replacement), tool.name);
+    for (const action of actions) {
+      const replacement = 'firecrawl_batch_' + action;
+      const available = replacement !== hidden;
+      assert.equal(tools.some(tool => tool.name === replacement), available, replacement);
+      const job = tools.find(tool => tool.name === 'firecrawl_job_' + action);
+      assert.ok(job, action);
+      assert.equal(job.description.startsWith('Deprecated.'), available, job.name);
+      assert.equal(job.description.includes(replacement), available, job.name);
     }
+    if (hidden === 'firecrawl_batch_create') {
+      const run = tools.find(tool => tool.name === 'firecrawl_batch_run');
+      assert.doesNotMatch(JSON.stringify(run), /firecrawl_batch_create/);
+    }
+    const before = api.seen.length;
+    await assert.rejects(client.callTool({ name: hidden, arguments: {} }), /Unknown tool/i);
+    assert.equal(api.seen.length, before);
+    const jobId = 'job_0123456789abcdef01234567';
+    const status = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId } });
+    assert.equal(status.structuredContent.job.id, jobId);
+    assert.equal(api.seen.at(-1).url, '/v2/batches/' + jobId + '?includeData=false');
   }
 });
 
