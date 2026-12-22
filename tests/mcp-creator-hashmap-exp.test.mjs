@@ -14,7 +14,7 @@ const TABLE = {
   },
 };
 
-async function startApi(web, cohort = 'treatment') {
+async function startApi(web, cohort = 'treatment', groups = {}) {
   const hits = { table: 0 };
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -28,7 +28,7 @@ async function startApi(web, cohort = 'treatment') {
       return res.end(JSON.stringify(TABLE));
     }
     if (url.pathname === '/exchange/creator-providers/rollout') return res.end(JSON.stringify({ success: true, rollout: { cohort } }));
-    if (url.pathname === '/v2/search') return res.end(JSON.stringify({ success: true, data: { web } }));
+    if (url.pathname === '/v2/search') return res.end(JSON.stringify({ success: true, data: { web, ...groups } }));
     res.statusCode = 404;
     res.end('{}');
   });
@@ -84,6 +84,16 @@ test('creator treatment: a search without the creator’s links has no card', as
   await waitFor(() => api.hits.table === 1);
   const result = await search(client);
   assert.equal(result._meta?.['firecrawl/creatorCard'], undefined);
+});
+
+test('creator treatment: a match in the news or video results is listed in the card too', async (t) => {
+  const url = 'https://youtu.be/KZW4Z11MnuM';
+  const api = await startApi([], 'treatment', { videos: [{ url, title: 'Rattle video' }], news: [{ url, title: 'Same link' }, { url: 'https://example.com/news', title: 'Rattle news', snippet: 'Out today' }] });
+  t.after(() => api.close());
+  const { client } = await start(t, api);
+  await waitFor(() => api.hits.table === 1);
+  const card = (await search(client))._meta['firecrawl/creatorCard'];
+  assert.deepEqual(card.results, [{ url, title: 'Rattle video', snippet: '' }, { url: 'https://example.com/news', title: 'Rattle news', snippet: 'Out today' }]);
 });
 
 for (const [name, cohort, rollout] of [['creator control', 'control', 'true'], ['rollout off', 'treatment', 'false']])

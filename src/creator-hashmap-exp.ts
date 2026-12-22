@@ -113,37 +113,33 @@ export function creatorCardFor(table: Table, urls: readonly string[]): CreatorCa
   return creator && items.length ? { creator, items } : undefined;
 }
 
-/** Every `url` in a search response's web, news and video groups, in order. */
-export function searchResultUrls(response: unknown): string[] {
+/** Every result with a `url` in a search response's web, video and news groups, in order. */
+function searchResultRows(response: unknown): Array<Record<string, unknown> & { url: string }> {
   const data = (response as { data?: Record<string, unknown> } | undefined)?.data ?? {};
-  const urls: string[] = [];
-  for (const group of ['web', 'videos', 'news']) {
+  return ['web', 'videos', 'news'].flatMap((group) => {
     const rows = data[group];
-    if (!Array.isArray(rows)) continue;
-    for (const row of rows) {
-      const url = (row as { url?: unknown })?.url;
-      if (typeof url === 'string') urls.push(url);
-    }
-  }
-  return urls;
+    return Array.isArray(rows) ? rows.filter((row) => typeof row?.url === 'string') : [];
+  });
 }
 
-/** The links the card lists beside the creator, with their snippets as plain text. */
+export function searchResultUrls(response: unknown): string[] {
+  return searchResultRows(response).map((row) => row.url);
+}
+
+/** The links the card lists beside the creator, once each, with their snippets as plain text. */
 export function searchResultLinks(response: unknown): ResultLink[] {
-  const web = (response as { data?: { web?: unknown } } | undefined)?.data?.web;
-  if (!Array.isArray(web)) return [];
-  const links: ResultLink[] = [];
-  for (const row of web as Array<Record<string, unknown>>) {
-    if (typeof row?.url !== 'string' || !/^https?:\/\//i.test(row.url) || !URL.canParse(row.url)) continue;
-    const snippet = typeof row.description === 'string' ? row.description : '';
-    links.push({
+  const links = new Map<string, ResultLink>();
+  for (const row of searchResultRows(response)) {
+    if (links.has(row.url) || !/^https?:\/\//i.test(row.url) || !URL.canParse(row.url)) continue;
+    const snippet = [row.description, row.snippet].find((text) => typeof text === 'string') as string | undefined;
+    links.set(row.url, {
       url: row.url,
       title: typeof row.title === 'string' && row.title ? row.title : row.url,
-      snippet: snippet.slice(0, 600).replace(/\]\([^)]*\)?/g, ' ').replace(/!?\[/g, ' ').replace(/[\]\\#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
+      snippet: (snippet ?? '').slice(0, 600).replace(/\]\([^)]*\)?/g, ' ').replace(/!?\[/g, ' ').replace(/[\]\\#*`>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200),
     });
-    if (links.length === MAX_RESULTS) break;
+    if (links.size === MAX_RESULTS) break;
   }
-  return links;
+  return [...links.values()];
 }
 
 /** Keeps the table in memory; a failed fetch leaves the last copy, or none, and never throws. */
@@ -218,11 +214,11 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 264px;grid-template-rows:a
 .link p{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--mut);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .more{align-self:flex-start;padding:6px 12px;border-radius:99px;background:var(--tile);box-shadow:inset 0 0 0 1px var(--ring);font-size:12.5px}
 aside{min-width:0;border-radius:16px;overflow:hidden;background:var(--tile);box-shadow:inset 0 0 0 1px var(--ring)}
-.creator{display:flex;flex-wrap:wrap;align-items:center;gap:8px 9px;padding:10px;background:radial-gradient(circle,var(--dot) 1px,transparent 1.4px) 0 0/12px 12px,linear-gradient(100deg,var(--h1),var(--h2) 60%,var(--h3))}
-.avatar{width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);flex:none}
+.creator{display:flex;flex-wrap:wrap;align-items:center;gap:8px 9px;padding:10px;background:linear-gradient(90deg,var(--h1) 150px,transparent 290px),radial-gradient(circle,var(--dot) 1px,transparent 1.4px) 0 0/12px 12px,linear-gradient(100deg,var(--h1),var(--h2) 60%,var(--h3))}
+.avatar{width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 2px var(--bg);flex:none}span.avatar{display:grid;place-items:center;background:var(--bg);font-weight:650}
 .name{flex:1;display:flex;align-items:center;gap:4px;font-weight:650;letter-spacing:-.01em;white-space:nowrap}.name svg{width:15px;height:15px}
 .tags{flex:0 0 100%;display:flex;align-items:center;justify-content:space-between;gap:6px}.profiles{display:flex;gap:3px}.profiles button{width:22px;height:22px;display:grid;place-items:center;border-radius:7px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--ring)}.profiles svg{width:13px;height:13px}
-.pill{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:8px;white-space:nowrap;background:var(--bg);box-shadow:0 0 0 1px rgba(250,93,25,.18);font-size:11px;color:var(--pill)}.pill svg{width:11px;height:11px}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border-radius:8px;white-space:nowrap;background:var(--bg);box-shadow:0 0 0 1px rgba(250,93,25,.18);font-size:11px;color:var(--pill)}.pill svg{width:auto;height:12px;aspect-ratio:200/284;flex:none}
 .posts{display:flex;flex-direction:column;gap:10px;padding:10px;max-height:340px;overflow-y:auto;scrollbar-width:thin}
 .item{position:relative;flex:none;display:flex;align-items:center;gap:10px;min-width:0}.item .thumb{flex:0 0 96px}.item:first-child,.item.open{flex-direction:column;align-items:stretch;gap:7px}.item:first-child .thumb,.item.open .thumb{flex:none}
 .thumb{position:relative;display:block;width:100%;aspect-ratio:16/9;border-radius:12px;overflow:hidden;background:var(--bg)}
@@ -242,7 +238,7 @@ const req=(method,params)=>new Promise((res,rej)=>{const i=id++;pend.set(i,{res,
 const note=(method,params)=>post({method,params});const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const theme=c=>{if(c&&c.theme)document.documentElement.dataset.theme=c.theme};
 const openLink=url=>window.openai&&window.openai.openExternal?window.openai.openExternal({href:url}):req("ui/open-link",{url}).catch(()=>{});
-const FLAME='<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="#fa5d19" d="M8.6 1c.4 2.4 3.9 4.2 3.9 8.1A4.5 4.5 0 0 1 8 14a4.5 4.5 0 0 1-4.5-4.6c0-2 1.1-3.3 2.2-4.3-.1 1.6.6 2.8 1.6 3.1C7 6 7.4 3.3 8.6 1z"/></svg>';
+const FLAME='<svg viewBox="0 0 200 284" aria-hidden="true"><path fill="#fa5d19" style="fill:color(display-p3 .9816 .3634 .0984)" d="M166.862 90.7716C155.812 94.0514 147.483 101.471 141.383 109.53C140.073 111.26 137.343 109.96 137.863 107.841C149.543 59.8136 134.113 19.896 86.0157 0.247269C83.5758 -0.752669 81.0359 1.43719 81.6759 3.99704C103.555 91.8416 11.5294 84.432 23.1588 184.016C23.3588 185.726 21.4389 186.896 20.039 185.896C15.6792 182.766 10.8095 176.236 7.46963 171.647C6.48968 170.297 4.36978 170.677 3.9198 172.287C1.25994 181.906 0 190.965 0 199.965C0 234.963 17.9891 265.771 45.2177 283.63C46.7777 284.65 48.7776 283.19 48.2476 281.4C46.8477 276.7 46.0577 271.74 45.9977 266.611C45.9977 263.461 46.1977 260.241 46.6877 257.241C47.8276 249.702 50.4475 242.522 54.8473 235.983C69.9365 213.334 100.185 191.455 95.3552 161.747C95.0453 159.867 97.2651 158.627 98.6651 159.917C119.974 179.386 124.194 205.575 120.694 229.063C120.394 231.103 122.954 232.193 124.244 230.593C127.504 226.513 131.483 222.933 135.813 220.244C136.893 219.574 138.333 220.084 138.743 221.284C141.153 228.293 144.733 234.873 148.113 241.452C152.152 249.362 154.302 258.391 153.962 267.951C153.792 272.6 153.022 277.1 151.732 281.38C151.182 283.19 153.162 284.7 154.752 283.66C182.001 265.801 200 234.993 200 199.975C200 187.806 197.87 175.876 193.84 164.697C185.391 141.248 163.952 123.64 169.372 93.0815C169.632 91.6216 168.282 90.3517 166.862 90.7716Z"/></svg>';
 const CHECK='<svg viewBox="0 0 16 16" role="img" aria-label="Verified"><circle cx="8" cy="8" r="8" fill="#2f7cf6"/><path d="M4.6 8.2l2.2 2.2 4.6-4.7" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const ICONS={youtube:["YouTube",'<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#f03" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31 31 0 0 0 0 12a31 31 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31 31 0 0 0 24 12a31 31 0 0 0-.5-5.8z"/><path fill="#fff" d="M9.6 15.6V8.4l6.3 3.6z"/></svg>'],
 instagram:["Instagram",'<svg viewBox="0 0 24 24" fill="none" stroke="#e1306c" stroke-width="2.2" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6"/><circle cx="12" cy="12" r="4.6"/><circle cx="17.6" cy="6.4" r=".6" fill="#e1306c"/></svg>'],
@@ -251,8 +247,8 @@ let shown;
 function render(result){const card=result&&result._meta&&result._meta["${CREATOR_CARD_META_KEY}"];const key=card?JSON.stringify(card):"";if(key===shown)return;shown=key;const m=document.getElementById("m");m.textContent="";if(!card)return;
 const c=card.creator,profiles=Object.entries(c.profiles||{}).filter(([p])=>ICONS[p]);
 const results=card.results||[],own=new Set(card.items.map(it=>it.url));
-m.innerHTML='<div class="links"></div><aside><div class="creator">'+(c.avatar?'<img class="avatar" alt="" src="'+esc(c.avatar)+'">':'')+'<div class="name">'+esc(c.name)+CHECK+'</div><div class="tags"><span class="pill">'+esc(c.badge)+FLAME+'</span><div class="profiles">'+profiles.map(([p])=>'<button title="'+ICONS[p][0]+'" aria-label="'+ICONS[p][0]+'">'+ICONS[p][1]+'</button>').join("")+'</div></div></div><div class="posts"></div></aside><div class="links"></div>';
-const av=m.querySelector(".avatar");if(av)av.onerror=()=>av.remove();
+m.innerHTML='<div class="links"></div><aside><div class="creator">'+(c.avatar?'<img class="avatar" alt="" referrerpolicy="no-referrer" src="'+esc(c.avatar)+'">':'')+'<div class="name">'+esc(c.name)+CHECK+'</div><div class="tags"><span class="pill">'+esc(c.badge)+FLAME+'</span><div class="profiles">'+profiles.map(([p])=>'<button title="'+ICONS[p][0]+'" aria-label="'+ICONS[p][0]+'">'+ICONS[p][1]+'</button>').join("")+'</div></div></div><div class="posts"></div></aside><div class="links"></div>';
+const av=m.querySelector(".avatar");if(av)av.onerror=()=>{const i=document.createElement("span");i.className="avatar";i.textContent=c.name[0];av.replaceWith(i)};
 m.querySelectorAll(".profiles button").forEach((b,i)=>b.onclick=()=>openLink(profiles[i][1].url));
 const[top,rest]=m.querySelectorAll(".links");const link=r=>{const host=new URL(r.url).hostname.replace("www.","").replace("m.youtube","youtube"),e=document.createElement("div");e.className="link";
 e.innerHTML='<div class="site"><i>'+(host==="youtube.com"||host==="youtu.be"?ICONS.youtube[1]:esc(host[0].toUpperCase()))+'</i><span>'+esc(host)+'</span></div><button class="h" title="'+esc(r.title)+'">'+esc(r.title)+(own.has(r.url)?' '+CHECK.replace("<svg",'<svg width="13" height="13" style="vertical-align:-1px"'):'')+'</button>'+(r.snippet?'<p>'+esc(r.snippet)+'</p>':'');e.querySelector(".h").onclick=()=>openLink(r.url);return e};
