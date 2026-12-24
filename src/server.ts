@@ -4056,6 +4056,13 @@ Deprecated compatibility entry point. Use firecrawl_scrape once per known URL wi
   });
 
   // Interact tools (scrape-bound browser sessions)
+  function stopInteractSession(client: FirecrawlApp, scrapeId: string, origin: string) {
+    return (client as any).http.delete(
+      `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
+      originHeaders(origin)
+    );
+  }
+
   server.addTool({
     name: 'firecrawl_interact',
     annotations: {
@@ -4150,7 +4157,26 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
       if (code) interactArgs.code = code;
       if (language) interactArgs.language = language;
       if (timeout != null) interactArgs.timeout = timeout;
-      const res = await client.interact(activeScrapeId, interactArgs as any);
+      let res: unknown;
+      try {
+        res = await client.interact(activeScrapeId, interactArgs as any);
+      } catch (error) {
+        if (!openedFromUrl) throw error;
+        // The caller never received this scrapeId, so stop the session this call
+        // opened instead of leaving it billed until it idles out.
+        const stopped = await stopInteractSession(client, activeScrapeId, origin).then(
+          () => true,
+          () => false
+        );
+        const detail = apiErrorDetails(error) ??
+          networkErrorDetails(error) ?? { message: error instanceof Error ? error.message : String(error) };
+        const message = `${detail.message} The session was opened for scrapeId ${activeScrapeId}. ${
+          stopped
+            ? 'Its browser session has been stopped.'
+            : 'If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId.'
+        }`;
+        throw new UserError(message, { success: false, error: { ...detail, message }, scrapeId: activeScrapeId });
+      }
       if (!res || typeof res !== 'object' || Array.isArray(res)) {
         return structuredText(openedFromUrl ? { scrapeId: activeScrapeId, result: res } : res);
       }
@@ -4183,10 +4209,7 @@ Stop the live interact session associated with a \`scrapeId\` and release its re
       const client = getClient(session);
       const { scrapeId } = args as { scrapeId: string };
       log.info('Stopping interact session', { scrapeId });
-      const res = await (client as any).http.delete(
-        `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
-        originHeaders(requestOrigin(mcpClient, session))
-      );
+      const res = await stopInteractSession(client, scrapeId, requestOrigin(mcpClient, session));
       return structuredText(res?.data ?? {});
     },
   });
