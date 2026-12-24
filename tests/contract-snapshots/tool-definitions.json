@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@0e005c3d69cb": {
+  "firecrawl_batch_create@2c0d9882cbe7": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1466,6 +1466,9 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Created Firecrawl job handle and optional initial operation results.",
@@ -1572,7 +1575,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@cf1ecaa4a190": {
+  "firecrawl_batch_run@c0655a599245": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1851,13 +1854,16 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@fbb65bc32aa0": {
+  "firecrawl_batch_run@f4227c70a766": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -2136,6 +2142,9 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
@@ -5097,7 +5106,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@395a16c9902b": {
+  "firecrawl_job_run@0ff1350290d0": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5375,13 +5384,16 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@c15772b67b68": {
+  "firecrawl_job_run@10031f662b8f": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5659,6 +5671,9 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",

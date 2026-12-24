@@ -1312,3 +1312,61 @@ test('Batch status pages default to 100 ops with or without data; listing and Jo
     'Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).'
   );
 });
+
+test('Batch results keep API warnings and still return ops when the batch details are too large', async t => {
+  const warnings = ['ops.0: "query" is not used by scrape ops and was ignored.'];
+  const byTag = Object.fromEntries(Array.from({ length: 1_500 }, (_, i) => [
+    'tag-' + String(i).padStart(4, '0'),
+    { total: 1, queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0 },
+  ]));
+  const counts = { total: 500, completed: 500 };
+  let respond;
+  const api = await startScriptedJobsApi(t, ({ url }) => respond(url));
+  const client = await connect(t, api.url);
+  const ops = [{ op: 'scrape', url: 'https://example.com/a' }];
+  const create = () => client.callTool({ name: 'firecrawl_batch_create', arguments: { ops } });
+
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'running' }, ops: [receipt(0)], warnings });
+  assert.deepEqual((await create()).structuredContent.warnings, warnings);
+  const ran = await client.callTool({ name: 'firecrawl_batch_run', arguments: { jobId: PAGED_JOB, ops } });
+  assert.deepEqual(ran.structuredContent.warnings, warnings);
+
+  // Per-tag counts alone are over the limit, so only the core job fields stay.
+  const bigJob = { id: PAGED_JOB, status: 'completed', counts, byTag };
+  respond = () => ({ success: true, job: bigJob, ops: Array.from({ length: 30 }, (_, i) => receipt(i)), warnings });
+  const created = await create();
+  assert.ok(Buffer.byteLength(created.content[0].text) <= 100_000);
+  assert.ok(!('byTag' in created.structuredContent.job), 'per-tag counts are left out');
+  assert.deepEqual(created.structuredContent.job, { id: PAGED_JOB, status: 'completed', counts });
+  assert.equal(created.structuredContent.ops.length, 30);
+  assert.deepEqual(created.structuredContent.warnings, warnings);
+  assert.match(created.structuredContent.notice, /only the batch's id, status, counts and pricing are shown/);
+
+  respond = url => ({ ...statusPage(url, 500, () => undefined), job: bigJob });
+  const page = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB, limit: 500 } });
+  const kept = page.structuredContent.ops.length;
+  assert.ok(kept > 0 && kept < 500, String(kept));
+  assert.deepEqual(page.structuredContent.pagination, { offset: 0, limit: kept, total: 500, hasMore: true, nextOffset: kept });
+
+  // Thousands of warnings leave room for the ops and say how many were left out.
+  const many = Array.from({ length: 3_000 }, (_, i) => `ops.${i}: "query" is not used by scrape ops and was ignored.`);
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'running' }, ops: [receipt(0)], warnings: many });
+  const noisy = await create();
+  assert.ok(Buffer.byteLength(noisy.content[0].text) <= 100_000);
+  assert.equal(noisy.structuredContent.ops.length, 1);
+  const shown = noisy.structuredContent.warnings;
+  assert.ok(shown.length > 1 && shown.length < many.length, String(shown.length));
+  assert.deepEqual(shown.slice(0, -1), many.slice(0, shown.length - 1));
+  assert.equal(shown.at(-1), `${many.length - shown.length + 1} more warnings were left out to stay under the 100 KB response limit.`);
+
+  // When even the core job fields are too large, the batch ID and warnings remain.
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'running', counts: { note: 'c'.repeat(120_000) } }, ops: [receipt(0)], warnings });
+  const minimal = await create();
+  assert.ok(Buffer.byteLength(minimal.content[0].text) <= 100_000);
+  assert.deepEqual(minimal.structuredContent.job, { id: PAGED_JOB });
+  assert.deepEqual(minimal.structuredContent.warnings, warnings);
+  assert.ok(
+    minimal.structuredContent.notice.endsWith(`Read ops with firecrawl_batch_status {"jobId":"${PAGED_JOB}","offset":0,"limit":10}.`),
+    minimal.structuredContent.notice
+  );
+});

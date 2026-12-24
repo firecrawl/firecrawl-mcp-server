@@ -424,6 +424,12 @@ function fittingCount(items: ReadonlyArray<number>, used: number, budget: number
   return items.length;
 }
 
+/** Whether the ops were read with their results, so the next call should ask for them too. */
+function includesData(result: Record<string, unknown>, context: BatchResultContext): boolean {
+  return context.includeData === true || Array.isArray(result.data) ||
+    (Array.isArray(result.ops) && result.ops.some(op => isPlainRecord(op) && op.data !== undefined));
+}
+
 /**
  * Keeps the longest prefix of ops (and of a parallel data array) that fits.
  * When even the first op is too large, its strings are cut instead, so one
@@ -442,8 +448,7 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     (ops ? jsonBytes(ops[index]) : 0) + (data ? jsonBytes(data[index]) : 0) + (ops && data ? 1 : 0)
   );
   let kept = fittingCount(itemBytes, used, budget);
-  const withData = context.includeData === true || data !== undefined ||
-    (ops?.some(op => isPlainRecord(op) && op.data !== undefined) ?? false);
+  const withData = includesData(result, context);
   let truncatedOp: { id: unknown; bytes: number; omitted: boolean } | undefined;
 
   if (kept === 0) {
@@ -531,6 +536,32 @@ function fitJobList(result: Record<string, unknown>, notices: Array<string>): vo
   );
 }
 
+/** Cuts ops, then listed batches, until the result fits, and records what was cut in its notice. */
+function fitParts(
+  result: Record<string, unknown>,
+  context: BatchResultContext,
+  jobId: string | undefined,
+  notices: Array<string>
+): Record<string, unknown> {
+  const fits = () => jsonBytes(result) <= MAX_INLINE_BYTES - FIT_RESERVE_BYTES;
+  if (!fits()) fitOps(result, context, jobId, notices);
+  if (!fits()) fitJobList(result, notices);
+  if (notices.length > 0) result.notice = notices.join(' ');
+  return result;
+}
+
+/** Keeps the warnings that fit after the bytes already used, and says how many were left out. */
+function fitWarnings(warnings: unknown, used: number): unknown {
+  if (!Array.isArray(warnings)) return warnings;
+  const kept = fittingCount(warnings.map(warning => jsonBytes(warning)), used, MAX_INLINE_BYTES - FIT_RESERVE_BYTES);
+  if (kept >= warnings.length) return warnings;
+  const left = warnings.length - kept;
+  return [
+    ...warnings.slice(0, kept),
+    `${left} more ${left === 1 ? 'warning was' : 'warnings were'} left out to stay under the 100 KB response limit.`,
+  ];
+}
+
 function batchResult(value: unknown, context: BatchResultContext = {}): ContentResult {
   if (!isPlainRecord(value)) return structuredCompact(value);
   const result = { ...value };
@@ -548,39 +579,62 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
   const job = isPlainRecord(result.job) ? result.job : undefined;
   const jobId = typeof job?.id === 'string' ? job.id : context.jobId;
   const notices: Array<string> = typeof result.notice === 'string' ? [result.notice] : [];
-  const fits = () => jsonBytes(result) <= MAX_INLINE_BYTES - FIT_RESERVE_BYTES;
   if (isPlainRecord(result.export) && result.export.content !== undefined) {
     result.export = { ...result.export, content: undefined };
     notices.push(
       'The export content is over the 100 KB response limit, so it was left out. Download it from export.downloadUrl, or narrow the export with tag, status or columns.'
     );
   }
-  if (!fits()) fitOps(result, context, jobId, notices);
-  if (!fits()) fitJobList(result, notices);
-  if (notices.length > 0) result.notice = notices.join(' ');
-  if (jsonBytes(result) <= MAX_INLINE_BYTES) return structuredCompact(result);
+  // Hundreds of warnings would crowd out the ops, so keep at most half the space for them.
+  if (Array.isArray(result.warnings)) {
+    result.warnings = fitWarnings(result.warnings, (MAX_INLINE_BYTES - FIT_RESERVE_BYTES) / 2);
+  }
+  const fitted = fitParts({ ...result }, context, jobId, [...notices]);
+  if (jsonBytes(fitted) <= MAX_INLINE_BYTES) return structuredCompact(fitted);
 
-  // Even the receipts, labels and per-tag summaries may exceed the limit.
+  // Labels, per-tag counts or the export list can leave no room for ops, so
+  // keep only the batch's core fields and fit the ops again.
   const artifact = isPlainRecord(result.export) ? result.export : undefined;
+  const core = fitParts(
+    {
+      success: result.success,
+      job: job && { id: job.id, status: job.status, counts: job.counts, pricing: job.pricing },
+      export: artifact && { id: artifact.id, downloadPath: artifact.downloadPath, downloadUrl: artifact.downloadUrl },
+      cancelledOps: result.cancelledOps,
+      warnings: result.warnings,
+      ops: result.ops,
+      data: result.data,
+      pagination: result.pagination,
+    },
+    context,
+    jobId,
+    [...notices, "The batch details are over the 100 KB response limit, so only the batch's id, status, counts and pricing are shown."]
+  );
+  if (jsonBytes(core) <= MAX_INLINE_BYTES) return structuredCompact(core);
+
+  // Even the core fields are too large.
   const pagination = isPlainRecord(result.pagination) ? result.pagination : undefined;
-  const offset = typeof pagination?.offset === 'number' ? pagination.offset : undefined;
-  const notice =
-    'This response is over the 100 KB response limit even without results, so only the batch summary is shown.' +
-    (offset !== undefined
-      ? ' Read ops with ' + nextCall(BATCH_TOOLS.status, { jobId, ...(context.tag ? { tag: context.tag } : {}), offset, limit: 10 }) + '.'
-      : '');
-  const summary = {
+  const firstOp = Array.isArray(result.ops) && isPlainRecord(result.ops[0]) ? result.ops[0] : undefined;
+  const offset = typeof pagination?.offset === 'number'
+    ? pagination.offset
+    : typeof firstOp?.index === 'number' ? firstOp.index : 0;
+  const minimal = {
     success: result.success,
-    job: job && { id: job.id, status: job.status, counts: job.counts, pricing: job.pricing },
-    export: artifact && { id: artifact.id, downloadPath: artifact.downloadPath, downloadUrl: artifact.downloadUrl },
-    cancelledOps: result.cancelledOps,
-    pagination: pagination && offset !== undefined
-      ? { ...pagination, limit: 0, hasMore: true, nextOffset: offset }
-      : pagination,
-    notice,
+    job: job && { id: job.id },
+    notice:
+      'This response is over the 100 KB response limit even without its ops, so it was cut down to the batch ID' +
+      (Array.isArray(result.warnings) ? ' and warnings.' : '.') +
+      (jobId === undefined
+        ? ''
+        : ' Read ops with ' + nextCall(BATCH_TOOLS.status, {
+          jobId,
+          ...(context.tag ? { tag: context.tag } : {}),
+          ...(includesData(result, context) ? { includeData: true } : {}),
+          offset,
+          limit: 10,
+        }) + '.'),
   };
-  if (jsonBytes(summary) <= MAX_INLINE_BYTES) return structuredCompact(summary);
-  return structuredCompact({ success: result.success, job: job && { id: job.id }, notice });
+  return structuredCompact({ ...minimal, warnings: fitWarnings(result.warnings, jsonBytes(minimal)) });
 }
 
 export function registerJobRunTools(
@@ -606,7 +660,7 @@ export function registerJobRunTools(
   // Keep cached callers working without advertising two creation tools.
   function register(action: Exclude<keyof typeof JOB_TOOLS, 'path'>, tool: Omit<Tool<SessionData>, 'name'>): void {
     if (isBatch && tool.outputSchema instanceof z.ZodObject) {
-      tool = { ...tool, outputSchema: withBatchNotice(tool.outputSchema) };
+      tool = { ...tool, outputSchema: withBatchNotice(tool.outputSchema, action === 'create' || action === 'run') };
     }
     // Keep Jobs callable for clients whose tool lists are still under review.
     const replacement = BATCH_TOOLS[action];
