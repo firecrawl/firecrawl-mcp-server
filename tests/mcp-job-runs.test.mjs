@@ -1249,6 +1249,9 @@ test('Batch status cuts an oversized op result before its other fields and marks
     cutError.notice
   );
   assert.ok(!cutError.notice.includes('KB result'), cutError.notice);
+  // Exports hold only completed ops unless asked for all, so the full error needs status "all".
+  const exportAll = `firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","status":"all","inline":false}`;
+  assert.ok(cutError.notice.includes(exportAll), cutError.notice);
 
   const cutTarget = await read(2);
   const [both] = cutTarget.ops;
@@ -1259,10 +1262,7 @@ test('Batch status cuts an oversized op result before its other fields and marks
   assert.equal(both.dataTruncated, undefined);
   assert.ok(both.target.startsWith('https://example.com/search?q=qqq') && both.target.endsWith(marker));
   assert.ok(cutTarget.notice.includes('even without its 21 KB result'), cutTarget.notice);
-  assert.ok(
-    cutTarget.notice.includes(`firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","inline":false}`),
-    cutTarget.notice
-  );
+  assert.ok(cutTarget.notice.includes(exportAll), cutTarget.notice);
 });
 
 test('Batch create, run and list keep what fits and name the exact call for the rest', async t => {

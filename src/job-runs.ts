@@ -541,11 +541,16 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
       nextCall(BATCH_TOOLS.export, { jobId, format: 'markdown', inline: false }) +
       ' and download it from export.downloadUrl.';
     if (how === 'fields') {
+      // Exports hold only completed ops by default, and an op with a huge error has failed.
+      const fullOp =
+        'For the full op, call ' +
+        nextCall(BATCH_TOOLS.export, { jobId, format: 'markdown', status: 'all', inline: false }) +
+        ' and download it from export.downloadUrl.';
       notices.push(
         bytes > 0
           ? `${opName} is over the 100 KB response limit even without its ${formatKb(bytes)} result, so the result was ` +
-              `left out (dataOmitted) and the op's longest fields were cut short (fieldsTruncated). ${fullResult}`
-          : `${opName} is over the 100 KB response limit, so its longest fields were cut short (fieldsTruncated).`
+              `left out (dataOmitted) and the op's longest fields were cut short (fieldsTruncated). ${fullOp}`
+          : `${opName} is over the 100 KB response limit, so its longest fields were cut short (fieldsTruncated). ${fullOp}`
       );
     } else {
       notices.push(
