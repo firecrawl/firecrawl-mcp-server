@@ -358,8 +358,8 @@ export function registerJobRunTools(
   const resultForClient = isBatch ? batchResult : structuredText;
 
   function opsTimeoutMs(opCount: number, asyncMode: boolean | undefined): number | undefined {
-    // Jobs-only embedders historically let synchronous operations finish without a client deadline.
-    if (!isBatch && opCount > 0 && asyncMode !== true) return undefined;
+    // Synchronous operations keep running on the server, so a client deadline would only discard their results.
+    if (opCount > 0 && asyncMode !== true) return undefined;
     return DEFAULT_REQUEST_TIMEOUT_MS;
   }
 

@@ -606,7 +606,7 @@ test('firecrawl_scrape, firecrawl_search, and alexandria_library_read include co
   }
 });
 
-test('jobsRequest bounds sync POST batches and turns stalled header or body timeouts into UserError', async (t) => {
+test('jobsRequest leaves sync POST batches to the server and turns stalled header or body timeouts into UserError', async (t) => {
   let mode = 'ok';
   const stalledRes = [];
   const server = createServer((req, res) => {
@@ -651,7 +651,7 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
     AbortSignal.timeout = originalTimeout;
   });
 
-  // A Jobs-only embedder leaves synchronous operations to the server.
+  // Synchronous operations finish on the server, so neither mode sets a client deadline for them.
   const jobId = 'job_0123456789abcdef01234567';
   const ops = [{ op: 'scrape', url: 'https://example.com' }];
   for (const [action, args, expected] of [
@@ -669,14 +669,13 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
     assert.deepEqual(recordedTimeouts, expected, action);
   }
 
-  // Sync POST batches pass a bounded AbortSignal.timeout.
   recordedTimeouts.length = 0;
   const syncCreate = await client.callTool({
     name: 'firecrawl_batch_create',
     arguments: { ops: [{ op: 'scrape', url: 'https://example.com' }] },
   });
   assert.equal(syncCreate.isError, undefined);
-  assert.deepEqual(recordedTimeouts, [120_000]);
+  assert.deepEqual(recordedTimeouts, []);
   recordedTimeouts.length = 0;
 
   const syncRun = await client.callTool({
@@ -687,7 +686,7 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
     },
   });
   assert.equal(syncRun.isError, undefined);
-  assert.deepEqual(recordedTimeouts, [120_000]);
+  assert.deepEqual(recordedTimeouts, []);
   recordedTimeouts.length = 0;
 
   // Non-sync calls (e.g. async enqueue and status) apply bounded timeouts.
@@ -713,6 +712,54 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
       stallMode
     );
   }
+});
+
+test('synchronous batch create and run return results that arrive after the request deadline', async (t) => {
+  const delayMs = 300;
+  const server = createServer((req, res) => {
+    req.resume();
+    req.on('end', () => {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            success: true,
+            job: { id: 'job_0123456789abcdef01234567', status: 'completed' },
+            ops: [{ id: 'op_1', op: 'scrape', status: 'completed' }],
+            data: [{ markdown: '# Late result' }],
+          })
+        );
+      }, delayMs);
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+
+  const originalTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => originalTimeout.call(AbortSignal, Math.min(ms, 50));
+  t.after(() => {
+    AbortSignal.timeout = originalTimeout;
+  });
+
+  const client = await connect(t, 'http://127.0.0.1:' + server.address().port);
+  const jobId = 'job_0123456789abcdef01234567';
+  const ops = [{ op: 'scrape', url: 'https://example.com' }];
+  for (const [name, args] of [
+    ['firecrawl_batch_create', { ops }],
+    ['firecrawl_batch_create', { ops, async: false }],
+    ['firecrawl_batch_run', { jobId, ops }],
+    ['firecrawl_job_create', { ops }],
+    ['firecrawl_job_run', { jobId, ops }],
+  ]) {
+    const result = await client.callTool({ name, arguments: args });
+    const text = result.content.map((part) => part.text ?? '').join('\n');
+    assert.equal(result.isError, undefined, name + ': ' + text);
+    assert.match(text, /# Late result/, name);
+  }
+
+  const queued = await client.callTool({ name: 'firecrawl_batch_create', arguments: { ops, async: true } });
+  assert.equal(queued.isError, true);
+  assert.match(queued.content[0].text, /Jobs API request timed out after 120000ms/);
 });
 
 test('cached create works, legacy run requires a handle, batch status is compact and large responses stay bounded', async t => {
