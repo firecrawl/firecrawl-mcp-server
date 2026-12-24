@@ -46,6 +46,7 @@ export interface JobRunsApiConfig {
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+const SYNC_OPS_WAIT_MS = 120_000;
 const AUTO_ASYNC_OPS_THRESHOLD = 20;
 const MAX_LIST_LIMIT = 100;
 const MIN_WAIT_TIMEOUT_MS = 100;
@@ -190,6 +191,21 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function jobIdOf(data: unknown): string | undefined {
+  const job = isPlainRecord(data) && isPlainRecord(data.job) ? data.job : undefined;
+  return typeof job?.id === 'string' && job.id ? job.id : undefined;
+}
+
+const RESPONSE_TIMEOUT_CODES = new Set(['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+
+// The request reached the API and the answer did not arrive in time.
+function isResponseTimeout(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (error.name === 'TimeoutError') return true;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return typeof code === 'string' && RESPONSE_TIMEOUT_CODES.has(code);
+}
+
 async function runInlineExport(
   api: JobRunsApiConfig,
   session: SessionData | undefined,
@@ -276,9 +292,10 @@ async function jobsRequest(
     });
     text = await response.text();
   } catch (error) {
-    if (error instanceof Error && error.name === 'TimeoutError') {
+    if (isResponseTimeout(error)) {
+      const after = timeoutMs !== undefined ? ` after ${timeoutMs}ms` : '';
       throw new UserError(
-        `Jobs API request timed out after ${timeoutMs}ms. Check ${api.tools.status} before retrying billable work. For large batches (>10 ops), pass async: true and poll with ${api.tools.status}(wait: true).`,
+        `Jobs API request timed out${after}. Check ${api.tools.status} before retrying billable work. For large batches (>10 ops), pass async: true and poll with ${api.tools.status}(wait: true).`,
         { code: 'timeout' }
       );
     }
@@ -357,10 +374,71 @@ export function registerJobRunTools(
   const exportOptionsSchema = jobExportOptionsSchema(inlineLimit);
   const resultForClient = isBatch ? batchResult : structuredText;
 
-  function opsTimeoutMs(opCount: number, asyncMode: boolean | undefined): number | undefined {
-    // Synchronous operations keep running on the server, so a client deadline would only discard their results.
-    if (opCount > 0 && asyncMode !== true) return undefined;
-    return DEFAULT_REQUEST_TIMEOUT_MS;
+  async function createEmptyJob(
+    session: SessionData | undefined,
+    origin: string,
+    body: Record<string, unknown>
+  ): Promise<string> {
+    const created = await jobsRequest(api, session, origin, tools.path, {
+      method: 'POST',
+      body,
+      timeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    });
+    const jobId = jobIdOf(created);
+    if (!jobId) {
+      throw new UserError(`The ${noun} was not created: the API returned no job id. No operations were submitted.`);
+    }
+    return jobId;
+  }
+
+  function stillRunning(jobId: string, exportRequested: boolean): ContentResult {
+    const exportStep = exportRequested ? ` Once it settles, call ${tools.export} with jobId "${jobId}".` : '';
+    const notice = `The operations were submitted once and are still running in ${noun} ${jobId}. Do not resubmit them. Read the results with ${tools.status} (jobId: "${jobId}", wait: true, includeData: true).${exportStep}`;
+    return resultForClient({ success: true, job: { id: jobId, status: 'running' }, notice });
+  }
+
+  // Synchronous ops get a bounded wait on a job whose id is already known, so a
+  // slow answer still leaves the caller a handle to read the results with.
+  async function runSyncOps(
+    session: SessionData | undefined,
+    origin: string,
+    jobId: string,
+    body: Record<string, unknown>,
+    exportOptions: JobExportOptions | undefined
+  ): Promise<ContentResult> {
+    let data: unknown;
+    try {
+      data = await jobsRequest(api, session, origin, `${tools.path}/${encodeURIComponent(jobId)}/ops`, {
+        method: 'POST',
+        body,
+        timeoutMs: SYNC_OPS_WAIT_MS,
+      });
+    } catch (error) {
+      if (error instanceof UserError && error.extras?.code === 'timeout') return stillRunning(jobId, exportOptions !== undefined);
+      if (error instanceof UserError || error instanceof CoreHttpError) throw error;
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new UserError(
+        `The request for ${noun} ${jobId} failed before an answer arrived (${detail}), so it is not known whether the operations ran. Check ${tools.status} with jobId "${jobId}" before submitting them again.`
+      );
+    }
+    return withInlineExport(session, origin, data, jobId, exportOptions);
+  }
+
+  async function withInlineExport(
+    session: SessionData | undefined,
+    origin: string,
+    data: unknown,
+    fallbackJobId: string | undefined,
+    exportOptions: JobExportOptions | undefined
+  ): Promise<ContentResult> {
+    const jobId = jobIdOf(data) ?? fallbackJobId;
+    if (exportOptions && isPlainRecord(data) && jobId) {
+      const exportArtifact = await runInlineExport(api, session, origin, jobId, exportOptions);
+      if (exportArtifact !== undefined) {
+        return resultForClient({ ...data, export: exportArtifact });
+      }
+    }
+    return resultForClient(data);
   }
 
   // Keep cached callers working without advertising two creation tools.
@@ -485,34 +563,25 @@ export function registerJobRunTools(
           : ops !== undefined && ops.length > AUTO_ASYNC_OPS_THRESHOLD && !exportOptions
             ? true
             : undefined;
-      const body: Record<string, unknown> = {};
-      if (label !== undefined) body.label = label;
-      if (metadata !== undefined) body.metadata = metadata;
-      if (ops !== undefined) body.ops = ops;
-      if (effectiveAsync !== undefined) body.async = effectiveAsync;
-      if (concurrency !== undefined) body.concurrency = concurrency;
+      const jobBody: Record<string, unknown> = {};
+      if (label !== undefined) jobBody.label = label;
+      if (metadata !== undefined) jobBody.metadata = metadata;
+      const opsBody: Record<string, unknown> = {};
+      if (ops !== undefined) opsBody.ops = ops;
+      if (effectiveAsync !== undefined) opsBody.async = effectiveAsync;
+      if (concurrency !== undefined) opsBody.concurrency = concurrency;
+      const sync = ops !== undefined && effectiveAsync !== true;
+      if (sync && isBatch) {
+        const jobId = await createEmptyJob(session, origin, jobBody);
+        return runSyncOps(session, origin, jobId, opsBody, exportOptions);
+      }
       const data = await jobsRequest(api, session, origin, api.tools.path, {
         method: 'POST',
-        body,
-        timeoutMs: opsTimeoutMs(ops?.length ?? 0, effectiveAsync),
+        body: { ...jobBody, ...opsBody },
+        // Jobs-only embedders keep their original contract: one request with no client deadline.
+        timeoutMs: sync ? undefined : DEFAULT_REQUEST_TIMEOUT_MS,
       });
-      if (exportOptions && isPlainRecord(data)) {
-        const jobObj = isPlainRecord(data.job) ? data.job : undefined;
-        const createdJobId = typeof jobObj?.id === 'string' ? jobObj.id : undefined;
-        if (createdJobId) {
-          const exportArtifact = await runInlineExport(
-            api,
-            session,
-            origin,
-            createdJobId,
-            exportOptions
-          );
-          if (exportArtifact !== undefined) {
-            return resultForClient({ ...data, export: exportArtifact });
-          }
-        }
-      }
-      return resultForClient(data);
+      return withInlineExport(session, origin, data, undefined, exportOptions);
     },
   });
 
@@ -589,6 +658,11 @@ export function registerJobRunTools(
       const body: Record<string, unknown> = { ops };
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
+      const sync = effectiveAsync !== true;
+      if (sync && isBatch) {
+        const targetJobId = jobId === 'new' ? await createEmptyJob(session, origin, {}) : jobId;
+        return runSyncOps(session, origin, targetJobId, body, exportOptions);
+      }
       const data = await jobsRequest(
         api,
         session,
@@ -597,25 +671,10 @@ export function registerJobRunTools(
         {
           method: 'POST',
           body,
-          timeoutMs: opsTimeoutMs(ops.length, effectiveAsync),
+          timeoutMs: sync ? undefined : DEFAULT_REQUEST_TIMEOUT_MS,
         }
       );
-      if (exportOptions && isPlainRecord(data)) {
-        const jobObj = isPlainRecord(data.job) ? data.job : undefined;
-        const resolvedJobId =
-          typeof jobObj?.id === 'string' ? jobObj.id : jobId;
-        const exportArtifact = await runInlineExport(
-          api,
-          session,
-          origin,
-          resolvedJobId,
-          exportOptions
-        );
-        if (exportArtifact !== undefined) {
-          return resultForClient({ ...data, export: exportArtifact });
-        }
-      }
-      return resultForClient(data);
+      return withInlineExport(session, origin, data, jobId, exportOptions);
     },
   });
 
