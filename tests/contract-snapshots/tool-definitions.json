@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@ed02408d8485": {
+  "firecrawl_batch_create@5ee22c408837": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1266,7 +1266,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -1360,6 +1360,10 @@
                   "type": "string"
                 },
                 "additionalProperties": true
+              },
+              "skipTlsVerification": {
+                "description": "\"scrape\": skip TLS certificate verification.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -1571,7 +1575,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@4631dad6e6fd": {
+  "firecrawl_batch_run@74022eef3a15": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1588,7 +1592,7 @@
         "jobId": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^new$|^job_[a-zA-Z0-9_-]+$",
+          "pattern": "^new$|^job_[0-9a-f]{16,32}$",
           "description": "Opaque job_... handle returned by firecrawl_batch_create, or \"new\" to create a new job and run ops in one call. Never pass an invented name or slug."
         },
         "ops": {
@@ -1645,7 +1649,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -1739,6 +1743,10 @@
                   "type": "string"
                 },
                 "additionalProperties": true
+              },
+              "skipTlsVerification": {
+                "description": "\"scrape\": skip TLS certificate verification.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -1855,7 +1863,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@e574d055e32e": {
+  "firecrawl_batch_run@d2f28bd1a632": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1872,7 +1880,7 @@
         "jobId": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^new$|^job_[0-9a-f]{16,32}$",
+          "pattern": "^new$|^job_[a-zA-Z0-9_-]+$",
           "description": "Opaque job_... handle returned by firecrawl_batch_create, or \"new\" to create a new job and run ops in one call. Never pass an invented name or slug."
         },
         "ops": {
@@ -1929,7 +1937,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -2023,6 +2031,10 @@
                   "type": "string"
                 },
                 "additionalProperties": true
+              },
+              "skipTlsVerification": {
+                "description": "\"scrape\": skip TLS certificate verification.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5094,7 +5106,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@81606bee1237": {
+  "firecrawl_job_run@d08d08ad5620": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5110,7 +5122,7 @@
       "properties": {
         "jobId": {
           "type": "string",
-          "pattern": "^job_[a-zA-Z0-9_-]+$",
+          "pattern": "^job_[0-9a-f]{16,32}$",
           "description": "Existing job_... handle."
         },
         "ops": {
@@ -5167,7 +5179,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -5261,6 +5273,10 @@
                   "type": "string"
                 },
                 "additionalProperties": true
+              },
+              "skipTlsVerification": {
+                "description": "\"scrape\": skip TLS certificate verification.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5377,7 +5393,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@9d4e83756e9b": {
+  "firecrawl_job_run@fcd33819f1c1": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5393,7 +5409,7 @@
       "properties": {
         "jobId": {
           "type": "string",
-          "pattern": "^job_[0-9a-f]{16,32}$",
+          "pattern": "^job_[a-zA-Z0-9_-]+$",
           "description": "Existing job_... handle."
         },
         "ops": {
@@ -5450,7 +5466,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
+                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -5544,6 +5560,10 @@
                   "type": "string"
                 },
                 "additionalProperties": true
+              },
+              "skipTlsVerification": {
+                "description": "\"scrape\": skip TLS certificate verification.",
+                "type": "boolean"
               }
             },
             "required": [
