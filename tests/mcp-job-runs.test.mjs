@@ -1197,6 +1197,74 @@ test('Batch status returns whole results that fit and shortens a single oversize
   );
 });
 
+test('Batch status cuts an oversized op result before its other fields and marks each kind of cut separately', async t => {
+  const marker = '\n\n[Truncated here to fit the 100 KB response limit.]';
+  const longTarget = 'https://example.com/search?q=' + 'q'.repeat(150_000);
+  const ops = [
+    // The result is cut and the longer target stays whole.
+    { ...receipt(0, { markdown: 'm'.repeat(30_000) }), target: longTarget.slice(0, 90_000) },
+    // No result: the error is cut, and nothing claims a result was cut.
+    { ...receipt(1), status: 'failed', error: 'e'.repeat(150_000) },
+    // Too large even without its result: the result is left out and the target is cut.
+    { ...receipt(2, { markdown: 'm'.repeat(20_000) }), target: longTarget },
+  ];
+  const api = await startScriptedJobsApi(t, ({ url }) => {
+    const offset = Number(url.searchParams.get('offset') ?? 0);
+    return {
+      success: true,
+      job: { id: PAGED_JOB, status: 'completed', counts: { total: 3, completed: 2, failed: 1 } },
+      ops: [ops[offset]],
+      pagination: { offset, limit: 1, total: 3, hasMore: offset < 2, nextOffset: offset < 2 ? offset + 1 : null },
+    };
+  });
+  const client = await connect(t, api.url);
+  const read = async offset => {
+    const result = await client.callTool({
+      name: 'firecrawl_batch_status',
+      arguments: { jobId: PAGED_JOB, includeData: true, offset, limit: 1 },
+    });
+    assert.ok(Buffer.byteLength(result.content[0].text) <= 100_000);
+    return result.structuredContent;
+  };
+
+  const cutResult = await read(0);
+  const [cut] = cutResult.ops;
+  assert.equal(cut.target, ops[0].target);
+  assert.ok(cut.data.markdown.endsWith(marker));
+  assert.ok(cut.data.markdown.length < 30_000, String(cut.data.markdown.length));
+  assert.equal(cut.dataTruncated, true);
+  assert.equal(cut.dataBytes, Buffer.byteLength(JSON.stringify(ops[0].data)));
+  assert.equal(cut.fieldsTruncated, undefined);
+
+  const cutError = await read(1);
+  const [failed] = cutError.ops;
+  assert.ok(failed.error.endsWith(marker));
+  assert.ok(failed.error.length > 90_000, String(failed.error.length));
+  assert.equal(failed.fieldsTruncated, true);
+  assert.equal(failed.dataTruncated, undefined);
+  assert.equal(failed.dataOmitted, undefined);
+  assert.equal(failed.dataBytes, undefined);
+  assert.ok(
+    cutError.notice.includes(`Op ${failed.id} is over the 100 KB response limit, so its longest fields were cut short (fieldsTruncated).`),
+    cutError.notice
+  );
+  assert.ok(!cutError.notice.includes('KB result'), cutError.notice);
+
+  const cutTarget = await read(2);
+  const [both] = cutTarget.ops;
+  assert.equal(both.data, undefined);
+  assert.equal(both.dataOmitted, true);
+  assert.equal(both.dataBytes, Buffer.byteLength(JSON.stringify(ops[2].data)));
+  assert.equal(both.fieldsTruncated, true);
+  assert.equal(both.dataTruncated, undefined);
+  assert.ok(both.target.startsWith('https://example.com/search?q=qqq') && both.target.endsWith(marker));
+  assert.ok(cutTarget.notice.includes('even without its 21 KB result'), cutTarget.notice);
+  assert.ok(
+    cutTarget.notice.includes(`firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","inline":false}`),
+    cutTarget.notice
+  );
+});
+
 test('Batch create, run and list keep what fits and name the exact call for the rest', async t => {
   const data = index => ({ markdown: 'z'.repeat(5_000) + index });
   const api = await startScriptedJobsApi(t, ({ method, url }) => {

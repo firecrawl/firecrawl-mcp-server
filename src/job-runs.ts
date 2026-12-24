@@ -350,13 +350,22 @@ function nextCall(tool: string, args: Record<string, unknown>): string {
 
 type JsonContainer = Record<string, unknown> | Array<unknown>;
 
-interface StringLeaf {
+/** A value inside a container: a key of an object or an index of an array. */
+interface Slot {
   container: JsonContainer;
   key: string | number;
+}
+
+interface StringLeaf extends Slot {
   value: string;
 }
 
-function longestString(root: JsonContainer): StringLeaf | undefined {
+function slotValue(slot: Slot): unknown {
+  return Array.isArray(slot.container) ? slot.container[Number(slot.key)] : slot.container[String(slot.key)];
+}
+
+/** The longest string at or under any of the slots. */
+function longestString(slots: ReadonlyArray<Slot>): StringLeaf | undefined {
   let longest: StringLeaf | undefined;
   const visit = (container: JsonContainer, key: string | number, value: unknown, depth: number): void => {
     if (typeof value === 'string') {
@@ -367,7 +376,7 @@ function longestString(root: JsonContainer): StringLeaf | undefined {
       for (const [entryKey, entry] of Object.entries(value)) visit(value, entryKey, entry, depth + 1);
     }
   };
-  for (const [key, value] of Object.entries(root)) visit(root, key, value, 0);
+  for (const slot of slots) visit(slot.container, slot.key, slotValue(slot), 0);
   return longest;
 }
 
@@ -376,13 +385,22 @@ function replaceLeaf(leaf: StringLeaf, value: string): void {
   else leaf.container[String(leaf.key)] = value;
 }
 
-/** Shortens the longest strings in a copy of value until its JSON fits, or returns undefined. */
-function truncateToFit<T extends Record<string, unknown>>(value: T, maxBytes: number): T | undefined {
+/**
+ * Shortens the longest strings in a copy of value until its JSON fits, or
+ * returns undefined. Only strings at or under the slots that `cuttable` picks
+ * in the copy are shortened; everything else is kept whole.
+ */
+function truncateToFit<T extends Record<string, unknown>>(
+  value: T,
+  maxBytes: number,
+  cuttable: (copy: T) => ReadonlyArray<Slot>
+): T | undefined {
   const copy = structuredClone(value);
+  const slots = cuttable(copy);
   for (let attempt = 0; attempt < 32; attempt++) {
     const size = jsonBytes(copy);
     if (size <= maxBytes) return copy;
-    const leaf = longestString(copy);
+    const leaf = longestString(slots);
     if (!leaf || leaf.value.length <= 2 * TRUNCATION_MARKER.length) return undefined;
     // Escaping and multi-byte characters make a character cost more than a byte.
     const bytesPerChar = jsonBytes(leaf.value) / leaf.value.length;
@@ -411,10 +429,19 @@ function includesData(result: Record<string, unknown>, context: BatchResultConte
     (Array.isArray(result.ops) && result.ops.some(op => isPlainRecord(op) && op.data !== undefined));
 }
 
+/** The result of the first item: the op's data and the parallel datum, never the op's other fields. */
+function resultSlots(first: { op: unknown; datum: unknown }): Array<Slot> {
+  const slots: Array<Slot> = [{ container: first, key: 'datum' }];
+  if (isPlainRecord(first.op)) slots.push({ container: first.op, key: 'data' });
+  return slots;
+}
+
 /**
  * Keeps the longest prefix of ops (and of a parallel data array) that fits.
- * When even the first op is too large, its strings are cut instead, so one
- * oversized result is still readable. Pagination then describes what was
+ * When even the first op is too large, its result is cut short, or left out
+ * when cutting is not enough, so one oversized result is still readable. The
+ * op's own fields are cut only when the op is too large even without its
+ * result, and are marked separately. Pagination then describes what was
  * returned, so a cut page never claims to be the last one.
  */
 function fitOps(result: Record<string, unknown>, context: BatchResultContext, jobId: string | undefined, notices: Array<string>): void {
@@ -430,26 +457,41 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
   );
   let kept = fittingCount(itemBytes, used, budget);
   const withData = includesData(result, context);
-  let truncatedOp: { id: unknown; bytes: number; omitted: boolean } | undefined;
+  let truncatedOp: { id: unknown; bytes: number; how: 'cut' | 'omitted' | 'fields' } | undefined;
 
   if (kept === 0) {
     const first = { op: ops?.[0], datum: data?.[0] };
     const firstOp = isPlainRecord(first.op) ? first.op : undefined;
     const resultBytes = (firstOp?.data !== undefined ? jsonBytes(firstOp.data) : 0) +
       (data ? jsonBytes(first.datum) : 0);
-    const shortened = truncateToFit(first, budget - used);
+    const room = budget - used;
+    const withoutData = firstOp && { ...firstOp, data: undefined };
+    // The first item does not fit, so a copy that fits had result strings cut.
+    const shortened = truncateToFit(first, room, resultSlots);
     if (shortened) {
       kept = 1;
-      truncatedOp = { id: firstOp?.id, bytes: resultBytes, omitted: false };
+      truncatedOp = { id: firstOp?.id, bytes: resultBytes, how: 'cut' };
       if (ops) {
         result.ops = [isPlainRecord(shortened.op) ? { ...shortened.op, dataTruncated: true, dataBytes: resultBytes } : shortened.op];
       }
       if (data) result.data = [shortened.datum];
-    } else if (firstOp && jsonBytes({ ...firstOp, data: undefined }) <= budget - used) {
+    } else if (withoutData && jsonBytes(withoutData) <= room) {
       kept = 1;
-      truncatedOp = { id: firstOp.id, bytes: resultBytes, omitted: true };
-      result.ops = [{ ...firstOp, data: undefined, dataOmitted: true, dataBytes: resultBytes }];
+      truncatedOp = { id: withoutData.id, bytes: resultBytes, how: 'omitted' };
+      result.ops = [{ ...withoutData, dataOmitted: true, dataBytes: resultBytes }];
       if (data) result.data = [];
+    } else if (withoutData) {
+      const fields = truncateToFit({ op: withoutData }, room, copy => [{ container: copy, key: 'op' }]);
+      if (fields) {
+        kept = 1;
+        truncatedOp = { id: withoutData.id, bytes: resultBytes, how: 'fields' };
+        result.ops = [
+          resultBytes > 0
+            ? { ...fields.op, fieldsTruncated: true, dataOmitted: true, dataBytes: resultBytes }
+            : { ...fields.op, fieldsTruncated: true },
+        ];
+        if (data) result.data = [];
+      }
     }
   }
   if (!truncatedOp) {
@@ -492,14 +534,26 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     );
   }
   if (truncatedOp) {
-    const opName = typeof truncatedOp.id === 'string' ? `Op ${truncatedOp.id}` : 'The first op';
-    notices.push(
-      `${opName} has a ${formatKb(truncatedOp.bytes)} result, over the 100 KB response limit, so ` +
-        (truncatedOp.omitted ? 'it was left out (dataOmitted). ' : 'it was cut short (dataTruncated; dataBytes is the full size). ') +
-        'For the full result, call ' +
-        nextCall(BATCH_TOOLS.export, { jobId, format: 'markdown', inline: false }) +
-        ' and download it from export.downloadUrl.'
-    );
+    const { id, bytes, how } = truncatedOp;
+    const opName = typeof id === 'string' ? `Op ${id}` : 'The first op';
+    const fullResult =
+      'For the full result, call ' +
+      nextCall(BATCH_TOOLS.export, { jobId, format: 'markdown', inline: false }) +
+      ' and download it from export.downloadUrl.';
+    if (how === 'fields') {
+      notices.push(
+        bytes > 0
+          ? `${opName} is over the 100 KB response limit even without its ${formatKb(bytes)} result, so the result was ` +
+              `left out (dataOmitted) and the op's longest fields were cut short (fieldsTruncated). ${fullResult}`
+          : `${opName} is over the 100 KB response limit, so its longest fields were cut short (fieldsTruncated).`
+      );
+    } else {
+      notices.push(
+        `${opName} has a ${formatKb(bytes)} result, over the 100 KB response limit, so ` +
+          (how === 'omitted' ? 'it was left out (dataOmitted). ' : 'it was cut short (dataTruncated; dataBytes is the full size). ') +
+          fullResult
+      );
+    }
   }
 }
 
