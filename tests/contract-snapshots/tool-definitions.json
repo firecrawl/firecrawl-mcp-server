@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@2c0d9882cbe7": {
+  "firecrawl_batch_create@6b963e4ae3ac": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1266,7 +1266,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -1360,10 +1360,6 @@
                   "type": "string"
                 },
                 "additionalProperties": true
-              },
-              "skipTlsVerification": {
-                "description": "\"scrape\": accept invalid TLS certificates.",
-                "type": "boolean"
               }
             },
             "required": [
@@ -1575,7 +1571,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@c0655a599245": {
+  "firecrawl_batch_run@a4bf1010cbe2": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1649,7 +1645,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -1743,10 +1739,6 @@
                   "type": "string"
                 },
                 "additionalProperties": true
-              },
-              "skipTlsVerification": {
-                "description": "\"scrape\": accept invalid TLS certificates.",
-                "type": "boolean"
               }
             },
             "required": [
@@ -1863,7 +1855,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@f4227c70a766": {
+  "firecrawl_batch_run@da7fc93d8c43": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1937,7 +1929,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -2031,10 +2023,6 @@
                   "type": "string"
                 },
                 "additionalProperties": true
-              },
-              "skipTlsVerification": {
-                "description": "\"scrape\": accept invalid TLS certificates.",
-                "type": "boolean"
               }
             },
             "required": [
@@ -5106,7 +5094,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@0ff1350290d0": {
+  "firecrawl_job_run@7c4efa718b49": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5122,7 +5110,7 @@
       "properties": {
         "jobId": {
           "type": "string",
-          "pattern": "^job_[a-zA-Z0-9_-]+$",
+          "pattern": "^job_[0-9a-f]{16,32}$",
           "description": "Existing job_... handle."
         },
         "ops": {
@@ -5179,7 +5167,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -5273,10 +5261,6 @@
                   "type": "string"
                 },
                 "additionalProperties": true
-              },
-              "skipTlsVerification": {
-                "description": "\"scrape\": accept invalid TLS certificates.",
-                "type": "boolean"
               }
             },
             "required": [
@@ -5393,7 +5377,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@10031f662b8f": {
+  "firecrawl_job_run@99ed66d3f4fd": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5409,7 +5393,7 @@
       "properties": {
         "jobId": {
           "type": "string",
-          "pattern": "^job_[0-9a-f]{16,32}$",
+          "pattern": "^job_[a-zA-Z0-9_-]+$",
           "description": "Existing job_... handle."
         },
         "ops": {
@@ -5466,7 +5450,7 @@
                 "type": "boolean"
               },
               "scrapeOptions": {
-                "description": "Scrape settings for \"search\" or \"pipe\". On \"scrape\" they are merged into the op; fields set on the op win.",
+                "description": "Optional scrape settings forwarded for \"pipe\" or \"search\".",
                 "type": "object",
                 "propertyNames": {
                   "type": "string"
@@ -5560,10 +5544,6 @@
                   "type": "string"
                 },
                 "additionalProperties": true
-              },
-              "skipTlsVerification": {
-                "description": "\"scrape\": accept invalid TLS certificates.",
-                "type": "boolean"
               }
             },
             "required": [
