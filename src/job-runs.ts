@@ -170,6 +170,10 @@ const jobOpSchema = z.object({
 // Scrape settings the API reads from a "scrape" op itself. Only Batch lists
 // them: the Jobs tools keep the schema their clients already reviewed.
 const batchJobOpSchema = jobOpSchema.extend({
+  scrapeOptions: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe('Scrape settings for "search" or "pipe". On "scrape" they are merged into the op; fields set on the op win.'),
   maxAge: z
     .number()
     .int()
@@ -185,7 +189,22 @@ const batchJobOpSchema = jobOpSchema.extend({
     .record(z.string(), z.unknown())
     .optional()
     .describe('"scrape": proxy location, e.g. {"country":"US"}.'),
+  skipTlsVerification: z.boolean().optional().describe('"scrape": skip TLS certificate verification.'),
 });
+
+type JobOpArgs = { op: string; scrapeOptions?: Record<string, unknown> };
+
+/**
+ * The API reads scrape settings from a "scrape" op itself and ignores its
+ * scrapeOptions, so fold them into the op. Fields set on the op win.
+ */
+function withScrapeOptionsMerged<T extends JobOpArgs>(ops: ReadonlyArray<T>): Array<T> {
+  return ops.map(op => {
+    if (op.op !== 'scrape' || op.scrapeOptions === undefined) return op;
+    const { scrapeOptions, ...rest } = op;
+    return { ...scrapeOptions, ...rest } as T;
+  });
+}
 
 const jobExportFormatSchema = z
   .enum(['json', 'jsonl', 'csv', 'tsv', 'markdown', 'xlsx', 'zip'])
@@ -873,7 +892,7 @@ export function registerJobRunTools(
       const body: Record<string, unknown> = {};
       if (label !== undefined) body.label = label;
       if (metadata !== undefined) body.metadata = metadata;
-      if (ops !== undefined) body.ops = ops;
+      if (ops !== undefined) body.ops = withScrapeOptionsMerged(ops);
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
       const data = await jobsRequest(api, session, origin, api.tools.path, {
@@ -971,7 +990,7 @@ export function registerJobRunTools(
           : ops.length > AUTO_ASYNC_OPS_THRESHOLD && !exportOptions
             ? true
             : undefined;
-      const body: Record<string, unknown> = { ops };
+      const body: Record<string, unknown> = { ops: withScrapeOptionsMerged(ops) };
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
       const data = await jobsRequest(
