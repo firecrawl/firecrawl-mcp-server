@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@6b963e4ae3ac": {
+  "firecrawl_batch_create@ed02408d8485": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1318,7 +1318,7 @@
                 "maxLength": 64
               },
               "maxAge": {
-                "description": "\"scrape\": reuse a cached copy up to this many ms old; 0 always fetches fresh.",
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
@@ -1571,7 +1571,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@a4bf1010cbe2": {
+  "firecrawl_batch_run@4631dad6e6fd": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1588,7 +1588,7 @@
         "jobId": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^new$|^job_[0-9a-f]{16,32}$",
+          "pattern": "^new$|^job_[a-zA-Z0-9_-]+$",
           "description": "Opaque job_... handle returned by firecrawl_batch_create, or \"new\" to create a new job and run ops in one call. Never pass an invented name or slug."
         },
         "ops": {
@@ -1697,7 +1697,7 @@
                 "maxLength": 64
               },
               "maxAge": {
-                "description": "\"scrape\": reuse a cached copy up to this many ms old; 0 always fetches fresh.",
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
@@ -1855,7 +1855,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@da7fc93d8c43": {
+  "firecrawl_batch_run@e574d055e32e": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1872,7 +1872,7 @@
         "jobId": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^new$|^job_[a-zA-Z0-9_-]+$",
+          "pattern": "^new$|^job_[0-9a-f]{16,32}$",
           "description": "Opaque job_... handle returned by firecrawl_batch_create, or \"new\" to create a new job and run ops in one call. Never pass an invented name or slug."
         },
         "ops": {
@@ -1981,7 +1981,7 @@
                 "maxLength": 64
               },
               "maxAge": {
-                "description": "\"scrape\": reuse a cached copy up to this many ms old; 0 always fetches fresh.",
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
@@ -5094,7 +5094,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@7c4efa718b49": {
+  "firecrawl_job_run@81606bee1237": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5110,7 +5110,7 @@
       "properties": {
         "jobId": {
           "type": "string",
-          "pattern": "^job_[0-9a-f]{16,32}$",
+          "pattern": "^job_[a-zA-Z0-9_-]+$",
           "description": "Existing job_... handle."
         },
         "ops": {
@@ -5219,7 +5219,7 @@
                 "maxLength": 64
               },
               "maxAge": {
-                "description": "\"scrape\": reuse a cached copy up to this many ms old; 0 always fetches fresh.",
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
@@ -5377,7 +5377,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@99ed66d3f4fd": {
+  "firecrawl_job_run@9d4e83756e9b": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5393,7 +5393,7 @@
       "properties": {
         "jobId": {
           "type": "string",
-          "pattern": "^job_[a-zA-Z0-9_-]+$",
+          "pattern": "^job_[0-9a-f]{16,32}$",
           "description": "Existing job_... handle."
         },
         "ops": {
@@ -5502,7 +5502,7 @@
                 "maxLength": 64
               },
               "maxAge": {
-                "description": "\"scrape\": reuse a cached copy up to this many ms old; 0 always fetches fresh.",
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991

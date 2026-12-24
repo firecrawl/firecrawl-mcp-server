@@ -164,7 +164,7 @@ const batchJobOpSchema = jobOpSchema.extend({
     .int()
     .min(0)
     .optional()
-    .describe('"scrape": reuse a cached copy up to this many ms old; 0 always fetches fresh.'),
+    .describe('"scrape": accept recently indexed content up to this many ms old; 0 for a live fetch.'),
   waitFor: z.number().int().min(0).max(60_000).optional().describe('"scrape": ms to wait before reading the page.'),
   timeout: z.number().int().min(1000).max(300_000).optional().describe('Per-operation timeout in ms.'),
   mobile: z.boolean().optional().describe('"scrape": emulate a mobile device.'),
