@@ -5660,7 +5660,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@2773ce1166f3": {
+  "firecrawl_job_status@c990b2b143e5": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -5705,7 +5705,7 @@
           "maximum": 9007199254740991
         },
         "limit": {
-          "description": "Ops per page when inspecting a batch (default 100, max 500; a page over 100 KB is cut short, so continue from pagination.nextOffset), or batches when listing (jobId omitted, max 100).",
+          "description": "Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).",
           "type": "integer",
           "minimum": 1,
           "maximum": 500

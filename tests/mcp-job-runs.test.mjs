@@ -1265,6 +1265,84 @@ test('Batch status cuts an oversized op result before its other fields and marks
   assert.ok(cutTarget.notice.includes(exportAll), cutTarget.notice);
 });
 
+test('Batch follow-up calls keep the status tag, and a cut result without an op names no markers', async t => {
+  let respond;
+  const api = await startScriptedJobsApi(t, ({ url }) => respond(url));
+  const client = await connect(t, api.url);
+  const status = args => client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB, tag: 'docs', includeData: true, ...args } });
+  const onePage = { offset: 0, limit: 1, total: 1, hasMore: false, nextOffset: null };
+
+  // Without pagination, a tagged page continues from the requested offset within the tag, not from op indexes.
+  respond = () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed' },
+    ops: Array.from({ length: 40 }, (_, i) => receipt(200 + i, { markdown: 'z'.repeat(5_000) + i })),
+  });
+  const tagged = await status({ offset: 20, limit: 40 });
+  const kept = tagged.structuredContent.ops.length;
+  assert.ok(kept > 0 && kept < 40, String(kept));
+  assert.ok(
+    tagged.structuredContent.notice.includes(
+      `firecrawl_batch_status {"jobId":"${PAGED_JOB}","tag":"docs","includeData":true,"offset":${20 + kept},"limit":${kept}}`
+    ),
+    tagged.structuredContent.notice
+  );
+
+  // Exports for a cut result or cut fields keep the tag, so they hold the same ops.
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'completed' }, ops: [receipt(3, { markdown: 'm'.repeat(150_000) })], pagination: onePage });
+  const cutResult = await status({ limit: 1 });
+  assert.equal(cutResult.structuredContent.ops[0].dataTruncated, true);
+  assert.ok(
+    cutResult.structuredContent.notice.includes(`firecrawl_batch_export {"jobId":"${PAGED_JOB}","tag":"docs","format":"markdown","inline":false}`),
+    cutResult.structuredContent.notice
+  );
+  respond = () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed' },
+    ops: [{ ...receipt(4), status: 'failed', error: 'e'.repeat(150_000) }],
+    pagination: onePage,
+  });
+  const cutFields = await status({ limit: 1 });
+  assert.equal(cutFields.structuredContent.ops[0].fieldsTruncated, true);
+  assert.ok(
+    cutFields.structuredContent.notice.includes(
+      `firecrawl_batch_export {"jobId":"${PAGED_JOB}","tag":"docs","format":"markdown","status":"all","inline":false}`
+    ),
+    cutFields.structuredContent.notice
+  );
+
+  // A result with no op has nothing to carry dataTruncated or dataBytes, so the notice does not name them.
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'completed' }, data: [{ markdown: 'd'.repeat(150_000) }] });
+  const dataOnly = await client.callTool({
+    name: 'firecrawl_batch_create',
+    arguments: { ops: [{ op: 'scrape', url: 'https://example.com/a' }], async: false },
+  });
+  assert.ok(Buffer.byteLength(dataOnly.content[0].text) <= 100_000);
+  const shown = dataOnly.structuredContent;
+  assert.ok(shown.data[0].markdown.endsWith('\n\n[Truncated here to fit the 100 KB response limit.]'));
+  assert.match(shown.notice, /^The first result is 151 KB, over the 100 KB response limit, so it was cut short at a visible marker\. /);
+  assert.doesNotMatch(shown.notice, /dataTruncated|dataBytes/);
+});
+
+test('Batch results fit ops beside the batch ID when a core job field is too large', async t => {
+  const byTag = Object.fromEntries(Array.from({ length: 1_500 }, (_, i) => [
+    'tag-' + String(i).padStart(4, '0'),
+    { total: 1, queued: 0, running: 0, completed: 1, failed: 0, cancelled: 0 },
+  ]));
+  const api = await startScriptedJobsApi(t, ({ url }) => ({
+    ...statusPage(url, 30, () => undefined),
+    job: { id: PAGED_JOB, status: 'completed', counts: { total: 30, completed: 30, byTag } },
+  }));
+  const client = await connect(t, api.url);
+  const result = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB, limit: 30 } });
+  assert.ok(Buffer.byteLength(result.content[0].text) <= 100_000);
+  const shown = result.structuredContent;
+  assert.deepEqual(shown.job, { id: PAGED_JOB });
+  assert.deepEqual(shown.ops.map(op => op.index), Array.from({ length: 30 }, (_, i) => i));
+  assert.deepEqual(shown.pagination, { offset: 0, limit: 30, total: 30, hasMore: false, nextOffset: null });
+  assert.match(shown.notice, /only the batch ID is shown/);
+});
+
 test('Batch create, run and list keep what fits and name the exact call for the rest', async t => {
   const data = index => ({ markdown: 'z'.repeat(5_000) + index });
   const api = await startScriptedJobsApi(t, ({ method, url }) => {
@@ -1366,6 +1444,20 @@ test('Batch status pages default to 100 ops with or without data; listing and Jo
     limitText('firecrawl_job_status'),
     'Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).'
   );
+
+  // With Batch only, the Jobs name is an alias of Batch status, and it still keeps the Jobs default and text.
+  const batchOnly = await connect(t, api.url);
+  await batchOnly.callTool({ name: 'firecrawl_job_status', arguments: { jobId } });
+  assert.equal(limitSent(), null);
+  await batchOnly.callTool({ name: 'firecrawl_job_status', arguments: { jobId, limit: 7 } });
+  assert.equal(limitSent(), '7');
+  await batchOnly.callTool({ name: 'firecrawl_batch_status', arguments: { jobId } });
+  assert.equal(limitSent(), '100');
+  const aliasTools = (await batchOnly.listTools()).tools;
+  assert.equal(
+    aliasTools.find(tool => tool.name === 'firecrawl_job_status').inputSchema.properties.limit.description,
+    limitText('firecrawl_job_status')
+  );
 });
 
 test('Batch results keep API warnings and still return ops when the batch details are too large', async t => {
@@ -1414,8 +1506,19 @@ test('Batch results keep API warnings and still return ops when the batch detail
   assert.deepEqual(shown.slice(0, -1), many.slice(0, shown.length - 1));
   assert.equal(shown.at(-1), `${many.length - shown.length + 1} more warnings were left out to stay under the 100 KB response limit.`);
 
-  // When even the core job fields are too large, the batch ID and warnings remain.
-  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'running', counts: { note: 'c'.repeat(120_000) } }, ops: [receipt(0)], warnings });
+  // When even the core job fields are too large, the ops are fitted beside the batch ID and warnings.
+  const bigCounts = { note: 'c'.repeat(120_000) };
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'running', counts: bigCounts }, ops: [receipt(0)], warnings });
+  const idOnly = await create();
+  assert.ok(Buffer.byteLength(idOnly.content[0].text) <= 100_000);
+  assert.deepEqual(idOnly.structuredContent.job, { id: PAGED_JOB });
+  assert.deepEqual(idOnly.structuredContent.ops.map(op => op.id), [receipt(0).id]);
+  assert.deepEqual(idOnly.structuredContent.warnings, warnings);
+  assert.match(idOnly.structuredContent.notice, /only the batch ID is shown/);
+
+  // When not even one op fits beside the batch ID, the batch ID and warnings remain.
+  const unfit = { ...receipt(0), timings: Array.from({ length: 30_000 }, (_, i) => i) };
+  respond = () => ({ success: true, job: { id: PAGED_JOB, status: 'running', counts: bigCounts }, ops: [unfit], warnings });
   const minimal = await create();
   assert.ok(Buffer.byteLength(minimal.content[0].text) <= 100_000);
   assert.deepEqual(minimal.structuredContent.job, { id: PAGED_JOB });
