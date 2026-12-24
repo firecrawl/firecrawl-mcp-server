@@ -14,20 +14,19 @@ import { createFirecrawlMcpServer, inputRequired, acceptedContent } from '../dis
 import { getFreePort, parseSseJson } from './helpers/exchange-mcp.mjs';
 
 const TASKS = 'io.modelcontextprotocol/tasks';
-const AGENT_ID = '019a1b2c-3d4e-7f00-8a00-0000000000a1';
-const THREAD_ID = '019a1b2c-3d4e-7f00-8a00-0000000000b1';
 const CRAWL_ID = '019a1b2c-3d4e-7f00-8a00-0000000000c1';
 const EXPIRES_AT = '2099-01-01T00:00:00.000Z';
 
 async function startApi(t) {
   const requests = [];
   const state = {
-    agent: { status: 'processing', creditsUsed: 12 },
     crawl: 'scraping',
-    agentStatusCode: 200,
-    agentStatusBody: undefined,
     crawlStatusCode: 200,
+    crawlStatusBody: undefined,
+    crawlStatusHeaders: undefined,
     crawlPageCode: 200,
+    crawlPageBody: undefined,
+    crawlPageHeaders: undefined,
   };
   const server = createServer(async (req, res) => {
     let body = '';
@@ -43,36 +42,33 @@ async function startApi(t) {
       res.writeHead(status, { 'content-type': 'application/json', ...headers });
       res.end(JSON.stringify(payload));
     };
-    if (req.method === 'POST' && req.url === '/v2/agent') {
+    if (req.method === 'POST' && req.url === '/v2/crawl') {
       if (body.includes('refuse-me'))
         return json(402, { success: false, error: 'Insufficient credits.' });
-      return json(200, { success: true, id: AGENT_ID });
-    }
-    if (req.method === 'GET' && req.url === `/v2/agent/${AGENT_ID}`) {
-      if (state.agentStatusBody !== undefined)
-        return json(state.agentStatusCode, state.agentStatusBody, state.agentStatusHeaders);
-      if (state.agentStatusCode !== 200)
-        return json(state.agentStatusCode, {
-          success: false,
-          error: 'unavailable',
-        }, state.agentStatusHeaders);
-      return json(200, {
-        success: true,
-        expiresAt: EXPIRES_AT,
-        ...state.agent,
-      }, state.agentStatusHeaders);
-    }
-    if (req.method === 'DELETE' && req.url === `/v2/agent/${AGENT_ID}`)
-      return json(200, { success: true });
-    if (req.method === 'POST' && req.url === '/v2/crawl')
       return json(200, {
         success: true,
         id: CRAWL_ID,
         url: 'https://example.com',
       });
+    }
     if (req.method === 'GET' && req.url === `/v2/crawl/${CRAWL_ID}`) {
+      if (state.crawlStatusBody !== undefined)
+        return json(state.crawlStatusCode, state.crawlStatusBody, state.crawlStatusHeaders);
+      if (state.crawlStatusCode !== 200)
+        return json(state.crawlStatusCode, { success: false, error: 'unavailable' }, state.crawlStatusHeaders);
+      if (state.crawl === 'failed') {
+        return json(200, {
+          success: true,
+          status: 'failed',
+          completed: 0,
+          total: 2,
+          expiresAt: EXPIRES_AT,
+          data: [],
+          next: null,
+        });
+      }
       const done = state.crawl !== 'scraping';
-      return json(state.crawlStatusCode, state.crawlStatusBody ?? {
+      return json(200, {
         success: true,
         status: state.crawl,
         completed: done ? 2 : 1,
@@ -142,7 +138,7 @@ async function connectHttp(t, api, { tasks = true, legacy = false } = {}) {
   return httpClient(port, '/v2/mcp', { tasks, legacy });
 }
 
-function httpClient(port, endpoint, { tasks = true, legacy = false } = {}) {
+function httpClient(port, endpoint, { tasks = true, legacy = false, apiKey = 'fc-task-test' } = {}) {
   let id = 0;
   return {
     async rpc(method, params = {}) {
@@ -155,7 +151,7 @@ function httpClient(port, endpoint, { tasks = true, legacy = false } = {}) {
           'mcp-method': method,
           'mcp-protocol-version': legacy ? '2025-11-25' : '2026-07-28',
           ...(name ? { 'mcp-name': name } : {}),
-          'x-api-key': 'fc-task-test',
+          'x-api-key': apiKey,
         },
         body: JSON.stringify({
           jsonrpc: '2.0',
@@ -228,97 +224,23 @@ for (const [transport, connect] of [
     const discovered = result(await mcp.rpc('server/discover'));
     assert.deepEqual(discovered.capabilities.extensions, { [TASKS]: {} });
     const { tools } = result(await mcp.rpc('tools/list'));
-    const agent = tools.find((tool) => tool.name === 'firecrawl_agent');
-    assert.ok(
-      agent.outputSchema.properties.data,
-      'an agent task ends with the research result, so its schema names data'
-    );
+    assert.equal(tools.some((tool) => tool.name === 'firecrawl_agent'), false);
+    assert.equal(tools.some((tool) => tool.name === 'firecrawl_agent_status'), false);
+    const crawl = tools.find((tool) => tool.name === 'firecrawl_crawl');
+    assert.ok(crawl.outputSchema.properties.data);
   });
 
-  test(`${transport}: firecrawl_agent runs as a task through to its result`, async (t) => {
+  test(`${transport}: a failed crawl completes the task with an isError result`, async (t) => {
     const api = await startApi(t);
     const mcp = await connect(t, api);
-    const task = await callTool(mcp, 'firecrawl_agent', {
-      prompt: 'Find the founders of Firecrawl',
+    const task = await callTool(mcp, 'firecrawl_crawl', {
+      url: 'https://example.com',
     });
-    assert.equal(task.resultType, 'task');
-    assert.match(task.taskId, new RegExp(`^fc-agent-[0-9a-z]+-${AGENT_ID}$`));
-    assert.equal(task.status, 'working');
-    assert.equal(task.ttlMs, null);
-    assert.equal(task.pollIntervalMs, 5000);
-    const post = api.requests.find((r) => r.method === 'POST');
-    assert.equal(post.body.prompt, 'Find the founders of Firecrawl');
-    assert.equal(post.auth, 'Bearer fc-task-test');
-
-    const working = await getTask(mcp, task.taskId);
-    assert.equal(working.resultType, 'complete');
-    assert.equal(working.status, 'working');
-    assert.equal(
-      working.statusMessage,
-      'Research in progress, 12 credits used so far.'
-    );
-    assert.equal(working.createdAt, task.createdAt);
-    assert.equal(
-      working.ttlMs,
-      Date.parse(EXPIRES_AT) - Date.parse(task.createdAt)
-    );
-    assert.equal(working.result, undefined);
-
-    api.state.agentStatusCode = 503;
-    const unreadable = await getTask(mcp, task.taskId);
-    assert.equal(unreadable.status, 'working');
-    assert.match(unreadable.statusMessage, /HTTP 503/);
-    assert.equal(unreadable.pollIntervalMs, 10_000);
-    api.state.agentStatusCode = 200;
-
-    api.state.agent = {
-      status: 'completed',
-      threadId: THREAD_ID,
-      data: { founders: ['Caleb', 'Eric', 'Nick'] },
-      creditsUsed: 40,
-      internalOnly: true,
-    };
-    const done = await getTask(mcp, task.taskId);
-    assert.equal(done.status, 'completed');
-    assert.notEqual(done.result.isError, true);
-    assert.deepEqual(done.result.structuredContent.data, {
-      founders: ['Caleb', 'Eric', 'Nick'],
-    });
-    assert.equal(
-      done.result.structuredContent.internalOnly,
-      undefined,
-      'structured content follows the advertised schema'
-    );
-    const text = JSON.parse(done.result.content[0].text);
-    assert.equal(text.status, 'completed');
-    assert.equal(text.id, AGENT_ID);
-    assert.equal(done.result.structuredContent.id, AGENT_ID);
-    assert.equal(done.result.structuredContent.threadId, THREAD_ID);
-
-    const checked = await callTool(mcp, 'firecrawl_agent_status', { id: text.id });
-    assert.equal(checked.structuredContent.status, 'completed');
-    assert.equal(checked.structuredContent.id, AGENT_ID);
-    assert.equal(JSON.parse(checked.content[0].text).id, AGENT_ID);
-    assert.equal(api.requests.at(-1).url, `/v2/agent/${AGENT_ID}`);
-  });
-
-  test(`${transport}: a failed agent run completes the task with an isError result`, async (t) => {
-    const api = await startApi(t);
-    const mcp = await connect(t, api);
-    const task = await callTool(mcp, 'firecrawl_agent', {
-      prompt: 'Long research',
-    });
-    api.state.agent = {
-      status: 'failed',
-      stopReason: 'credit_limit_reached',
-      partial: { rows: 3 },
-    };
+    api.state.crawl = 'failed';
     const failed = await getTask(mcp, task.taskId);
     assert.equal(failed.status, 'completed');
     assert.equal(failed.result.isError, true);
-    assert.match(failed.result.content[0].text, /stopped at its credit limit/);
-    assert.equal(failed.result.structuredContent.id, AGENT_ID);
-    assert.match(failed.result.content[0].text, new RegExp(AGENT_ID));
+    assert.equal(failed.result.structuredContent.status, 'failed');
   });
 
   test(`${transport}: firecrawl_crawl returns a task without waiting, then completes with every page`, async (t) => {
@@ -396,8 +318,8 @@ for (const [transport, connect] of [
 
   test(`${transport}: a refused start answers with the plain tool result`, async (t) => {
     const mcp = await connect(t, await startApi(t));
-    const refused = await callTool(mcp, 'firecrawl_agent', {
-      prompt: 'refuse-me',
+    const refused = await callTool(mcp, 'firecrawl_crawl', {
+      url: 'https://refuse-me.example.com',
     });
     assert.equal(refused.resultType, 'complete');
     assert.equal(refused.isError, true);
@@ -422,33 +344,6 @@ for (const [transport, connect] of [
     });
   });
 
-  test(`${transport}: legacy start and status use the same Agent job ID`, async (t) => {
-    const api = await startApi(t);
-    const mcp = await connect(t, api, { legacy: true });
-    const started = await callTool(mcp, 'firecrawl_agent', { prompt: 'Start only' });
-    const { id } = JSON.parse(started.content[0].text);
-    assert.equal(id, AGENT_ID);
-    assert.equal(started.structuredContent.id, id);
-    assert.equal(api.requests.filter((r) => r.method === 'GET').length, 0);
-    api.state.agent = { ...api.state.agent, threadId: THREAD_ID };
-    const polled = await callTool(mcp, 'firecrawl_agent_status', { id });
-    assert.equal(polled.structuredContent.status, 'processing');
-    assert.equal(polled.structuredContent.threadId, THREAD_ID);
-    assert.equal(polled.structuredContent.id, id);
-    assert.equal(JSON.parse(polled.content[0].text).id, id);
-  });
-
-  test(`${transport}: malformed Agent status bodies remain text-only`, async (t) => {
-    const api = await startApi(t);
-    const mcp = await connect(t, api);
-    for (const body of ['upstream returned a string', ['unexpected array']]) {
-      api.state.agentStatusBody = body;
-      const status = await callTool(mcp, 'firecrawl_agent_status', { id: AGENT_ID });
-      assert.equal(status.structuredContent, undefined);
-      assert.deepEqual(JSON.parse(status.content[0].text), body);
-    }
-  });
-
   test(`${transport}: 2025-era clients see no tasks extension and the original schemas`, async (t) => {
     const mcp = await connect(t, await startApi(t), { legacy: true });
     const init = result(
@@ -460,8 +355,8 @@ for (const [transport, connect] of [
     );
     assert.equal(init.capabilities.extensions, undefined);
     const { tools } = result(await mcp.rpc('tools/list'));
-    const agent = tools.find((tool) => tool.name === 'firecrawl_agent');
-    assert.equal(agent.outputSchema.properties.data, undefined);
+    assert.equal(tools.some((tool) => tool.name === 'firecrawl_agent'), false);
+    assert.equal(tools.some((tool) => tool.name === 'firecrawl_agent_status'), false);
     const { error } = await mcp.rpc('tasks/get', {
       taskId: `fc-crawl-${Date.now().toString(36)}-${CRAWL_ID}`,
     });
@@ -482,14 +377,13 @@ test('tasks/get honors Retry-After on status and paginated result reads', async 
   const api = await startApi(t);
   const { state } = api;
   const mcp = await connectHttp(t, api);
-  const agent = await callTool(mcp, 'firecrawl_agent', { prompt: 'Research' });
   const crawl = await callTool(mcp, 'firecrawl_crawl', { url: 'https://example.com' });
 
-  state.agentStatusCode = 429;
+  state.crawlStatusCode = 429;
   for (const [header, body, expected] of [
     ['45', { retry_after_seconds: 25 }, 45_000],
     ['120', undefined, 60_000],
-    ['1', undefined, 5000],
+    ['1', undefined, 3000],
     [undefined, { retry_after_seconds: 25 }, 25_000],
     ['invalid', { retry_after_seconds: 25 }, 25_000],
     ['-1', { retry_after_seconds: 25 }, 25_000],
@@ -497,29 +391,26 @@ test('tasks/get honors Retry-After on status and paginated result reads', async 
     ['45.5', { retry_after_seconds: 25 }, 25_000],
     [undefined, { retryAfterSeconds: ' 12 ' }, 12_000],
     [undefined, { retry_after_seconds: 6.0001 }, 6001],
-    ['0', { retry_after_seconds: 25 }, 5000],
-    ['0', undefined, 5000],
-    ['Wed, 21 Oct 2015 07:28:00 GMT', undefined, 5000],
-    [undefined, { retry_after_seconds: 0 }, 5000],
+    ['0', { retry_after_seconds: 25 }, 3000],
+    ['0', undefined, 3000],
+    ['Wed, 21 Oct 2015 07:28:00 GMT', undefined, 3000],
+    [undefined, { retry_after_seconds: 0 }, 3000],
     [undefined, undefined, 10_000],
     ['invalid', undefined, 10_000],
   ]) {
-    state.agentStatusHeaders = header ? { 'Retry-After': header } : undefined;
-    state.agentStatusBody = body;
-    const task = await getTask(mcp, agent.taskId);
+    state.crawlStatusHeaders = header ? { 'Retry-After': header } : undefined;
+    state.crawlStatusBody = body;
+    const task = await getTask(mcp, crawl.taskId);
     assert.equal(task.status, 'working');
     assert.match(task.statusMessage, /HTTP 429/);
     assert.equal(task.ttlMs, null);
     assert.equal(task.pollIntervalMs, expected);
   }
 
-  state.agentStatusHeaders = { 'Retry-After': new Date(Date.now() + 25_000).toUTCString() };
-  const { pollIntervalMs } = await getTask(mcp, agent.taskId);
+  state.crawlStatusBody = undefined;
+  state.crawlStatusHeaders = { 'Retry-After': new Date(Date.now() + 25_000).toUTCString() };
+  const { pollIntervalMs } = await getTask(mcp, crawl.taskId);
   assert.ok(pollIntervalMs >= 15_000 && pollIntervalMs <= 35_000);
-
-  state.crawlStatusCode = 429;
-  state.crawlStatusHeaders = { 'Retry-After': '1' };
-  assert.equal((await getTask(mcp, crawl.taskId)).pollIntervalMs, 3000);
 
   state.crawlStatusCode = 503;
   state.crawlStatusHeaders = { 'Retry-After': '20' };
@@ -578,18 +469,18 @@ test('task methods reach onToolResult, and taskResult decorates only a completed
   t.after(() => instance.stop());
   const mcp = httpClient(port, '/mcp');
 
-  const task = await callTool(mcp, 'firecrawl_agent', { prompt: 'p' });
+  const task = await callTool(mcp, 'firecrawl_crawl', { url: 'https://example.com' });
   assert.equal(task.resultType, 'task');
   assert.equal((await getTask(mcp, task.taskId)).status, 'working');
   assert.equal(decorated.length, 0, 'a running task is not decorated');
 
-  api.state.agent = { status: 'completed', data: { answer: 42 } };
+  api.state.crawl = 'completed';
   const done = await getTask(mcp, task.taskId);
   assert.deepEqual(done.result.structuredContent.agent_hints, ['decorated']);
   assert.deepEqual(decorated, [
     {
-      tool: 'firecrawl_agent',
-      jobId: AGENT_ID,
+      tool: 'firecrawl_crawl',
+      jobId: CRAWL_ID,
       hasSession: true,
       client: 'tasks-test',
     },
@@ -599,12 +490,12 @@ test('task methods reach onToolResult, and taskResult decorates only a completed
   assert.deepEqual(
     events.map(({ tool, status }) => `${tool} ${status}`),
     [
-      'firecrawl_agent started',
-      'firecrawl_agent success',
-      'tasks/get:firecrawl_agent started',
-      'tasks/get:firecrawl_agent success',
-      'tasks/cancel:firecrawl_agent started',
-      'tasks/cancel:firecrawl_agent success',
+      'firecrawl_crawl started',
+      'firecrawl_crawl success',
+      'tasks/get:firecrawl_crawl started',
+      'tasks/get:firecrawl_crawl success',
+      'tasks/cancel:firecrawl_crawl started',
+      'tasks/cancel:firecrawl_crawl success',
     ],
     'polling a running task reports nothing'
   );
@@ -633,13 +524,13 @@ test('a task whose job failed reaches onToolResult as an error', async (t) => {
     unstable_hooks: { onToolResult: (event) => events.push(event) },
   });
   const mcp = httpClient(port, '/v2/mcp');
-  const task = await callTool(mcp, 'firecrawl_agent', { prompt: 'p' });
-  api.state.agent = { status: 'failed', error: 'The agent could not finish.' };
+  const task = await callTool(mcp, 'firecrawl_crawl', { url: 'https://example.com' });
+  api.state.crawl = 'failed';
   const done = await getTask(mcp, task.taskId);
   assert.equal(done.status, 'completed');
   assert.equal(done.result.isError, true);
   const failed = events.at(-1);
-  assert.equal(failed.tool, 'tasks/get:firecrawl_agent');
+  assert.equal(failed.tool, 'tasks/get:firecrawl_crawl');
   assert.equal(failed.status, 'error');
   assert.equal(failed.error.name, 'TaskJobFailed');
 });
@@ -656,11 +547,11 @@ test('a finished job whose result is an error is not reported as a failed job', 
     },
   });
   const mcp = httpClient(port, '/v2/mcp');
-  const task = await callTool(mcp, 'firecrawl_agent', { prompt: 'p' });
-  api.state.agent = { status: 'completed', data: { answer: 42 } };
+  const task = await callTool(mcp, 'firecrawl_crawl', { url: 'https://example.com' });
+  api.state.crawl = 'completed';
   const done = await getTask(mcp, task.taskId);
   assert.equal(done.result.isError, true);
-  assert.equal(events.at(-1).tool, 'tasks/get:firecrawl_agent');
+  assert.equal(events.at(-1).tool, 'tasks/get:firecrawl_crawl');
   assert.equal(events.at(-1).status, 'success');
 });
 
@@ -679,11 +570,13 @@ test('any server instance answers tasks/get and tasks/cancel for a task another 
     { markdown: 'page two' },
   ]);
 
-  const agent = await callTool(starter, 'firecrawl_agent', { prompt: 'p' });
-  result(await other.rpc('tasks/cancel', { taskId: agent.taskId }));
+  api.state.crawl = 'scraping';
+  const runningCrawl = await callTool(starter, 'firecrawl_crawl', { url: 'https://example.com' });
+  assert.equal((await getTask(other, runningCrawl.taskId)).status, 'working');
+  result(await other.rpc('tasks/cancel', { taskId: runningCrawl.taskId }));
   assert.ok(
-    api.requests.some((r) => r.method === 'DELETE' && r.url === `/v2/agent/${AGENT_ID}`),
-    'the other instance cancels the job through the API'
+    api.requests.some((r) => r.method === 'DELETE' && r.url === `/v2/crawl/${CRAWL_ID}`),
+    'the other instance cancels the running job through the API'
   );
 
   const { error } = await other.rpc('tasks/result', { taskId: crawl.taskId });
@@ -895,6 +788,37 @@ test('an embedder task is refused to a client that did not declare the extension
   const { error } = await mcp.rpc('tools/call', { name: 'test_job', arguments: {} });
   assert.equal(error?.code, -32021);
   assert.deepEqual(error.data.requiredCapabilities, { extensions: { [TASKS]: {} } });
+  const task = await getTask(httpClient(port, '/v2/mcp'), 'emb-1');
+  assert.equal(task.status, 'cancelled', 'the job nobody can follow is stopped');
+});
+
+test('task requests served at the same time each reach the store as their own caller', async (t) => {
+  const port = await startEmbedded(t, {
+    unstable_hooks: {
+      registerExtraTools: (_registrar, context) =>
+        context.addTaskHandler({
+          owns: (taskId) => taskId.startsWith('own-'),
+          async get(taskId, caller) {
+            const before = caller.session?.firecrawlApiKey;
+            await new Promise((resolve) => setTimeout(resolve, Math.random() * 20));
+            if (taskId !== `own-${before}`) return undefined;
+            return { status: 'working', statusMessage: before, createdAt: new Date().toISOString(), ttlMs: null };
+          },
+        }),
+    },
+  });
+  const keys = Array.from({ length: 20 }, (_, index) => `fc-caller-${index}`);
+  await Promise.all(
+    keys.map(async (apiKey, index) => {
+      const mcp = httpClient(port, '/v2/mcp', { apiKey });
+      const [own, other] = await Promise.all([
+        getTask(mcp, `own-${apiKey}`),
+        mcp.rpc('tasks/get', { taskId: `own-${keys[(index + 1) % keys.length]}` }),
+      ]);
+      assert.equal(own.statusMessage, apiKey);
+      assert.equal(other.error?.code, -32602);
+    })
+  );
 });
 
 test('without modernProtocol, server/discover is refused as before', async (t) => {

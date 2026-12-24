@@ -56,6 +56,11 @@ async function startFakeExchangeApi(options = {}) {
       raw && (req.headers['content-type'] ?? '').includes('application/json')
         ? JSON.parse(raw)
         : undefined;
+    // A hosted session with a credential looks up its creator cohort first; this API has none, so it is control.
+    if (req.url === '/exchange/creator-providers/rollout') {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ success: false, error: 'Not found.' }));
+    }
     requests.push({
       body: parsedBody,
       headers: req.headers,

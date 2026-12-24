@@ -41,10 +41,16 @@ test('extraction schemas are listed as open objects and other objects stay close
   const freeForm = {
     'firecrawl_parse jsonOptions.schema':
       inputs.firecrawl_parse.properties.jsonOptions.properties.schema,
-    'firecrawl_agent schema': inputs.firecrawl_agent.properties.schema,
+    'firecrawl_parse parseOptions.rules':
+      inputs.firecrawl_parse.properties.parseOptions.properties.rules,
+    'firecrawl_scrape parseOptions.rules':
+      inputs.firecrawl_scrape.properties.parseOptions.properties.rules,
     'firecrawl_crawl scrapeOptions.jsonOptions.schema':
       inputs.firecrawl_crawl.properties.scrapeOptions.properties.jsonOptions
         .properties.schema,
+    'firecrawl_crawl scrapeOptions.parseOptions.rules':
+      inputs.firecrawl_crawl.properties.scrapeOptions.properties.parseOptions
+        .properties.rules,
   };
   for (const [where, schema] of Object.entries(freeForm)) {
     assert.equal(schema.type, 'object', where);
@@ -62,6 +68,18 @@ test('extraction schemas are listed as open objects and other objects stay close
 
   assert.equal(inputs.firecrawl_scrape.additionalProperties, false);
   assert.equal(
+    inputs.firecrawl_scrape.properties.parseOptions.additionalProperties,
+    false
+  );
+  assert.equal(
+    inputs.firecrawl_scrape.properties.linksOptions.additionalProperties,
+    false
+  );
+  assert.equal(
+    inputs.firecrawl_scrape.properties.networkOptions.additionalProperties,
+    false
+  );
+  assert.equal(
     inputs.firecrawl_parse.properties.jsonOptions.additionalProperties,
     false
   );
@@ -69,7 +87,6 @@ test('extraction schemas are listed as open objects and other objects stay close
     inputs.firecrawl_scrape.properties.location.additionalProperties,
     false
   );
-  assert.equal(inputs.firecrawl_agent.additionalProperties, false);
 });
 
 // Some clients validate arguments against the listed schema after reading an

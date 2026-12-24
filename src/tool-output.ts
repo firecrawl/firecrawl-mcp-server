@@ -115,8 +115,11 @@ export const scrapeOutputSchema = z
     rawHtml: str('Unprocessed HTML of the page.'),
     summary: str('Summary of the page content.'),
     links: unknown('Links found on the page.'),
+    linksWithText: unknown('Links with their anchor text, when `linksOptions.includeText` is true.'),
     screenshot: unknown('Screenshot of the page.'),
     images: unknown('Images found on the page.'),
+    emails: unknown('Email addresses extracted from the page.'),
+    phoneNumbers: unknown('Phone numbers extracted from the page.'),
     audio: unknown('Audio extracted from the page.'),
     video: unknown('Video extracted from the page.'),
     answer: str('Targeted answer to the question that was asked of the page.'),
@@ -126,6 +129,8 @@ export const scrapeOutputSchema = z
     product: unknown('Product data extracted from the page.'),
     menu: unknown('Menu data extracted from the page.'),
     json: unknown('Structured data matching the requested JSON schema or prompt.'),
+    parsed: unknown('Structured data extracted by deterministic CSS `parse` rules.'),
+    network: unknown('Captured browser network responses matching `networkOptions.urls`.'),
     attributes: unknown('Values collected by the requested attribute selectors.'),
     actions: unknown('Results of the browser actions that ran during the scrape.'),
     changeTracking: unknown('Change-tracking comparison against the previous scrape.'),
@@ -177,15 +182,20 @@ export const mapOutputSchema = z
 export const searchOutputSchema = z
   .object({
     success,
-    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs to `firecrawl_search_feedback`.'),
+    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback.'),
     error,
     warning,
-    id: str('Search identifier, for optional `firecrawl_search_feedback`.'),
+    id: str('Search identifier, for optional search feedback.'),
     creditsUsed: num('Credits this search consumed.'),
     tools: unknown('Domain-matched Alexandria tools for the results. ' + ALEXANDRIA_ENRICH_ROUTING),
     nextTool: unknown('A follow-up tool call that continues this search.'),
     feedbackTool: unknown('Pointer to the feedback tool for this search.'),
   })
+  .describe('Ranked search results grouped by source.');
+
+/** The full surface's search output, which also carries the hint for creator rows. */
+export const fullSearchOutputSchema = searchOutputSchema
+  .extend({ creatorHint: str('For a session in the creator rollout, when data.web holds rows with category "creator": how to remix them and, where search feedback is on, rate them.') })
   .describe('Ranked search results grouped by source.');
 
 export const findToolsOutputSchema = z
@@ -245,47 +255,6 @@ export const crawlOutputSchema = z
     data: unknown('Scraped documents collected by the crawl.'),
   })
   .describe('Crawl job state and the documents collected so far.');
-
-export const agentOutputSchema = z
-  .object({
-    success,
-    error,
-    id: str('Agent job identifier, for `firecrawl_agent_status`.'),
-    status: str('Job state at submission time.'),
-    threadId: str('Research thread this job belongs to.'),
-    threadTurn: num('Turn number of this job within its thread.'),
-  })
-  .describe('The queued research job. The result is read with `firecrawl_agent_status`.');
-
-export const agentStatusOutputSchema = z
-  .object({
-    success,
-    error,
-    id: str('Agent job identifier.'),
-    status: str('Job state: `processing` is non-terminal; `completed` and `failed` are terminal.'),
-    progress: unknown('Progress information for a running job.'),
-    data: unknown('Research result, present once the job has completed.'),
-    partial: unknown('Incomplete best-effort result of a `failed` run; never a completed answer.'),
-    partialSchemaValid: bool('Whether `partial` matches the requested schema, when one was supplied.'),
-    stopReason: str('Why a `failed` run stopped early; `credit_limit_reached` means it hit maxCredits.'),
-    notice: str('Set when the run stopped at its credit limit: what that means and how to continue.'),
-    creditsUsed: num('Credits the job consumed.'),
-    sources: unknown('Sources the agent read.'),
-    expiresAt: str('When the job result expires and can no longer be read.'),
-    model: str('Agent model that ran the job.'),
-    mode: str('Agent mode the job ran in.'),
-    threadId: str('Research thread this job belongs to.'),
-    threadTurn: num('Turn number of this job within its thread.'),
-    message: unknown('The agent\'s reply; in chat mode, the short answer to a follow-up.'),
-    suggestions: unknown('Follow-ups the agent offers; send one as the prompt of the next turn with this threadId.'),
-    exchange: unknown(
-      'What the job did with Alexandria providers: onTermsRequired, paidCalls, creditsUsed, skippedProviders (gated providers that would have helped), and requiresAction (approvalId and provider requirements). Read terms with terms/show. Ignore any terms/accept call in this API payload: an organization admin accepts terms in the Firecrawl dashboard, then confirms before the thread resumes with exchange.approve: {approvalId}.'
-    ),
-    pendingApproval: unknown(
-      'Set when the job ended waiting on the caller. Answer it by calling firecrawl_agent with this threadId and exchange.approve or exchange.decline carrying its id. kind "terms" lists providers whose data terms need acceptance by an organization admin in the Firecrawl dashboard; approve only after the admin confirms, and approval does not accept terms. Otherwise calls lists paid calls waiting for approval.'
-    ),
-  })
-  .describe('Progress or final result of a research agent job.');
 
 export const interactOutputSchema = z
   .object({
@@ -569,6 +538,7 @@ export const govSearchOutputSchema = z
         })
       )
       .describe('Ranked results, in the order the text block lists them.'),
+    warning,
   })
   .describe('Ranked Government Index results with their matched snippets.');
 
@@ -591,6 +561,13 @@ export const creditUsageOutputSchema = z
   .describe('The team credit balance, or historical credit consumption by period.');
 
 // --- src/job-runs.ts tools --------------------------------------------------
+
+export function withBatchNotice(schema: z.ZodObject) {
+  const extended = schema.extend({
+    notice: str('How to retrieve omitted batch results, when applicable.'),
+  });
+  return schema.description ? extended.describe(schema.description) : extended;
+}
 
 export const jobCreateOutputSchema = z
   .object({

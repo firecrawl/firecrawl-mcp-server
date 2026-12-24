@@ -5,7 +5,7 @@
       "logging": {},
       "completions": {}
     },
-    "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.",
+    "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.",
     "protocolVersion": "2025-06-18",
     "serverInfo": {
       "name": "firecrawl-fastmcp",
@@ -13,21 +13,18 @@
     }
   },
   "tools": [
-    "firecrawl_scrape@dfb9ea355288",
+    "firecrawl_scrape@b9ac02a95f38",
     "firecrawl_map@ae737748a26d",
-    "firecrawl_search@d38d18ea7806",
+    "firecrawl_search@788b1a362967",
     "alexandria_library_search@075f67209680",
-    "alexandria_library_read@b3f6f7c22bdf",
+    "alexandria_library_read@362969eb2da9",
     "firecrawl_save_skill@233ef6fb6655",
-    "firecrawl_search_feedback@8fa661022cdb",
-    "firecrawl_feedback@d2913ab9f6f0",
-    "firecrawl_crawl@c3afc6e71033",
+    "firecrawl_feedback@9e211568c486",
+    "firecrawl_crawl@4c1b71af722c",
     "firecrawl_check_crawl_status@0bb816a2b782",
-    "firecrawl_agent@0d947d35caf5",
-    "firecrawl_agent_status@a45c1a4b4740",
-    "firecrawl_interact@ba0cd7d66cb6",
+    "firecrawl_interact@64c7c8bf7cdc",
     "firecrawl_interact_stop@d0800f0198c4",
-    "firecrawl_parse@cb6f20680424",
+    "firecrawl_parse@c1dfa857b0ac",
     "firecrawl_monitor_create@eb3e5e94d0aa",
     "firecrawl_monitor_list@fc40c32668a1",
     "firecrawl_monitor_get@6ef5bca10de0",
@@ -42,7 +39,7 @@
     "firecrawl_research_read_paper@1c1801357da9",
     "firecrawl_research_lookup_protein@a281d82ccaf4",
     "firecrawl_developer_search@b4171f0e2429",
-    "firecrawl_gov_search@51feefe0f514",
+    "firecrawl_gov_search@847b09f4e171",
     "firecrawl_credit_usage@f487e70dc483"
   ],
   "calls": {
@@ -62,12 +59,12 @@
       "content": [
         {
           "type": "text",
-          "text": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_agent for multi-source research."
+          "text": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_search and firecrawl_scrape."
         }
       ],
       "structuredContent": {
         "code": "DEPRECATED_TOOL",
-        "message": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_agent for multi-source research.",
+        "message": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_search and firecrawl_scrape.",
         "replacement": {
           "name": "firecrawl_scrape",
           "instructions": "Call once per known URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself.",

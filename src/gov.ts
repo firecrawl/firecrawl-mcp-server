@@ -6,8 +6,10 @@
  */
 
 import { z } from 'zod';
+import { dropSessionFields, isPlain } from './enrich';
 import { type ContentResult, type McpRuntime } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
+import { normalizeToolArguments } from './tool-arguments';
 import { relayIndexRefusal } from './tool-helpers';
 import { govSearchOutputSchema, withStructured } from './tool-output';
 
@@ -106,11 +108,11 @@ interface GovHit {
   title?: string;
   description?: string;
   position?: number;
+  jurisdiction?: string;
 }
 
 /** A `gov` result: a hit plus the index's labels, each absent when unknown. */
 interface LabeledGovHit extends GovHit {
-  jurisdiction?: string;
   court?: string;
   courtType?: string;
   cites?: string[];
@@ -145,13 +147,14 @@ function refusesSources(error: unknown): boolean {
   );
 }
 
-/** Render hits as `## <position>. <title>` / url / description blocks. */
+/** Render hits as `## <position>. <title>` / url / jurisdiction / description blocks. */
 function fmtGov(results?: GovHit[]): string {
   if (!results || results.length === 0) return '(no results)';
   return results
     .map((r, i) => {
       const lines = [`## ${r.position ?? i + 1}. ${r.title ?? '(untitled)'}`];
       if (r.url) lines.push(r.url);
+      if (r.jurisdiction) lines.push(`Jurisdiction: ${r.jurisdiction}`);
       if (r.description) lines.push(r.description);
       return lines.join('\n');
     })
@@ -179,6 +182,16 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
 `,
     outputSchema: govSearchOutputSchema,
     parameters: govSearchParameters,
+    beforeValidate: (args: unknown) => {
+      if (isPlain(args)) {
+        dropSessionFields(args);
+        if (args.k === undefined && Object.hasOwn(args, 'limit')) {
+          if (args.limit !== undefined) args.k = args.limit;
+          delete args.limit;
+          normalizeToolArguments(govSearchParameters, args);
+        }
+      }
+    },
     execute: async (
       args: unknown,
       { session, client: mcpClient }
@@ -193,6 +206,7 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
       const search = (qs: string) =>
         client.http.get<{
           data?: { gov?: LabeledGovHit[]; web?: GovHit[] };
+          warning?: string;
         }>(`${BASE}?${qs}`, headers);
       const res = await search(`${params.toString()}&sources=gov`)
         .catch((error: unknown) => {
@@ -202,7 +216,14 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
         .catch((error: unknown) => relayIndexRefusal(error, GOV_REFUSAL));
       // An API without `sources` answers in `web`.
       const results = res.data?.data?.gov ?? res.data?.data?.web ?? [];
-      return withStructured(fmtGov(results), { results });
+      const warning =
+        typeof res.data?.warning === 'string' && res.data.warning
+          ? res.data.warning
+          : undefined;
+      return withStructured(
+        warning ? `${fmtGov(results)}\n\nwarning: ${warning}` : fmtGov(results),
+        warning ? { results, warning } : { results }
+      );
     },
   });
 }

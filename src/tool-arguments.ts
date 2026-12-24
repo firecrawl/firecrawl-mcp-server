@@ -3,7 +3,9 @@ import { z } from 'zod';
 /**
  * Normalizes argument shapes agents commonly send before schema validation,
  * in place: an optional field sent as null is dropped, a numeric string in a
- * number field becomes a number, and a format or parser object the API accepts
+ * number field becomes a number, a boolean string ("true"/"false") in a
+ * boolean field becomes a boolean, a JSON-encoded array string in an array
+ * field is parsed, a format or parser object the API accepts
  * ({type: 'markdown'}, {type: 'json', schema}) becomes the tool's own form,
  * and an `httpUrl()` field sent without a scheme gets `https://`.
  * Validation still runs afterwards, so bounds and enums are unchanged.
@@ -55,6 +57,9 @@ const OPTION_FIELDS: Record<string, Record<string, string>> = {
   formats: {
     json: 'jsonOptions',
     query: 'queryOptions',
+    parse: 'parseOptions',
+    links: 'linksOptions',
+    network: 'networkOptions',
     screenshot: 'screenshotOptions',
   },
   parsers: { pdf: 'pdfOptions' },
@@ -64,10 +69,29 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function parseJsonArrayString(value: unknown): unknown[] | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith('[')) return undefined;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function unwrap(schema: Schema | undefined): Schema | undefined {
   let current = schema;
-  while (current?._zod?.def && WRAPPER_TYPES.has(current._zod.def.type)) {
-    current = current._zod.def.innerType;
+  while (current?._zod?.def) {
+    const def = current._zod.def;
+    if (WRAPPER_TYPES.has(def.type)) {
+      current = def.innerType;
+    } else if (def.type === 'pipe' && def.in?._zod?.def?.type === 'transform') {
+      current = def.out;
+    } else {
+      break;
+    }
   }
   return current;
 }
@@ -85,8 +109,10 @@ function liftTypedObjects(
   shape: Record<string, Schema>
 ): void {
   for (const [listKey, optionFields] of Object.entries(OPTION_FIELDS)) {
-    const list = value[listKey];
-    if (!(listKey in shape) || !Array.isArray(list)) continue;
+    if (!(listKey in shape)) continue;
+    const raw = value[listKey];
+    const list = Array.isArray(raw) ? raw : parseJsonArrayString(raw);
+    if (!list) continue;
     value[listKey] = list.map((item) => {
       if (!isPlainObject(item) || typeof item.type !== 'string') return item;
       const { type, ...options } = item;
@@ -138,8 +164,16 @@ function normalizeValue(schema: Schema, value: unknown): unknown {
   ) {
     return Number(value);
   }
-  if (def.type === 'array' && Array.isArray(value)) {
-    return value.map((item) => normalizeValue(def.element, item));
+  if (def.type === 'boolean' && typeof value === 'string') {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === 'true') return true;
+    if (normalized === 'false') return false;
+  }
+  if (def.type === 'array') {
+    const list = Array.isArray(value) ? value : parseJsonArrayString(value);
+    if (list) {
+      return list.map((item) => normalizeValue(def.element, item));
+    }
   }
   if (def.type === 'object' && isPlainObject(value)) {
     normalizeObject(def.shape, value);

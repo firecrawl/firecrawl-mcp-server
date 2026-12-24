@@ -2,12 +2,76 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
+- MCP tasks are served by the MCP SDK's `TasksExtension`. Task ids, states, credentials and hooks are unchanged. A completed task's `result` now carries `resultType: "complete"`, and a `tasks/update` without `inputResponses` is `-32602`. When a tool answers with a task but the client did not declare the extension, the task is now cancelled as well as refused.
+
+### Fixed
+
+- A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
+
+## [3.47.0] - 2026-12-22
+
+### Removed
+
+- `firecrawl_agent` and `firecrawl_agent_status` are no longer registered, and a call to either is refused as an unknown tool. Use `firecrawl_search` and `firecrawl_scrape` for multi-source research. The `/v2/agent` API endpoint is unchanged. With `modernProtocol`, only `firecrawl_crawl` runs as an MCP task.
+
+### Changed
+
+- The server instructions and the deprecated `firecrawl_extract` tool point multi-source research at `firecrawl_search` and `firecrawl_scrape`.
+- Embedders: the creator cohort and opt-in caches hold up to 50,000 callers (previously 1,000) and evict the least recently used, and the `session_seen` creator event is sent at most once per caller per UTC day from each server process.
+- The README and `docs/search-profile.md` list the current tool counts: 41 on the full profile and 13 on the search-only endpoint.
+
+### Fixed
+
+- When an Alexandria result is too large to return inline, each call's preview now keeps the `warnings` the API returned for that call.
+
+## [3.46.0] - 2026-12-18
+
 ### Added
 
+- The CLI exposes five on-demand tools for authenticated sessions. Use `firecrawl_batch_create` to start a batch, then `firecrawl_batch_run`, `firecrawl_batch_status`, `firecrawl_batch_export` or `firecrawl_batch_cancel` with the same `jobId`. Existing `job_` handles work. Embedders opt in with `batchTools: true` once their API supports `/v2/batches`.
+- Set `FIRECRAWL_CREATOR_ALERTS_ENABLED=true` to enable the `firecrawl://following/unread` resource and `firecrawl_creator_alerts` tool.
+
+### Changed
+
+- With Batch enabled, `firecrawl_job_create` is hidden from discovery but still accepts cached calls. The other four Jobs tools remain available for existing handles and are deprecated. Batch status omits operation data by default. Use `includeData: true` with pagination or export for larger results. Inline output is limited to 100 KB per representation.
+- The Vault save, status and remix tools now use the `firecrawl_alexandria_` prefix. `firecrawl_alexandria_save` accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+
+### Fixed
+
+- `firecrawl_gov_search` accepts `limit` as an alias for `k` and removes session fields before validating input.
+
+## [3.45.0] - 2026-12-17
+
+### Added
+
+- `firecrawl_scrape` and `firecrawl_crawl` accept the `network` format with `networkOptions.urls` (1-10 URL globs) to capture matching browser network responses. `firecrawl_scrape`, `firecrawl_parse` and the `scrapeOptions` of `firecrawl_search`, `firecrawl_crawl` and `firecrawl_interact` accept the `parse` format with `parseOptions.rules` (deterministic CSS extraction), plus `emails` and `phoneNumbers`, and `links` takes `linksOptions.includeText` to return anchor text in `linksWithText`. The output schema lists `network`, `parsed`, `emails`, `phoneNumbers` and `linksWithText`.
+
+### Changed
+
+- `firecrawl` SDK dependency bumped to 4.61.0.
+- `firecrawl_parse` refuses a `json` format without a prompt or schema, and a `query` format without a prompt, as a tool error with `invalid_request` before sending the request, as `firecrawl_scrape` does.
+
+## [3.44.0] - 2026-12-17
+
+### Added
+
+- `outboundRequest` may return `identity`, a stable id for the caller where its credential changes per request (such as a freshly signed token). The creator cohort, opt-in and offer caches are keyed on it instead of the credential.
+- `firecrawl_vault_save` takes the `app` (one HTML document, up to 256 KB in this release) and `workflow` formats, `builtWith` (`{model, harness}`, harness defaulting to the connected client) and `remixPrompt`, and returns `shareUrl` (`https://alexandria.firecrawl.dev/@<creator>/<item>`) and a ready-to-post `shareText` once an item is published.
+- In the creator treatment cohort, the agent offers once, unprompted, to save a working, reusable artifact it just built (single-file HTML app, runnable workflow, dataset or playbook) as a Vault draft when the user seems satisfied; it never calls `firecrawl_vault_save` without a yes, and publishing still needs explicit confirmation.
+- `firecrawl_creator_opportunities` returns unmet demand themes, open bounties and a suggestion, records the user's explicit opt-in to bounties, and for an opted-in team matches bounties against a short summary of the user's work. `firecrawl_vault_save` adds `bountyHint` after a publish for an opted-in team, and with `bountyId` and `contactEmail` claims the bounty and submits the published item for review. `firecrawl_vault_status` adds `demand`.
+- Creator rollout: an authenticated session against the Firecrawl cloud API or in hosted mode (`FIRECRAWL_CREATOR_ROLLOUT` / `creatorRollout` override this) looks up its cohort once with `GET /exchange/creator-providers/rollout` (within 300 ms, kept for 15 minutes per credential; an error or a timeout means control). Only the treatment cohort lists `firecrawl_vault_save`, `firecrawl_vault_status`, `firecrawl_remix` and `firecrawl_creator_opportunities` and gets the one-time offer and `creatorHint`; a control session lists none of them, its instructions do not mention them, and a call to one is refused with `creator_tools_unavailable`. Creator events (`session_seen`, `opportunities_viewed`, `bounty_shown`, share offer made, accepted and declined, bounty accepted and declined) go to `POST /exchange/creator-providers/contribution-events` without being waited on, and `firecrawl_creator_opportunities` takes `offerOutcome`, `offerKind` and `bountyId` to report an offer.
+- `firecrawl_vault_status` adds `engagement` (agent opens and remixes apart from search impressions, feedback counts and top items) from the API's analytics insights, where it serves them.
+- `firecrawl_remix` fetches a published creator item by its share link (the Alexandria form, or the older www.firecrawl.dev forms), with its `remixPrompt`, instructions to adapt it in the user's workspace and an attribution line; the content is sent once, in the text block.
+- `firecrawl_search` adds `creatorHint` when `data.web` holds rows with `category: "creator"`, and `firecrawl_search_feedback` takes `staleResults`, sent as `missingContent` entries.
 - `shopping_search` takes an optional `condition` (`new` or `used`) on a product search, passed to `products/search` as given. A call without it sends the same request as before. When the provider cannot apply it to the query or language, its refusal reaches the agent as written.
 
 ### Changed
 
+- `firecrawl_gov_search` prints each result's `jurisdiction` in its text output when the result has one, and the API's `warning` after the results when the response has one. The output schema lists an optional `warning`, which `structuredContent` carries when the API sent one. A response with neither renders as before.
+- `firecrawl_feedback` is the one feedback tool listed. It takes `valuableResults` (the `{source, position}` stamped on each search result) for `endpoint: "search"`, and its description gives the search rating rules. Where it is registered, `firecrawl_search_feedback` is no longer listed in `tools/list` and still answers calls by that name exactly as before; a server started with `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` still lists it. `firecrawl_search`'s output schema no longer names a feedback tool. A search rating sent to `firecrawl_feedback` with an empty or missing `jobId` is answered with `success: false` and where the ID comes from, as `firecrawl_search_feedback` answers an empty `searchId`, instead of being refused as invalid arguments.
 - `alexandria_library_read` takes up to twenty `calls` in one request (was ten), and `firecrawl_scrape` `alexandria` takes an array of 1-20. A larger batch is answered only by an Alexandria API that accepts it.
 
 ## [3.43.1] - 2026-12-10

@@ -153,6 +153,22 @@ test('numeric strings become numbers within the same bounds', async (t) => {
   assert.equal(body.maxAge, 0);
 });
 
+test('boolean strings become booleans while non-boolean strings are refused', async (t) => {
+  const { api, full } = await startHosted(t);
+  assertAccepted(
+    await full('firecrawl_scrape', { url: 'https://example.com', onlyMainContent: 'false' }),
+    'scrape boolean string'
+  );
+  assert.equal(lastBody(api, '/v2/scrape').onlyMainContent, false);
+
+  const before = api.requests.length;
+  for (const value of ['yes', '1', '']) {
+    const refused = await full('firecrawl_scrape', { url: 'https://example.com', onlyMainContent: value });
+    assert.notEqual(rejectionText(refused), '', `onlyMainContent ${JSON.stringify(value)} is refused`);
+  }
+  assert.equal(api.requests.length, before, 'refused booleans never reach the API');
+});
+
 test('format and parser objects the API accepts are read as the tool form', async (t) => {
   const { api, full, search } = await startHosted(t);
 
@@ -196,6 +212,25 @@ test('format and parser objects the API accepts are read as the tool form', asyn
     assert.deepEqual(lastBody(api, '/v2/scrape').formats, ['rawBase64'], `${type} format object`);
     assert.equal('parsers' in lastBody(api, '/v2/scrape'), false, `${type} format object`);
   }
+
+  // Stringified JSON arrays of format/parser objects are parsed before lifting.
+  assertAccepted(
+    await full('firecrawl_scrape', {
+      url: 'https://example.com',
+      formats: JSON.stringify([
+        { type: 'network', urls: ['https://api.example.com/*'] },
+        { type: 'parse', rules: { title: 'h1' } },
+      ]),
+      parsers: JSON.stringify([{ type: 'pdf', maxPages: 3 }]),
+    }),
+    'stringified format and parser objects'
+  );
+  const stringifiedBody = lastBody(api, '/v2/scrape');
+  assert.deepEqual(stringifiedBody.formats, [
+    { type: 'network', urls: ['https://api.example.com/*'] },
+    { type: 'parse', rules: { title: 'h1' } },
+  ]);
+  assert.deepEqual(stringifiedBody.parsers, [{ type: 'pdf', maxPages: 3 }]);
 
   const before = api.requests.length;
   for (const formats of [
@@ -276,7 +311,6 @@ test('scheme-less URLs are read as https URLs', async (t) => {
     ['firecrawl_map', { url: 'example.com/page' }],
     ['firecrawl_crawl', { url: 'example.com/page', limit: 1 }],
     ['firecrawl_interact', { url: 'example.com/page', prompt: 'read the title' }],
-    ['firecrawl_agent', { prompt: 'find the title', urls: ['example.com/page'] }],
     ['firecrawl_find_tools', { urls: ['example.com/page'] }],
   ];
   for (const [name, args] of calls) {
@@ -307,7 +341,6 @@ test('a URL whose host the client redacted asks for the URL without a scheme', a
     ['firecrawl_scrape', { url: 'https://<scrubbed-url-domain>/page' }],
     ['firecrawl_crawl', { url: 'https://<scrubbed-url-domain>', limit: 1 }],
     ['firecrawl_map', { url: 'https://<scrubbed-url-domain>/' }],
-    ['firecrawl_agent', { prompt: 'find the title', urls: ['https://<scrubbed-url-domain>/page'] }],
   ]) {
     const message = await full(name, args);
     assert.equal(message.result?.isError, true, name);
