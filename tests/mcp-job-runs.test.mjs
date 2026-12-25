@@ -10,31 +10,43 @@ import { CLAUDE_CODE_TEXT_CAP } from './helpers/description-budget.mjs';
 
 async function startFakeJobsApi(t) {
   const seen = [];
+  // Like the API, the first ops posted to a freshly created job answer as a create with ops would.
+  const fresh = new Map();
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
-    const body = raw ? JSON.parse(raw) : undefined;
+    let body = raw ? JSON.parse(raw) : undefined;
     seen.push({ method: req.method, url: req.url, body });
     res.writeHead(200, { 'content-type': 'application/json' });
 
-    if (body?.label === 'duplicate' || body?.label === 'distinct') {
+    let route = req.url;
+    const appended = req.method === 'POST' && /^\/v2\/(jobs|batches)\/([^/]+)\/ops$/.exec(req.url ?? '');
+    if (appended && fresh.has(appended[2])) {
+      body = { ...fresh.get(appended[2]), ...body };
+      fresh.delete(appended[2]);
+      route = '/v2/' + appended[1];
+    }
+    const hasOps = Array.isArray(body?.ops) && body.ops.length > 0;
+
+    if (hasOps && (body?.label === 'duplicate' || body?.label === 'distinct')) {
       const data = { markdown: 'result' };
       const op = { data: body.label === 'duplicate' ? data : { markdown: 'other' } };
       res.end(JSON.stringify({ success: true, ops: [op], data: [data] }));
       return;
     }
-    if (body?.label === 'large') {
+    if (hasOps && body?.label === 'large') {
       const data = { markdown: '🌐'.repeat(32000) };
       res.end(JSON.stringify({ success: true, job: { id: 'job_big' }, ops: [{ id: 'op_1', data }], data: [data] }));
       return;
     }
-    if (req.method === 'POST' && (req.url === '/v2/batches' || req.url === '/v2/jobs')) {
-      const hasOps = Array.isArray(body?.ops) && body.ops.length > 0;
+    if (req.method === 'POST' && (route === '/v2/batches' || route === '/v2/jobs')) {
+      const id = body?.label === 'large' ? 'job_big' : 'job_0123456789abcdef01234567';
+      if (!hasOps) fresh.set(id, body ?? {});
       res.end(
         JSON.stringify({
           success: true,
           job: {
-            id: 'job_0123456789abcdef01234567',
+            id,
             label: body?.label ?? null,
             status: !hasOps ? 'idle' : body?.async ? 'running' : 'completed',
             counts: { total: body?.ops?.length ?? 0, completed: body?.async ? 0 : body?.ops?.length ?? 0 },
@@ -508,7 +520,7 @@ test('firecrawl_batch_run clarifies jobId ("job_..." or "new"), auto-asyncs batc
   assert.match(runTool.inputSchema.properties.jobId.description, /job_\.\.\./);
   assert.match(runTool.inputSchema.properties.jobId.description, /"new"/);
 
-  // Passing jobId: "new" mints a job and runs ops (plus inline export using minted job.id).
+  // Passing jobId: "new" mints a job, then runs ops in it (plus inline export using minted job.id).
   const newRun = await client.callTool({
     name: 'firecrawl_batch_run',
     arguments: {
@@ -518,8 +530,14 @@ test('firecrawl_batch_run clarifies jobId ("job_..." or "new"), auto-asyncs batc
     },
   });
   assert.equal(newRun.isError, undefined);
-  assert.equal(api.seen.at(-2).url, '/v2/batches/new/ops');
-  assert.equal(api.seen.at(-1).url, '/v2/batches/job_0123456789abcdef01234567/export');
+  assert.deepEqual(
+    api.seen.slice(-3).map(({ url, body }) => [url, body?.ops?.length]),
+    [
+      ['/v2/batches', undefined],
+      ['/v2/batches/job_0123456789abcdef01234567/ops', 1],
+      ['/v2/batches/job_0123456789abcdef01234567/export', undefined],
+    ]
+  );
 
   // Invented slugs are refused before calling the API.
   const beforeSlug = api.seen.length;
@@ -669,14 +687,14 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
     assert.deepEqual(recordedTimeouts, expected, action);
   }
 
-  // Sync POST batches pass a bounded AbortSignal.timeout.
+  // Sync Batch calls bound the create and the wait for the ops.
   recordedTimeouts.length = 0;
   const syncCreate = await client.callTool({
     name: 'firecrawl_batch_create',
     arguments: { ops: [{ op: 'scrape', url: 'https://example.com' }] },
   });
   assert.equal(syncCreate.isError, undefined);
-  assert.deepEqual(recordedTimeouts, [120_000]);
+  assert.deepEqual(recordedTimeouts, [120_000, 120_000]);
   recordedTimeouts.length = 0;
 
   const syncRun = await client.callTool({
@@ -713,6 +731,121 @@ test('jobsRequest bounds sync POST batches and turns stalled header or body time
       stallMode
     );
   }
+});
+
+test('slow synchronous batch calls return the job id once, and fast calls and refusals are unchanged', async (t) => {
+  const jobId = 'job_0123456789abcdef01234567';
+  const result = {
+    success: true,
+    job: { id: jobId, status: 'completed', counts: { total: 1, completed: 1 } },
+    ops: [{ id: 'op_1', op: 'scrape', status: 'completed' }],
+    data: [{ markdown: '# Batch result' }],
+  };
+  let mode = 'fast';
+  const seen = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : undefined;
+    seen.push({ url: req.url, body });
+    const reply = (status, payload) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(payload));
+    };
+    if (mode === 'refuse' && body?.ops) {
+      reply(402, { success: false, error: 'Insufficient credits to run these operations.' });
+    } else if (req.url === '/v2/batches' && !body?.ops) {
+      reply(201, { success: true, job: { id: jobId, status: 'idle', label: body?.label ?? null }, ops: [] });
+    } else if (mode === 'slow') {
+      setTimeout(() => reply(200, result), 300);
+    } else if (mode === 'reset') {
+      req.socket.destroy();
+    } else {
+      reply(200, result);
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const apiUrl = 'http://127.0.0.1:' + server.address().port;
+
+  const originalTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => originalTimeout.call(AbortSignal, Math.min(ms, 100));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => {
+    if (mode === 'headers-timeout' && String(url).startsWith(apiUrl) && String(url).endsWith('/ops')) {
+      seen.push({ url: String(url).slice(apiUrl.length), body: JSON.parse(init.body) });
+      return Promise.reject(new TypeError('fetch failed', { cause: Object.assign(new Error('Headers Timeout Error'), { code: 'UND_ERR_HEADERS_TIMEOUT' }) }));
+    }
+    return originalFetch(url, init);
+  };
+  t.after(() => {
+    AbortSignal.timeout = originalTimeout;
+    globalThis.fetch = originalFetch;
+  });
+
+  const client = await connect(t, apiUrl);
+  const ops = [{ op: 'scrape', url: 'https://example.com' }];
+  const call = async (name, args) => {
+    seen.length = 0;
+    const response = await client.callTool({ name, arguments: args });
+    return { response, requests: seen.map(({ url, body }) => [url, body]) };
+  };
+  const created = ['/v2/batches', { label: 'news', metadata: { source: 'test' } }];
+  const posted = ['/v2/batches/' + jobId + '/ops', { ops }];
+
+  for (const slowMode of ['slow', 'headers-timeout']) {
+    mode = slowMode;
+    for (const [name, args, requests] of [
+      ['firecrawl_batch_create', { ops, label: 'news', metadata: { source: 'test' } }, [created, posted]],
+      ['firecrawl_batch_run', { jobId: 'new', ops }, [['/v2/batches', {}], posted]],
+      ['firecrawl_batch_run', { jobId, ops }, [posted]],
+      ['firecrawl_job_create', { ops, label: 'news', metadata: { source: 'test' } }, [created, posted]],
+      ['firecrawl_job_run', { jobId, ops }, [posted]],
+    ]) {
+      const { response, requests: actual } = await call(name, args);
+      const label = slowMode + ' ' + name;
+      assert.equal(response.isError, undefined, label + ': ' + response.content[0].text);
+      assert.deepEqual(response.structuredContent.job, { id: jobId, status: 'running' }, label);
+      assert.match(response.structuredContent.notice, /submitted once and are still running/, label);
+      assert.match(response.structuredContent.notice, /Do not resubmit them/, label);
+      assert.match(response.structuredContent.notice, new RegExp(`firecrawl_batch_status \\(jobId: "${jobId}", wait: true, includeData: true\\)`), label);
+      assert.doesNotMatch(response.structuredContent.notice, /firecrawl_batch_export/, label);
+      assert.deepEqual(actual, requests, label);
+    }
+  }
+
+  mode = 'slow';
+  const withExport = await call('firecrawl_batch_create', { ops, export: { format: 'markdown' } });
+  assert.equal(withExport.response.isError, undefined);
+  assert.match(withExport.response.structuredContent.notice, new RegExp(`call firecrawl_batch_export with jobId "${jobId}"`));
+  assert.deepEqual(withExport.requests.map(([url]) => url), ['/v2/batches', posted[0]]);
+
+  mode = 'fast';
+  for (const [name, args] of [
+    ['firecrawl_batch_create', { ops }],
+    ['firecrawl_batch_run', { jobId: 'new', ops }],
+    ['firecrawl_batch_run', { jobId, ops }],
+  ]) {
+    const { response } = await call(name, args);
+    assert.equal(response.isError, undefined, name);
+    assert.deepEqual(response.structuredContent, result, name);
+    assert.equal(response.content[0].text, JSON.stringify(result), name);
+  }
+
+  mode = 'refuse';
+  const refusedAsync = await call('firecrawl_batch_create', { ops, async: true });
+  const refusedSync = await call('firecrawl_batch_create', { ops });
+  assert.equal(refusedAsync.response.isError, true);
+  assert.equal(refusedSync.response.isError, true);
+  assert.match(refusedSync.response.content[0].text, /Insufficient credits to run these operations/);
+  assert.deepEqual(refusedSync.response.content, refusedAsync.response.content);
+  assert.equal(refusedSync.requests.filter(([url]) => url.endsWith('/ops')).length, 1);
+
+  mode = 'reset';
+  const reset = await call('firecrawl_batch_run', { jobId, ops });
+  assert.equal(reset.response.isError, true);
+  assert.match(reset.response.content[0].text, new RegExp(`${jobId}.*not known whether the operations ran.*firecrawl_batch_status`));
+  assert.equal(reset.requests.length, 1);
 });
 
 test('cached create works, legacy run requires a handle, batch status is compact and large responses stay bounded', async t => {
@@ -941,7 +1074,7 @@ test('Batch run advertises the same IDs it accepts for cloud and custom APIs', a
       const call = client.callTool({ name, arguments: { jobId, ops: [{ op: 'search', query: 'example' }] } });
       if (valid) assert.notEqual((await call).isError, true, jobId);
       else await assert.rejects(call, /opaque job_/);
-      assert.equal(api.seen.length, before + Number(valid), jobId);
+      assert.equal(api.seen.length, before + (valid ? (jobId === 'new' ? 2 : 1) : 0), jobId);
     }
   }
 });
@@ -969,9 +1102,11 @@ test('both families preserve the Jobs contract while clients approve Batch', asy
   const ops = [{ op: 'search', query: 'example' }];
   const jobId = 'job_0123456789abcdef01234567';
   for (const [family, path] of [['job', '/v2/jobs'], ['batch', '/v2/batches']]) {
+    // Synchronous Batch ops are posted to a job created first.
+    const syncOps = family === 'batch' ? '/' + jobId + '/ops' : undefined;
     for (const [action, args, suffix] of [
-      ['create', { ops, async: false, label: 'duplicate' }, ''],
-      ['run', { ops, jobId: 'new', async: false }, '/new/ops'],
+      ['create', { ops, async: false, label: 'duplicate' }, syncOps ?? ''],
+      ['run', { ops, jobId: 'new', async: false }, syncOps ?? '/new/ops'],
       ['status', { jobId }, '/' + jobId + (family === 'batch' ? '?includeData=false' : '')],
       ['export', { jobId, format: 'csv' }, '/' + jobId + '/export'],
       ['cancel', { jobId }, '/' + jobId + '/cancel'],
