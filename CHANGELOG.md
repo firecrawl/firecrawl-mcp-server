@@ -44,6 +44,10 @@
 
 - `firecrawl_gov_search` accepts `limit` as an alias for `k` and removes session fields before validating input.
 
+### Fixed
+
+- `firecrawl_crawl` and `firecrawl_check_crawl_status` stop paging crawl results when a page's `next` points back at a page already read, instead of requesting it forever.
+
 ## [3.45.0] - 2026-12-17
 
 ### Added
