@@ -2437,12 +2437,16 @@ With \`alexandria\` in place of \`url\`, the tool runs catalogued provider capab
         );
       const withoutMaxAge: Record<string, unknown> = { ...cleaned };
       delete withoutMaxAge.maxAge;
-      const selfHostedFile = file && selfHostedApi;
+      // Every request to a server's own API may carry maxAge, not only a file
+      // one: an ordinary scrape sends it when the caller asks for a fresh
+      // fetch, which the tool description suggests, and those builds refuse it
+      // with a 400 just the same (issue 868).
+      const maySendMaxAge = selfHostedApi;
       let res;
       try {
-        res = await scrape(selfHostedFile && apiRefusesMaxAge ? withoutMaxAge : cleaned);
+        res = await scrape(maySendMaxAge && apiRefusesMaxAge ? withoutMaxAge : cleaned);
       } catch (error) {
-        if (!selfHostedFile || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
+        if (!maySendMaxAge || apiRefusesMaxAge || !refusesMaxAge(error)) throw error;
         apiRefusesMaxAge = true;
         res = await scrape(withoutMaxAge);
       }
