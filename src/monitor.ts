@@ -91,13 +91,67 @@ async function monitorRequest(
   const payload = (await response.json().catch(() => ({}))) as any;
 
   if (!response.ok || payload?.success === false) {
-    const message =
-      payload?.error ||
-      `HTTP ${response.status}: ${response.statusText || 'Request failed'}`;
-    throw new CoreHttpError(message, response.status, payload?.code);
+    throw new CoreHttpError(
+      monitorErrorMessage(payload, response),
+      response.status,
+      payload?.code
+    );
   }
 
   return payload;
+}
+
+/**
+ * The API's refusal in words an agent can act on. A validation refusal says
+ * only "Bad Request" in `error` and names the field and the rule in `details`
+ * (e.g. `limit: Too big: expected number to be <=100`), so the details travel
+ * with it.
+ */
+function monitorErrorMessage(payload: any, response: Response): string {
+  const base =
+    (typeof payload?.error === 'string' && payload.error) ||
+    `HTTP ${response.status}: ${response.statusText || 'Request failed'}`;
+  const details = Array.isArray(payload?.details)
+    ? payload.details
+    : payload?.details !== undefined
+      ? [payload.details]
+      : [];
+  const issues = details
+    .map((issue: unknown) => {
+      if (typeof issue === 'string') return issue.trim();
+      if (!issue || typeof issue !== 'object') return '';
+      const { message, path } = issue as { message?: unknown; path?: unknown };
+      if (typeof message !== 'string' || !message.trim()) return '';
+      const field = Array.isArray(path) ? path.join('.') : '';
+      return field ? `${field}: ${message.trim()}` : message.trim();
+    })
+    .filter((text: string) => text && !base.includes(text));
+  return issues.length > 0 ? `${base}: ${issues.join('; ')}` : base;
+}
+
+/**
+ * The largest page GET /v2/monitor, /v2/monitor/:id/checks and
+ * /v2/monitor/:id/checks/:checkId serve. A larger `limit` is refused with a
+ * 400, so the tools read the largest page instead and say so.
+ */
+const MONITOR_PAGE_LIMIT = 100;
+
+function monitorPageLimit(
+  limit: number | undefined,
+  start: number | undefined,
+  startName: 'offset' | 'skip'
+): { limit: number | undefined; notice?: string } {
+  if (limit === undefined || limit <= MONITOR_PAGE_LIMIT) return { limit };
+  return {
+    limit: MONITOR_PAGE_LIMIT,
+    notice: `limit ${limit} is above the Firecrawl API's maximum of ${MONITOR_PAGE_LIMIT}, so this page was read with limit ${MONITOR_PAGE_LIMIT}. For the next page, call again with ${startName}=${(start ?? 0) + MONITOR_PAGE_LIMIT}.`,
+  };
+}
+
+function withNotice(result: ContentResult, notice?: string): ContentResult {
+  return notice
+    ? { ...result, content: [...result.content, { type: 'text', text: notice }] }
+    : result;
 }
 
 const pageStatusSchema = z.enum(['same', 'new', 'changed', 'removed', 'error']);
@@ -374,14 +428,15 @@ List monitors for the authenticated account with optional pagination controls. R
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { limit, offset } = args as { limit?: number; offset?: number };
+      const { limit: asked, offset } = args as { limit?: number; offset?: number };
+      const { limit, notice } = monitorPageLimit(asked, offset, 'offset');
       const res = await monitorRequest(
         api,
         session,
         requestOrigin(mcpClient, session), '/monitor', {
         query: { limit, offset },
       });
-      return structuredText(res);
+      return withNotice(structuredText(res), notice);
     },
   });
 
@@ -536,12 +591,13 @@ List historical checks for a monitor, optionally filtered by status and bounded 
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { id, limit, offset, status } = args as {
+      const { id, limit: asked, offset, status } = args as {
         id: string;
         limit?: number;
         offset?: number;
         status?: z.infer<typeof checkStatusSchema>;
       };
+      const { limit, notice } = monitorPageLimit(asked, offset, 'offset');
       const res = await monitorRequest(
         api,
         session,
@@ -549,7 +605,7 @@ List historical checks for a monitor, optionally filtered by status and bounded 
         `/monitor/${encodeURIComponent(id)}/checks`,
         { query: { limit, offset, status } }
       );
-      return structuredText(res);
+      return withNotice(structuredText(res), notice);
     },
   });
 
@@ -578,13 +634,14 @@ Markdown tracking returns a unified text diff, JSON tracking returns field paths
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { id, checkId, limit, skip, pageStatus } = args as {
+      const { id, checkId, limit: asked, skip, pageStatus } = args as {
         id: string;
         checkId: string;
         limit?: number;
         skip?: number;
         pageStatus?: z.infer<typeof pageStatusSchema>;
       };
+      const { limit, notice } = monitorPageLimit(asked, skip, 'skip');
       const res = await monitorRequest(
         api,
         session,
@@ -592,7 +649,7 @@ Markdown tracking returns a unified text diff, JSON tracking returns field paths
         `/monitor/${encodeURIComponent(id)}/checks/${encodeURIComponent(checkId)}`,
         { query: { limit, skip, status: pageStatus } }
       );
-      return structuredText(res);
+      return withNotice(structuredText(res), notice);
     },
   });
 }
