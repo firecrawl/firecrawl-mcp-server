@@ -2214,7 +2214,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_crawl@4c1b71af722c": {
+  "firecrawl_crawl@9c548d3f105a": {
     "annotations": {
       "title": "Firecrawl site crawl",
       "readOnlyHint": false,
@@ -2274,6 +2274,431 @@
         },
         "maxConcurrency": {
           "type": "number"
+        },
+        "pollInterval": {
+          "description": "Seconds between status polls. Defaults to 2.",
+          "type": "number",
+          "minimum": 1
+        },
+        "timeout": {
+          "description": "Seconds to wait for the crawl to reach a terminal status.",
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "deduplicateSimilarURLs": {
+          "type": "boolean"
+        },
+        "ignoreQueryParameters": {
+          "type": "boolean"
+        },
+        "zeroDataRetention": {
+          "type": "boolean"
+        },
+        "scrapeOptions": {
+          "type": "object",
+          "properties": {
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "markdown",
+                  "html",
+                  "rawHtml",
+                  "screenshot",
+                  "links",
+                  "images",
+                  "emails",
+                  "phoneNumbers",
+                  "summary",
+                  "changeTracking",
+                  "branding",
+                  "json",
+                  "parse",
+                  "query",
+                  "audio",
+                  "network"
+                ]
+              }
+            },
+            "jsonOptions": {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "type": "string"
+                },
+                "schema": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "additionalProperties": false
+            },
+            "parseOptions": {
+              "description": "Options for formats \"parse\": deterministic CSS extraction rules mapping field names to selectors (e.g. \"h1\", \"a@href\", or { selector, type: \"item\"|\"list\", output }).",
+              "type": "object",
+              "properties": {
+                "rules": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": true
+                }
+              },
+              "required": [
+                "rules"
+              ],
+              "additionalProperties": false
+            },
+            "linksOptions": {
+              "type": "object",
+              "properties": {
+                "includeText": {
+                  "description": "Return anchor text alongside each URL in linksWithText.",
+                  "type": "boolean"
+                }
+              },
+              "description": "Options for formats \"links\".",
+              "additionalProperties": false
+            },
+            "queryOptions": {
+              "type": "object",
+              "properties": {
+                "prompt": {
+                  "type": "string",
+                  "maxLength": 10000
+                },
+                "mode": {
+                  "default": "freeform",
+                  "type": "string",
+                  "enum": [
+                    "directQuote",
+                    "freeform"
+                  ]
+                }
+              },
+              "required": [
+                "prompt"
+              ],
+              "additionalProperties": false
+            },
+            "screenshotOptions": {
+              "type": "object",
+              "properties": {
+                "fullPage": {
+                  "type": "boolean"
+                },
+                "quality": {
+                  "type": "number"
+                },
+                "viewport": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "number"
+                    },
+                    "height": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "additionalProperties": false
+            },
+            "parsers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "pdf"
+                ]
+              }
+            },
+            "pdfOptions": {
+              "type": "object",
+              "properties": {
+                "maxPages": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000
+                }
+              },
+              "additionalProperties": false
+            },
+            "onlyMainContent": {
+              "type": "boolean"
+            },
+            "redactPII": {
+              "type": "boolean"
+            },
+            "includeTags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "excludeTags": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "waitFor": {
+              "type": "number"
+            },
+            "mobile": {
+              "type": "boolean"
+            },
+            "skipTlsVerification": {
+              "type": "boolean"
+            },
+            "removeBase64Images": {
+              "type": "boolean"
+            },
+            "location": {
+              "type": "object",
+              "properties": {
+                "country": {
+                  "type": "string"
+                },
+                "languages": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "storeInCache": {
+              "type": "boolean"
+            },
+            "maxAge": {
+              "type": "number"
+            },
+            "lockdown": {
+              "description": "Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.",
+              "type": "boolean"
+            },
+            "proxy": {
+              "type": "string",
+              "enum": [
+                "basic",
+                "stealth",
+                "enhanced",
+                "auto"
+              ]
+            },
+            "profile": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "saveChanges": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "networkOptions": {
+              "type": "object",
+              "properties": {
+                "urls": {
+                  "minItems": 1,
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2048
+                  },
+                  "description": "1-10 full URL globs starting with http://, https://, or *:// (e.g. \"https://api.example.com/*\")."
+                }
+              },
+              "required": [
+                "urls"
+              ],
+              "description": "Options for formats \"network\": capture matching browser network responses during the scrape.",
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_crawl",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "warning": {
+          "description": "Non-fatal warning about the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "Crawl identifier, for `firecrawl_check_crawl_status`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "description": "Crawl state, such as `scraping`, `completed`, or `failed`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "completed": {
+          "description": "Pages crawled so far.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total": {
+          "description": "Pages the crawl expects to visit.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "creditsUsed": {
+          "description": "Credits the crawl consumed.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "expiresAt": {
+          "description": "When the crawl results expire.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "next": {
+          "description": "URL of the next page of results, when the data is paginated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "The URL the crawl started from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "data": {
+          "description": "Scraped documents collected by the crawl."
+        }
+      },
+      "description": "Crawl job state and the documents collected so far.",
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_crawl@d5ade4623eef": {
+    "annotations": {
+      "title": "Firecrawl site crawl",
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false,
+      "idempotentHint": false
+    },
+    "title": "Firecrawl site crawl",
+    "description": "Start a multi-page crawl at a website URL, poll it to a terminal state, and return the final status and collected data. Scope can be bounded with include/exclude paths, depth, page limit, subdomain/external-link controls, sitemap handling, delay, and scrape options.\n\nCrawl results can be large; use conservative limits when full-site coverage is unnecessary. Webhooks and interactive scrape actions are unavailable in safe mode. `zeroDataRetention` runs the crawl with zero data retention and requires an eligible authenticated account. Returns the crawl ID, status, and page data.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "excludePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "includePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "maxDiscoveryDepth": {
+          "type": "number"
+        },
+        "sitemap": {
+          "type": "string",
+          "enum": [
+            "skip",
+            "include",
+            "only"
+          ]
+        },
+        "limit": {
+          "type": "number"
+        },
+        "allowExternalLinks": {
+          "type": "boolean"
+        },
+        "allowSubdomains": {
+          "type": "boolean"
+        },
+        "crawlEntireDomain": {
+          "type": "boolean"
+        },
+        "delay": {
+          "type": "number"
+        },
+        "maxConcurrency": {
+          "type": "number"
+        },
+        "pollInterval": {
+          "description": "Seconds between status polls. Defaults to 2.",
+          "type": "number",
+          "minimum": 1
+        },
+        "timeout": {
+          "description": "Seconds to wait for the crawl to reach a terminal status.",
+          "type": "number",
+          "exclusiveMinimum": 0
         },
         "webhook": {
           "type": "string"
@@ -2506,411 +2931,6 @@
                   "type"
                 ]
               }
-            },
-            "mobile": {
-              "type": "boolean"
-            },
-            "skipTlsVerification": {
-              "type": "boolean"
-            },
-            "removeBase64Images": {
-              "type": "boolean"
-            },
-            "location": {
-              "type": "object",
-              "properties": {
-                "country": {
-                  "type": "string"
-                },
-                "languages": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "additionalProperties": false
-            },
-            "storeInCache": {
-              "type": "boolean"
-            },
-            "maxAge": {
-              "type": "number"
-            },
-            "lockdown": {
-              "description": "Cache-only compliance mode (no outbound fetch, 404 on miss; 5 credits on hit, 1 credit on miss). Only set when the user explicitly requests Lockdown Mode.",
-              "type": "boolean"
-            },
-            "proxy": {
-              "type": "string",
-              "enum": [
-                "basic",
-                "stealth",
-                "enhanced",
-                "auto"
-              ]
-            },
-            "profile": {
-              "type": "object",
-              "properties": {
-                "name": {
-                  "type": "string"
-                },
-                "saveChanges": {
-                  "type": "boolean"
-                }
-              },
-              "required": [
-                "name"
-              ],
-              "additionalProperties": false
-            },
-            "networkOptions": {
-              "type": "object",
-              "properties": {
-                "urls": {
-                  "minItems": 1,
-                  "maxItems": 10,
-                  "type": "array",
-                  "items": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 2048
-                  },
-                  "description": "1-10 full URL globs starting with http://, https://, or *:// (e.g. \"https://api.example.com/*\")."
-                }
-              },
-              "required": [
-                "urls"
-              ],
-              "description": "Options for formats \"network\": capture matching browser network responses during the scrape.",
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "url"
-      ],
-      "additionalProperties": false
-    },
-    "name": "firecrawl_crawl",
-    "outputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "success": {
-          "description": "Whether the API call succeeded.",
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "error": {
-          "description": "Error message or error object when the call did not succeed."
-        },
-        "warning": {
-          "description": "Non-fatal warning about the result.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "description": "Crawl identifier, for `firecrawl_check_crawl_status`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "status": {
-          "description": "Crawl state, such as `scraping`, `completed`, or `failed`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "completed": {
-          "description": "Pages crawled so far.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "total": {
-          "description": "Pages the crawl expects to visit.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "creditsUsed": {
-          "description": "Credits the crawl consumed.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
-        "expiresAt": {
-          "description": "When the crawl results expire.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "next": {
-          "description": "URL of the next page of results, when the data is paginated.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "url": {
-          "description": "The URL the crawl started from.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "data": {
-          "description": "Scraped documents collected by the crawl."
-        }
-      },
-      "description": "Crawl job state and the documents collected so far.",
-      "additionalProperties": false
-    }
-  },
-  "firecrawl_crawl@e606902cf1f2": {
-    "annotations": {
-      "title": "Firecrawl site crawl",
-      "readOnlyHint": false,
-      "openWorldHint": true,
-      "destructiveHint": false,
-      "idempotentHint": false
-    },
-    "title": "Firecrawl site crawl",
-    "description": "Start a multi-page crawl at a website URL, poll it to a terminal state, and return the final status and collected data. Scope can be bounded with include/exclude paths, depth, page limit, subdomain/external-link controls, sitemap handling, delay, and scrape options.\n\nCrawl results can be large; use conservative limits when full-site coverage is unnecessary. Webhooks and interactive scrape actions are unavailable in safe mode. `zeroDataRetention` runs the crawl with zero data retention and requires an eligible authenticated account. Returns the crawl ID, status, and page data.",
-    "inputSchema": {
-      "$schema": "http://json-schema.org/draft-07/schema#",
-      "type": "object",
-      "properties": {
-        "url": {
-          "type": "string"
-        },
-        "prompt": {
-          "type": "string"
-        },
-        "excludePaths": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "includePaths": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "maxDiscoveryDepth": {
-          "type": "number"
-        },
-        "sitemap": {
-          "type": "string",
-          "enum": [
-            "skip",
-            "include",
-            "only"
-          ]
-        },
-        "limit": {
-          "type": "number"
-        },
-        "allowExternalLinks": {
-          "type": "boolean"
-        },
-        "allowSubdomains": {
-          "type": "boolean"
-        },
-        "crawlEntireDomain": {
-          "type": "boolean"
-        },
-        "delay": {
-          "type": "number"
-        },
-        "maxConcurrency": {
-          "type": "number"
-        },
-        "deduplicateSimilarURLs": {
-          "type": "boolean"
-        },
-        "ignoreQueryParameters": {
-          "type": "boolean"
-        },
-        "zeroDataRetention": {
-          "type": "boolean"
-        },
-        "scrapeOptions": {
-          "type": "object",
-          "properties": {
-            "formats": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "markdown",
-                  "html",
-                  "rawHtml",
-                  "screenshot",
-                  "links",
-                  "images",
-                  "emails",
-                  "phoneNumbers",
-                  "summary",
-                  "changeTracking",
-                  "branding",
-                  "json",
-                  "parse",
-                  "query",
-                  "audio",
-                  "network"
-                ]
-              }
-            },
-            "jsonOptions": {
-              "type": "object",
-              "properties": {
-                "prompt": {
-                  "type": "string"
-                },
-                "schema": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": true
-                }
-              },
-              "additionalProperties": false
-            },
-            "parseOptions": {
-              "description": "Options for formats \"parse\": deterministic CSS extraction rules mapping field names to selectors (e.g. \"h1\", \"a@href\", or { selector, type: \"item\"|\"list\", output }).",
-              "type": "object",
-              "properties": {
-                "rules": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string"
-                  },
-                  "additionalProperties": true
-                }
-              },
-              "required": [
-                "rules"
-              ],
-              "additionalProperties": false
-            },
-            "linksOptions": {
-              "type": "object",
-              "properties": {
-                "includeText": {
-                  "description": "Return anchor text alongside each URL in linksWithText.",
-                  "type": "boolean"
-                }
-              },
-              "description": "Options for formats \"links\".",
-              "additionalProperties": false
-            },
-            "queryOptions": {
-              "type": "object",
-              "properties": {
-                "prompt": {
-                  "type": "string",
-                  "maxLength": 10000
-                },
-                "mode": {
-                  "default": "freeform",
-                  "type": "string",
-                  "enum": [
-                    "directQuote",
-                    "freeform"
-                  ]
-                }
-              },
-              "required": [
-                "prompt"
-              ],
-              "additionalProperties": false
-            },
-            "screenshotOptions": {
-              "type": "object",
-              "properties": {
-                "fullPage": {
-                  "type": "boolean"
-                },
-                "quality": {
-                  "type": "number"
-                },
-                "viewport": {
-                  "type": "object",
-                  "properties": {
-                    "width": {
-                      "type": "number"
-                    },
-                    "height": {
-                      "type": "number"
-                    }
-                  },
-                  "required": [
-                    "width",
-                    "height"
-                  ],
-                  "additionalProperties": false
-                }
-              },
-              "additionalProperties": false
-            },
-            "parsers": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "enum": [
-                  "pdf"
-                ]
-              }
-            },
-            "pdfOptions": {
-              "type": "object",
-              "properties": {
-                "maxPages": {
-                  "type": "integer",
-                  "minimum": 1,
-                  "maximum": 10000
-                }
-              },
-              "additionalProperties": false
-            },
-            "onlyMainContent": {
-              "type": "boolean"
-            },
-            "redactPII": {
-              "type": "boolean"
-            },
-            "includeTags": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "excludeTags": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "waitFor": {
-              "type": "number"
             },
             "mobile": {
               "type": "boolean"
