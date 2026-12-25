@@ -25,6 +25,7 @@ import {
   structuredCompact,
   type ToolRegistrar,
   type ToolResult,
+  startArtifactBoost,
   withAlexandriaSource,
 } from '../server.js';
 import {
@@ -53,7 +54,7 @@ On an authenticated session, \`firecrawl_search\` and \`${ALEXANDRIA_LIBRARY_TOO
 // by the schema and the body construction, not a runtime filter.
 function registerMarketplaceSearchTool(
   registrar: ToolRegistrar,
-  { getClient: getClientFn, hasCredential, cloudSearchFields }: ExtraToolsContext
+  { getClient: getClientFn, hasCredential, cloudSearchFields, artifactBoost }: ExtraToolsContext
 ): void {
   registrar.addTool({
     name: 'firecrawl_search',
@@ -164,6 +165,14 @@ Returns result groups in \`data\` and an operation \`id\`.
       const exchangeSource = hasAlexandria(searchBody.sources);
       if (exchangeSource || searchBody.domainTools)
         assertExchangeCredential(hasCredential(session));
+      const boost = startArtifactBoost(artifactBoost, {
+        query: searchQuery,
+        sources: requestedSources,
+        categories,
+        includeDomains,
+        excludeDomains,
+        enterprise,
+      });
       const client = getClientFn(session);
       const postSearch = () =>
         postSearchWithFallback(
@@ -174,7 +183,8 @@ Returns result groups in \`data\` and an operation \`id\`.
           cloudSearchFields
         );
       const httpRes = await relayExchangeError(postSearch, { tool: 'firecrawl_search' });
-      return structuredCompact(annotateResultPositions(httpRes?.data ?? {}));
+      const response = httpRes?.data ?? {};
+      return structuredCompact(annotateResultPositions(boost ? await boost.apply(response) : response));
     },
   });
 }
