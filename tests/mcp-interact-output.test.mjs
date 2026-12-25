@@ -91,3 +91,62 @@ test('interact output keeps the live view URLs and leaves out cdpUrl', async (t)
     2
   );
 });
+
+async function startStalledInteractApi(t) {
+  const requests = [];
+  const stalled = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) raw += chunk;
+    requests.push({ method: req.method, url: req.url });
+    if (req.method === 'POST' && req.url === '/v2/scrape') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: true, data: { markdown: '# Start', metadata: { scrapeId: 'job-stalled' } } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/v2/scrape/job-stalled/interact') {
+      stalled.push(res);
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/v2/scrape/job-stalled/interact') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: true, sessionDurationMs: 7000, creditsBilled: 1 }));
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: `Unhandled ${req.method} ${req.url}` }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        for (const res of stalled) res.destroy();
+        server.close(resolve);
+      })
+  );
+  return { url: `http://127.0.0.1:${server.address().port}`, requests };
+}
+
+test('a url-mode interact call that fails returns the scrapeId and stops the session it opened', async (t) => {
+  const api = await startStalledInteractApi(t);
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-interact-test',
+    FIRECRAWL_API_URL: api.url,
+  });
+
+  const result = await client.request('tools/call', {
+    name: 'firecrawl_interact',
+    arguments: { url: 'https://example.com/start', prompt: 'Open the menu', timeout: 1 },
+  });
+  assert.equal(result.isError, true, JSON.stringify(result));
+  assert.equal(result.structuredContent?.scrapeId, 'job-stalled', JSON.stringify(result));
+  const text = result.content.map((part) => part.text ?? '').join('\n');
+  assert.match(text, /job-stalled/);
+  assert.equal(
+    api.requests.filter((request) => request.method === 'DELETE' && request.url === '/v2/scrape/job-stalled/interact').length,
+    1,
+    'the session the call opened is stopped'
+  );
+});
