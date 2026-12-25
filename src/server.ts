@@ -2932,7 +2932,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         if (input.command !== undefined || typeof input.query !== 'string') return undefined;
         const word = input.query.match(/[A-Za-z0-9][A-Za-z0-9-]*/)?.[0] ?? '<word>';
         const message = `${ALEXANDRIA_LIBRARY_TOOL} takes \`command\`, a shell command over the library, not \`query\`: for example {"command": "grep -ril \\"${word}\\" /library | head -20"}.`;
-        throw new UserError(message, { success: false, message });
+        throw new UserError(message, { success: false, message, error: { code: 'invalid_arguments', message } });
       },
       execute: async (args, { session, client: mcpClient }): Promise<ContentResult> => {
         const { command } = args as z.infer<typeof libraryToolSchema>;
@@ -2953,8 +2953,37 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         );
         const entry = envelope?.data?.alexandria?.[0];
         if (entry?.error || typeof entry?.data?.exitCode !== 'number') {
-          const message = typeof entry?.error?.message === 'string' ? entry.error.message : 'The library returned no result.';
-          throw new UserError(message, { success: false, message, requestId: envelope?.requestId });
+          const rawError =
+            entry?.error && typeof entry.error === 'object' && !Array.isArray(entry.error)
+              ? (entry.error as Record<string, unknown>)
+              : undefined;
+          const ownMessage = rawError && Object.hasOwn(rawError, 'message') ? rawError.message : undefined;
+          const rawMessage = typeof ownMessage === 'string' ? ownMessage : undefined;
+          const message = rawMessage ?? 'The library returned no result.';
+          const ownCode = rawError && Object.hasOwn(rawError, 'code') ? rawError.code : undefined;
+          const code =
+            typeof ownCode === 'string' && /^[A-Za-z][A-Za-z0-9_]{2,63}$/.test(ownCode)
+              ? ownCode
+              : undefined;
+          const ownStatus = rawError && Object.hasOwn(rawError, 'status') ? rawError.status : undefined;
+          const status =
+            typeof ownStatus === 'number' && Number.isInteger(ownStatus) && ownStatus >= 100 && ownStatus <= 599
+              ? ownStatus
+              : undefined;
+          const error =
+            rawError && (code !== undefined || status !== undefined || rawMessage !== undefined)
+              ? {
+                  ...(code !== undefined ? { code } : {}),
+                  message,
+                  ...(status !== undefined ? { status } : {}),
+                }
+              : undefined;
+          throw new UserError(message, {
+            success: false,
+            message,
+            ...(error ? { error } : {}),
+            requestId: envelope?.requestId,
+          });
         }
         const skills = await new Promise<string>((resolve) => {
           const late = setTimeout(() => resolve(''), RELATED_SKILLS_WAIT_MS);
