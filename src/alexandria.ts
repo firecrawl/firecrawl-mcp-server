@@ -46,8 +46,8 @@ export function normalizeSearchSources(sources: unknown): unknown {
         : source
   );
 }
-export function searchQueryIsValid(args: { query?: string }): boolean {
-  return !!args.query?.trim();
+export function searchQueryIsValid(args: { query?: string; queries?: string[] }): boolean {
+  return !!args.query?.trim() || !!args.queries?.length;
 }
 
 export const findToolsSchema = z
