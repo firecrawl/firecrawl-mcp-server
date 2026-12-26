@@ -62,6 +62,7 @@ test('firecrawl_parse only reads files in the allowed directories', async (t) =>
     join(root, 'docs-private', 'page.html'),
     `${join(root, 'docs')}/../docs-private/page.html`,
     join(root, 'docs', 'link', 'page.html'),
+    join(root, 'docs', 'link', 'missing', 'page.html'),
     join(root, 'missing.html'),
     join(root, 'docs'),
   ]) {

@@ -25,7 +25,7 @@ import { jobFailed, tasksExtension, type TaskHandler } from './tasks.js';
 import { loadSkillCatalog, skillsExtension, type SkillDefinition } from './skills.js';
 import { strictJsonSchema, toJsonSchema } from 'xsschema';
 import type { IncomingHttpHeaders } from 'http';
-import { readFile, realpath } from 'node:fs/promises';
+import { lstat, open, readFile, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -801,24 +801,48 @@ function deprecatedExtractPayload() {
   };
 }
 
-/**
- * The path firecrawl_parse reads for `filePath`. With `allowedDirs`, symbolic
- * links are followed first, and a path outside every directory is refused the
- * same way whether or not the file exists.
- */
-async function resolveParsePath(filePath: string, allowedDirs: string[]): Promise<string> {
-  const absPath = path.resolve(filePath);
-  if (allowedDirs.length === 0) return absPath;
-  const follow = (target: string) => realpath(target).catch(() => target);
-  const target = await follow(absPath);
-  for (const dir of allowedDirs) {
-    const relative = path.relative(await follow(path.resolve(dir)), target);
-    if (relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {
-      return target;
-    }
+/** `target` with its symbolic links followed, as far as the path exists. */
+async function followLinks(target: string): Promise<string> {
+  try {
+    return await realpath(target);
+  } catch {
+    const parent = path.dirname(target);
+    return parent === target ? target : path.join(await followLinks(parent), path.basename(target));
   }
-  const message = `firecrawl_parse may not read ${JSON.stringify(filePath)}: it is outside the directories in FIRECRAWL_PARSE_ALLOWED_DIRS.`;
-  throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
+}
+
+/**
+ * Reads the file for firecrawl_parse. With `allowedDirs`, symbolic links are
+ * followed first, and a path outside every directory is refused the same way
+ * whether or not the file exists.
+ */
+async function readParseFile(filePath: string, allowedDirs: string[]): Promise<Buffer> {
+  const absPath = path.resolve(filePath);
+  if (allowedDirs.length === 0) return readFile(absPath);
+
+  const refuse = (): never => {
+    const message = `firecrawl_parse may not read ${JSON.stringify(filePath)}: it is outside the directories in FIRECRAWL_PARSE_ALLOWED_DIRS.`;
+    throw new UserError(message, { success: false, error: { code: 'invalid_request', message } });
+  };
+  const target = await followLinks(absPath);
+  const roots = await Promise.all(allowedDirs.map((dir) => followLinks(path.resolve(dir))));
+  const allowed = roots.some((root) => {
+    const relative = path.relative(root, target);
+    return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  });
+  if (!allowed) refuse();
+
+  // Someone who can write to an allowed directory could swap in a link after
+  // the check, so make sure that the opened file is the one that was checked.
+  const file = await open(target);
+  try {
+    const opened = await file.stat({ bigint: true });
+    const checked = await lstat(target, { bigint: true });
+    if (opened.ino !== checked.ino || opened.dev !== checked.dev || (await realpath(target)) !== target) refuse();
+    return await file.readFile();
+  } finally {
+    await file.close();
+  }
 }
 
 export function createFirecrawlMcpServer(
@@ -4288,7 +4312,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
         contentType?: string;
       } & Record<string, unknown>;
 
-      const buffer = await readFile(await resolveParsePath(filePath, config.parseAllowedDirs));
+      const buffer = await readParseFile(filePath, config.parseAllowedDirs);
       const filename = path.basename(path.resolve(filePath));
       const fileContentType =
         overrideContentType && overrideContentType.length > 0
