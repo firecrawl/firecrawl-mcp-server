@@ -141,6 +141,10 @@ To configure Firecrawl MCP in Cursor **v0.48.6**
    }
    ```
 
+> **Security note:** For team or production setups:
+> - Pin an exact version you have reviewed (e.g. `firecrawl-mcp@3.47.0`) instead of `@latest` to reduce supply-chain risk.
+> - Keep `FIRECRAWL_API_KEY` out of plaintext `mcp.json` files; use environment variables or a secret manager instead.
+
 To configure Firecrawl MCP in Cursor **v0.45.6**
 
 1. Open Cursor Settings
