@@ -244,7 +244,7 @@ export function registerFollowingUnreadResource(
         limit: DEFAULT_LIMIT,
       });
       return {
-        text: JSON.stringify(digest, null, 2),
+        text: JSON.stringify(digest),
       };
     },
   });
