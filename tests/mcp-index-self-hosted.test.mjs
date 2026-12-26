@@ -46,5 +46,6 @@ test('a 404 the API explains keeps its own message', async (t) => {
     name: 'firecrawl_research_lookup_protein',
     arguments: { protein: 'P05771' },
   });
-  assert.match(result.content[0].text, /protein index is offline/);
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /protein index is offline \(HTTP 404, NOT_FOUND\)/);
 });
