@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 
 const managedOAuthApiKey = Symbol('firecrawlManagedOAuthApiKey');
 
@@ -144,6 +144,15 @@ export function copyManagedOAuthApiKey(
 
 export function hasCredential(session?: CredentialSession): boolean {
   return Boolean(session?.firecrawlApiKey || session?.[managedOAuthApiKey]);
+}
+
+/**
+ * A stable id for a hosted OAuth caller, for per-caller caches: its outbound
+ * credential is signed afresh every second. A hash, so the key never leaves.
+ */
+export function outboundIdentity(session?: CredentialSession): string | undefined {
+  const managedApiKey = session?.[managedOAuthApiKey];
+  return managedApiKey ? 'managed:' + createHash('sha256').update(managedApiKey).digest('hex') : undefined;
 }
 
 export function hasManagedOAuthCredential(

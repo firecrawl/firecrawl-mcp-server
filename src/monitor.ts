@@ -10,7 +10,7 @@
  */
 
 import { z } from 'zod';
-import type { ContentResult, FastMCP } from 'fastmcp';
+import { type ContentResult, type McpRuntime, UserError } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
 import {
   monitorCheckOutputSchema,
@@ -94,7 +94,7 @@ async function monitorRequest(
     const message =
       payload?.error ||
       `HTTP ${response.status}: ${response.statusText || 'Request failed'}`;
-    throw new CoreHttpError(message, response.status);
+    throw new CoreHttpError(message, response.status, payload?.code);
   }
 
   return payload;
@@ -137,15 +137,17 @@ function buildMonitorCreateBody(
   const isSearch = queries.length > 0;
 
   if (urls.length === 0 && !isSearch) {
-    throw new Error(
-      'firecrawl_monitor_create requires either `body`, `page`/`pages`, or `queries`.'
+    throw new UserError(
+      'firecrawl_monitor_create requires either `body`, `page`/`pages`, or `queries`.',
+      { code: 'invalid_input' }
     );
   }
 
   const goal = typeof args.goal === 'string' ? args.goal.trim() : '';
   if (!goal) {
-    throw new Error(
-      'firecrawl_monitor_create shorthand requires `goal`. Use `body` for advanced requests without a goal.'
+    throw new UserError(
+      'firecrawl_monitor_create shorthand requires `goal`. Use `body` for advanced requests without a goal.',
+      { code: 'invalid_input' }
     );
   }
 
@@ -222,8 +224,85 @@ function buildMonitorCreateBody(
   };
 }
 
+function trimmedString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
+function plainObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? { ...(value as Record<string, unknown>) }
+    : undefined;
+}
+
+/**
+ * The PATCH body for firecrawl_monitor_update. The first-class `status`,
+ * `scheduleText`, `cron` and `timezone` parameters are merged into `body` and
+ * override the same keys there. The API's schedule takes `cron` or `text`, not
+ * both, and replaces the stored schedule whole (timezone defaults to UTC).
+ */
+function buildMonitorUpdateBody(
+  args: Record<string, unknown>
+): Record<string, unknown> {
+  const body = plainObject(args.body) ?? {};
+  const status = trimmedString(args.status);
+  const scheduleText = trimmedString(args.scheduleText);
+  const cron = trimmedString(args.cron);
+  const timezone = trimmedString(args.timezone);
+
+  if (scheduleText && cron) {
+    throw new UserError(
+      'firecrawl_monitor_update takes either `scheduleText` or `cron`, not both.',
+      { code: 'invalid_input' }
+    );
+  }
+
+  if (status) body.status = status;
+
+  if (scheduleText || cron || timezone) {
+    const schedule = plainObject(body.schedule) ?? {};
+    if (scheduleText) {
+      delete schedule.cron;
+      schedule.text = scheduleText;
+    }
+    if (cron) {
+      delete schedule.text;
+      schedule.cron = cron;
+    }
+    if (timezone) schedule.timezone = timezone;
+    body.schedule = schedule;
+  }
+
+  // Validate the final schedule, whether it came from `body` or the parameters.
+  const schedule = plainObject(body.schedule);
+  if (schedule) {
+    const hasText = Boolean(trimmedString(schedule.text));
+    const hasCron = Boolean(trimmedString(schedule.cron));
+    if (hasText && hasCron) {
+      throw new UserError(
+        'firecrawl_monitor_update takes a schedule with either `text` or `cron`, not both.',
+        { code: 'invalid_input' }
+      );
+    }
+    if (!hasText && !hasCron) {
+      throw new UserError(
+        'firecrawl_monitor_update replaces the whole schedule, so `timezone` needs `scheduleText` or `cron` with it.',
+        { code: 'invalid_input' }
+      );
+    }
+  }
+
+  if (Object.keys(body).length === 0) {
+    throw new UserError(
+      'firecrawl_monitor_update needs at least one change: `status`, `scheduleText`, `cron`, `timezone`, or `body`.',
+      { code: 'invalid_input' }
+    );
+  }
+
+  return body;
+}
+
 export function registerMonitorTools(
-  server: Pick<FastMCP<SessionData>, 'addTool'>,
+  server: Pick<McpRuntime<SessionData>, 'addTool'>,
   api: MonitorApiConfig
 ): void {
   server.addTool({
@@ -233,6 +312,7 @@ export function registerMonitorTools(
       readOnlyHint: false, // Creates a new recurring monitor configuration on the Firecrawl API.
       openWorldHint: true, // Monitors user-specified URLs on the public web on a recurring schedule.
       destructiveHint: false, // Additive; creates a new monitor without deleting existing monitors or external content.
+      idempotentHint: false, // Each call creates another monitor.
     },
     description: `
 Create a recurring scrape, crawl, or search monitor that compares each check with its retained predecessor. The simple form accepts \`page\`/\`pages\` or \`queries\` plus a plain-language \`goal\`; the advanced \`body\` form controls targets, schedule, change-tracking formats, judging, retention, webhook, and notifications.
@@ -340,25 +420,28 @@ Retrieve one monitor by ID, including its configuration and current state. This 
       readOnlyHint: false, // PATCHes an existing monitor (status, schedule, targets, webhooks, etc.).
       openWorldHint: true, // Can change which external URLs are monitored and how recurring scrapes run.
       destructiveHint: true, // Can pause, replace, or remove monitor configuration; changes overwrite prior settings.
+      idempotentHint: true, // Applying the same changes again leaves the monitor in the same state.
     },
     description: `
-Patch an existing monitor by ID. The body can change its name, active/paused status, schedule, targets, goal, judging, webhook, notifications, or retention; these changes affect future scheduled checks.
+Patch an existing monitor by ID; changes affect future scheduled checks. Pause or resume it with \`status\` ("paused" or "active"). Reschedule it with \`scheduleText\` (plain language, e.g. "every 6 hours") or \`cron\`, plus \`timezone\`; a new schedule without \`timezone\` runs in UTC. For other fields pass \`body\`, a partial monitor in the create shape (name, targets, goal, judgeEnabled, webhook, notification, retentionDays), e.g. \`{"name": "Pricing watch"}\`. The parameters are merged into \`body\` as \`{"status": ..., "schedule": {"text" or "cron": ..., "timezone": ...}}\` and override the same keys there. At least one change is required.
 
 Returns the updated monitor.
 `,
     outputSchema: monitorOutputSchema,
     parameters: z.object({
       id: z.string(),
-      body: z.record(z.string(), z.any()),
+      body: z.record(z.string(), z.any()).optional(),
+      status: z.enum(['active', 'paused']).optional(),
+      scheduleText: z.string().optional(),
+      cron: z.string().optional(),
+      timezone: z.string().optional(),
     }),
     execute: async (
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { id, body } = args as {
-        id: string;
-        body: Record<string, unknown>;
-      };
+      const { id } = args as { id: string };
+      const body = buildMonitorUpdateBody(args as Record<string, unknown>);
       const res = await monitorRequest(
         api,
         session,
@@ -377,6 +460,7 @@ Returns the updated monitor.
       readOnlyHint: false, // Permanently deletes a monitor via DELETE on the API.
       openWorldHint: true, // Deletes a monitor that tracked open-web URLs.
       destructiveHint: true, // Irreversibly removes the monitor and stops its schedule.
+      idempotentHint: true, // Deleting a monitor that is already gone changes nothing further.
     },
     description: `
 Permanently delete a monitor by ID and stop its future schedule. This operation cannot be undone and returns deletion status.
@@ -407,6 +491,7 @@ Permanently delete a monitor by ID and stop its future schedule. This operation 
       readOnlyHint: false, // Triggers an immediate monitor check, queueing a new scrape/diff run.
       openWorldHint: true, // The triggered check scrapes external URLs configured on the monitor.
       destructiveHint: false, // Starts a read-only check job; does not delete the monitor or external sites.
+      idempotentHint: false, // Each call queues another check.
     },
     description: `
 Queue an immediate check for a monitor outside its normal schedule. This starts network work for the monitor's configured targets and returns the queued check.

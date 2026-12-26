@@ -6,8 +6,11 @@
  */
 
 import { z } from 'zod';
-import { type ContentResult, type FastMCP, UserError } from 'fastmcp';
+import { dropSessionFields, isPlain } from './enrich';
+import { type ContentResult, type McpRuntime } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
+import { normalizeToolArguments } from './tool-arguments';
+import { relayIndexRefusal } from './tool-helpers';
 import { govSearchOutputSchema, withStructured } from './tool-output';
 
 interface SessionData {
@@ -44,7 +47,7 @@ const COURT_TYPES = [
   'state-attorney-general',
 ] as const;
 
-const govSearchParameters = z.object({
+const govSearchParameters = z.strictObject({
   query: z
     .string()
     .min(1)
@@ -105,15 +108,53 @@ interface GovHit {
   title?: string;
   description?: string;
   position?: number;
+  jurisdiction?: string;
 }
 
-/** Render hits as `## <position>. <title>` / url / description blocks. */
+/** A `gov` result: a hit plus the index's labels, each absent when unknown. */
+interface LabeledGovHit extends GovHit {
+  court?: string;
+  courtType?: string;
+  cites?: string[];
+  citedAs?: string[];
+  lang?: string;
+  updatedAt?: number;
+}
+
+const GOV_REFUSAL = {
+  tool: 'firecrawl_gov_search',
+  subject: 'Government Index search',
+  noun: 'search',
+};
+
+/** Whether the API refused `sources` as an unknown parameter, as an API released before it does. */
+function refusesSources(error: unknown): boolean {
+  const response = (
+    error as
+      | { response?: { status?: number; data?: { details?: unknown } } }
+      | undefined
+  )?.response;
+  const details = response?.data?.details;
+  return (
+    response?.status === 400 &&
+    Array.isArray(details) &&
+    details.some(
+      (detail: { code?: unknown; keys?: unknown }) =>
+        detail?.code === 'unrecognized_keys' &&
+        Array.isArray(detail.keys) &&
+        detail.keys.includes('sources')
+    )
+  );
+}
+
+/** Render hits as `## <position>. <title>` / url / jurisdiction / description blocks. */
 function fmtGov(results?: GovHit[]): string {
   if (!results || results.length === 0) return '(no results)';
   return results
     .map((r, i) => {
       const lines = [`## ${r.position ?? i + 1}. ${r.title ?? '(untitled)'}`];
       if (r.url) lines.push(r.url);
+      if (r.jurisdiction) lines.push(`Jurisdiction: ${r.jurisdiction}`);
       if (r.description) lines.push(r.description);
       return lines.join('\n');
     })
@@ -121,7 +162,7 @@ function fmtGov(results?: GovHit[]): string {
 }
 
 export function registerGovTools(
-  server: Pick<FastMCP<SessionData>, 'addTool'>,
+  server: Pick<McpRuntime<SessionData>, 'addTool'>,
   getClient: GetClient
 ): void {
   server.addTool({
@@ -141,6 +182,16 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
 `,
     outputSchema: govSearchOutputSchema,
     parameters: govSearchParameters,
+    beforeValidate: (args: unknown) => {
+      if (isPlain(args)) {
+        dropSessionFields(args);
+        if (args.k === undefined && Object.hasOwn(args, 'limit')) {
+          if (args.limit !== undefined) args.k = args.limit;
+          delete args.limit;
+          normalizeToolArguments(govSearchParameters, args);
+        }
+      }
+    },
     execute: async (
       args: unknown,
       { session, client: mcpClient }
@@ -151,27 +202,28 @@ Returns ranked results with a position, title, URL, and matched snippet. Results
         if (value != null) params.append(key, String(value));
       }
       const client = getClient(session) as ClientLike;
-      const res = await client.http
-        .get<{
-          data?: { web?: GovHit[] };
-        }>(
-          `${BASE}?${params.toString()}`,
-          originHeaders(requestOrigin(mcpClient, session))
-        )
+      const headers = originHeaders(requestOrigin(mcpClient, session));
+      const search = (qs: string) =>
+        client.http.get<{
+          data?: { gov?: LabeledGovHit[]; web?: GovHit[] };
+          warning?: string;
+        }>(`${BASE}?${qs}`, headers);
+      const res = await search(`${params.toString()}&sources=gov`)
         .catch((error: unknown) => {
-          const response = (
-            error as
-              | { response?: { status?: number; data?: { error?: unknown } } }
-              | undefined
-          )?.response;
-          const message = response?.data?.error;
-          if (response?.status !== 400 || typeof message !== 'string') {
-            throw error;
-          }
-          throw new UserError(message, { status: 400, error: message });
-        });
-      const results = res.data?.data?.web ?? [];
-      return withStructured(fmtGov(results), { results });
+          if (!refusesSources(error)) throw error;
+          return search(params.toString());
+        })
+        .catch((error: unknown) => relayIndexRefusal(error, GOV_REFUSAL));
+      // An API without `sources` answers in `web`.
+      const results = res.data?.data?.gov ?? res.data?.data?.web ?? [];
+      const warning =
+        typeof res.data?.warning === 'string' && res.data.warning
+          ? res.data.warning
+          : undefined;
+      return withStructured(
+        warning ? `${fmtGov(results)}\n\nwarning: ${warning}` : fmtGov(results),
+        warning ? { results, warning } : { results }
+      );
     },
   });
 }

@@ -123,7 +123,7 @@ async function stopChild(child) {
   ]);
 }
 
-async function startFakeFirecrawlApi() {
+async function startFakeFirecrawlApi({ searchResponse } = {}) {
   const requests = [];
   const server = createServer(async (req, res) => {
     let body = '';
@@ -159,19 +159,21 @@ async function startFakeFirecrawlApi() {
     if (req.method === 'POST' && req.url === '/v2/search') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
-        JSON.stringify({
-          creditsUsed: 1,
-          data: {
-            web: [
-              {
-                title: 'Example Domain',
-                url: 'https://example.com/',
-              },
-            ],
-          },
-          id: '00000000-0000-4000-8000-000000000000',
-          success: true,
-        })
+        JSON.stringify(
+          searchResponse ?? {
+            creditsUsed: 1,
+            data: {
+              web: [
+                {
+                  title: 'Example Domain',
+                  url: 'https://example.com/',
+                },
+              ],
+            },
+            id: '00000000-0000-4000-8000-000000000000',
+            success: true,
+          }
+        )
       );
       return;
     }
@@ -193,207 +195,6 @@ async function startFakeFirecrawlApi() {
       return;
     }
 
-    if (
-      req.method === 'POST' &&
-      req.url === '/v2/agent' &&
-      parsedBody?.threadId === '00000000-0000-4000-8000-000000000036'
-    ) {
-      res.writeHead(409, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          success: false,
-          code: 'thread_busy',
-          error: 'This thread already has a run in progress',
-          runId: '00000000-0000-4000-8000-000000000037',
-        })
-      );
-      return;
-    }
-
-    if (req.method === 'POST' && req.url === '/v2/agent') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          id: '00000000-0000-4000-8000-000000000030',
-          success: true,
-          threadId: '00000000-0000-4000-8000-000000000031',
-          threadTurn: 1,
-        })
-      );
-      return;
-    }
-
-    if (req.method === 'GET' && req.url === '/v2/agent/00000000-0000-4000-8000-000000000030') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          creditsUsed: 5,
-          data: { answer: 'fixture' },
-          expiresAt: '2026-10-01T00:00:00.000Z',
-          mode: 'extract',
-          model: 'spark-2',
-          status: 'completed',
-          success: true,
-          threadId: '00000000-0000-4000-8000-000000000031',
-          threadTurn: 1,
-        })
-      );
-      return;
-    }
-
-    if (req.method === 'GET' && req.url === '/v2/agent/00000000-0000-4000-8000-000000000032') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          data: null,
-          expiresAt: '2026-10-01T00:00:00.000Z',
-          message: 'Apollo could add verified work emails.',
-          mode: 'chat',
-          model: 'spark-2',
-          status: 'completed',
-          success: true,
-          exchange: {
-            enabled: true,
-            onTermsRequired: 'ask',
-            paidCalls: 0,
-            creditsUsed: null,
-            skippedProviders: [
-              {
-                provider: 'apollo',
-                name: 'Apollo',
-                capability: 'people/search',
-                reason: 'terms_required',
-                version: 'F-1.0.0',
-                termsUrl: 'https://www.firecrawl.dev/app/alexandria/apollo',
-              },
-            ],
-            requiresAction: {
-              type: 'accept_terms',
-              approvalId: '00000000-0000-4000-8000-000000000033',
-              providers: [
-                {
-                  provider: 'apollo',
-                  name: 'Apollo',
-                  version: 'F-1.0.0',
-                  digest: null,
-                  url: 'https://www.firecrawl.dev/app/alexandria/apollo',
-                  show: { provider: 'firecrawl', capability: 'terms/show', options: { provider: 'apollo' } },
-                  accept: {
-                    provider: 'firecrawl',
-                    capability: 'terms/accept',
-                    options: { provider: 'apollo', version: 'F-1.0.0', digest: null, confirmed: true },
-                  },
-                },
-              ],
-            },
-          },
-          pendingApproval: {
-            id: '00000000-0000-4000-8000-000000000033',
-            kind: 'terms',
-            reason: 'Apollo could add verified work emails.',
-            calls: [],
-            terms: [{ provider: 'apollo', name: 'Apollo', version: 'F-1.0.0', digest: null, url: 'https://www.firecrawl.dev/app/alexandria/apollo' }],
-            resolution: null,
-          },
-        })
-      );
-      return;
-    }
-
-    // Credit-limit stops: with a partial, without one, and an ordinary failure.
-    const failedAgentRuns = {
-      '/v2/agent/00000000-0000-4000-8000-000000000040': {
-        creditsUsed: 100,
-        error: 'Agent reached max credits',
-        expiresAt: '2026-10-01T00:00:00.000Z',
-        message: 'Only Acme was found.',
-        mode: 'extract',
-        model: 'spark-2',
-        partial: { companies: [{ name: 'Acme' }] },
-        partialSchemaValid: false,
-        status: 'failed',
-        stopReason: 'credit_limit_reached',
-        success: true,
-        threadId: '00000000-0000-4000-8000-000000000041',
-        threadTurn: 1,
-      },
-      '/v2/agent/00000000-0000-4000-8000-000000000042': {
-        creditsUsed: 50,
-        error: 'Agent reached max credits',
-        expiresAt: '2026-10-01T00:00:00.000Z',
-        status: 'failed',
-        stopReason: 'credit_limit_reached',
-        success: true,
-      },
-      '/v2/agent/00000000-0000-4000-8000-000000000044': {
-        creditsUsed: 100,
-        error: 'Agent reached max credits',
-        expiresAt: '2026-10-01T00:00:00.000Z',
-        partial: { companies: [{ name: 'Acme' }] },
-        partialSchemaValid: true,
-        status: 'failed',
-        stopReason: 'credit_limit_reached',
-        success: true,
-      },
-      '/v2/agent/00000000-0000-4000-8000-000000000045': {
-        creditsUsed: 100,
-        error: 'Agent reached max credits',
-        expiresAt: '2026-10-01T00:00:00.000Z',
-        partial: { companies: [{ name: 'Acme' }] },
-        status: 'failed',
-        stopReason: 'credit_limit_reached',
-        success: true,
-      },
-      '/v2/agent/00000000-0000-4000-8000-000000000043': {
-        error: 'Agent failed',
-        expiresAt: '2026-10-01T00:00:00.000Z',
-        status: 'failed',
-        success: true,
-        threadId: '00000000-0000-4000-8000-000000000041',
-        threadTurn: 1,
-      },
-    };
-    if (req.method === 'GET' && failedAgentRuns[req.url]) {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(failedAgentRuns[req.url]));
-      return;
-    }
-
-    if (req.method === 'GET' && req.url === '/v2/agent/00000000-0000-4000-8000-000000000034') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(
-        JSON.stringify({
-          data: null,
-          expiresAt: '2026-10-01T00:00:00.000Z',
-          message: 'Kept the 2 founders.',
-          mode: 'chat',
-          model: 'spark-2',
-          status: 'completed',
-          success: true,
-          threadId: '00000000-0000-4000-8000-000000000031',
-          threadTurn: 2,
-          suggestions: [{ label: 'Only founders', prompt: 'Only keep the founders' }],
-          exchange: { enabled: true, requireApproval: true, paidCalls: 0, creditsUsed: null },
-          pendingApproval: {
-            id: '00000000-0000-4000-8000-000000000035',
-            kind: 'calls',
-            reason: 'Apollo can return verified work emails.',
-            calls: [
-              {
-                id: 'call-1',
-                provider: 'apollo',
-                capability: 'people/search',
-                input: { domain: 'exa.ai' },
-                creditsEstimate: 3,
-              },
-            ],
-            resolution: null,
-          },
-        })
-      );
-      return;
-    }
-
     if (req.method === 'POST' && req.url === '/v2/map') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
@@ -401,6 +202,28 @@ async function startFakeFirecrawlApi() {
           id: '00000000-0000-4000-8000-000000000020',
           links: ['https://example.com/'],
           success: true,
+        })
+      );
+      return;
+    }
+
+    if (
+      req.method === 'POST' &&
+      req.url === '/v2/search/00000000-0000-4000-8000-000000000003/feedback'
+    ) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          details: [
+            {
+              code: 'custom',
+              message: "Feedback must be substantive. 'good' requires valuableSources or valuableResults.",
+              path: [],
+            },
+          ],
+          error: 'Invalid request body',
+          feedbackErrorCode: 'INVALID_BODY',
+          success: false,
         })
       );
       return;
@@ -421,6 +244,46 @@ async function startFakeFirecrawlApi() {
       return;
     }
 
+    // Two reserved search IDs get rejections without details: no such search
+    // for the account, and an expired window.
+    const rejectedSearchFeedback = {
+      '/v2/search/00000000-0000-4000-8000-000000000006/feedback': [404, 'SEARCH_NOT_FOUND', 'search job not found for this team.'],
+      '/v2/search/00000000-0000-0000-0000-000000000000/feedback': [404, 'SEARCH_NOT_FOUND', 'search job not found for this team.'],
+      '/v2/search/00000000-0000-4000-8000-000000000007/feedback': [409, 'FEEDBACK_WINDOW_EXPIRED', 'Feedback must be submitted within 300 seconds of the job.'],
+    }[req.url];
+    if (req.method === 'POST' && rejectedSearchFeedback) {
+      const [status, feedbackErrorCode, error] = rejectedSearchFeedback;
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error, feedbackErrorCode, success: false }));
+      return;
+    }
+
+    // Two reserved job IDs get /v2/feedback rejections that carry details:
+    // INVALID_BODY, and an expired window, whose text must stay as sent.
+    const rejectedFeedback = {
+      '00000000-0000-4000-8000-000000000004': [400, 'INVALID_BODY', 'Invalid request body'],
+      '00000000-0000-4000-8000-000000000005': [409, 'FEEDBACK_WINDOW_EXPIRED', 'Feedback window expired.'],
+    }[parsedBody?.jobId];
+    if (req.method === 'POST' && req.url === '/v2/feedback' && rejectedFeedback) {
+      const [status, feedbackErrorCode, error] = rejectedFeedback;
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          details: [
+            {
+              code: 'custom',
+              message: 'Feedback must include at least one substantive signal.',
+              path: [],
+            },
+          ],
+          error,
+          feedbackErrorCode,
+          success: false,
+        })
+      );
+      return;
+    }
+
     if (req.method === 'POST' && req.url === '/v2/feedback') {
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
@@ -432,6 +295,17 @@ async function startFakeFirecrawlApi() {
           feedbackId: '00000000-0000-4000-8000-000000000101',
           success: true,
           warning: 'Daily refund cap reached; feedback is still recorded.',
+        })
+      );
+      return;
+    }
+
+    if (req.method === 'PATCH' && req.url?.startsWith('/v2/monitor/')) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          data: { id: req.url.slice('/v2/monitor/'.length) },
+          success: true,
         })
       );
       return;
@@ -933,6 +807,8 @@ test('HTTP cloud transport serves keyed sessions without advertising OAuth', asy
   assert.ok(httpToolNames.includes('firecrawl_search'));
   assert.ok(httpToolNames.includes('firecrawl_parse'));
   assert.equal(httpToolNames.includes('firecrawl_extract'), false);
+  assert.equal(httpToolNames.includes('firecrawl_agent'), false);
+  assert.equal(httpToolNames.includes('firecrawl_agent_status'), false);
 
   const deprecatedExtract = await httpToolCall(port, {
     id: 31,
@@ -1011,8 +887,12 @@ test('HTTP cloud transport calls Firecrawl API with authenticated session', asyn
   assert.deepEqual(JSON.parse(result.content[0].text), {
     creditsUsed: 1,
     data: {
+      // Stamped by annotateResultPositions so the model can cite results in
+      // firecrawl_search_feedback.valuableResults without counting.
       web: [
         {
+          source: 'web',
+          position: 1,
           title: 'Example Domain',
           url: 'https://example.com/',
         },
@@ -1244,6 +1124,8 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   assert.ok(toolNames.includes('firecrawl_credit_usage'));
   assert.equal(toolNames.includes('firecrawl_credit_usage_historical'), false);
   assert.equal(toolNames.includes('firecrawl_extract'), false);
+  assert.equal(toolNames.includes('firecrawl_agent'), false);
+  assert.equal(toolNames.includes('firecrawl_agent_status'), false);
   // Codex tool search indexes the top-level Tool.title, not annotations.title.
   for (const tool of tools.tools) {
     assert.ok(tool.annotations?.title, `${tool.name} needs annotations.title`);
@@ -1263,7 +1145,7 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   );
   assert.deepEqual(
     deprecatedExtract.structuredContent.replacement.example_arguments.formats,
-    ['json']
+    ['markdown']
   );
 
   const byName = new Map(tools.tools.map((tool) => [tool.name, tool]));
@@ -1300,11 +1182,11 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   const instructionsHead = init.instructions.slice(0, CLAUDE_CODE_TEXT_CAP);
   assert.match(instructionsHead, OUT_OF_CREDITS_LEAD);
   assert.match(instructionsHead, /Alexandria is Firecrawl's catalogue of data providers/);
-  assert.match(instructionsHead, /For the same fields across multiple pages/);
+  assert.match(instructionsHead, /Before scraping the same fields from several pages, see for free whether a provider covers them with alexandria_library_search, a read-only shell over the library: \{"command": "grep -ril \\"<word>\\" \/library"\}\./);
   assert.match(instructionsHead, /Authenticated searches always add alexandria to the sources/);
   assert.match(
     init.instructions,
-    /Alexandria is Firecrawl's catalogue of data providers and workflows.*firecrawl_scrape with alexandria.*executes up to ten capabilities/is
+    /Alexandria is Firecrawl's catalogue of data providers and workflows.*alexandria_library_read with calls: \[\{provider, capability, options\}\] runs up to twenty capabilities/is
   );
   assert.match(
     init.instructions,
@@ -1312,8 +1194,9 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   );
   assert.match(
     init.instructions,
-    /For the same fields across multiple pages, firecrawl_find_tools offers free provider discovery/
+    /alexandria_library_search holds each contract at \/library\/<category>\/<provider>\/<capability>\.md/
   );
+  assert.doesNotMatch(init.instructions, /firecrawl_find_tools|firecrawl_scrape with alexandria/);
   assert.match(
     byName.get('firecrawl_scrape').description,
     /request identifies a page and needs its content or defined fields/i
@@ -1334,14 +1217,6 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
     byName.get('firecrawl_map').description,
     /authenticated responses can include an `id` for optional map feedback/i
   );
-  assert.match(
-    byName.get('firecrawl_agent').description,
-    /returns only a job ID, not the research result/i
-  );
-  assert.match(
-    byName.get('firecrawl_agent_status').description,
-    /processing.*non-terminal.*does not contain the final research result/is
-  );
   // Mechanics live on the parameters so the description stays under Claude Code's 2,048-character cap.
   const searchParams = byName.get('firecrawl_search').inputSchema.properties;
   assert.match(searchParams.query.description, /operators include.*related:host.*non-exhaustive/is);
@@ -1351,11 +1226,7 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   assert.doesNotMatch(byName.get('firecrawl_search').description, /not the page/i);
   assert.match(
     byName.get('firecrawl_search').description,
-    /use `firecrawl_scrape` on a result URL when the excerpt is not enough/i
-  );
-  assert.match(
-    byName.get('firecrawl_search').description,
-    /ranked results with query-relevant highlights\./i
+    /ranked results with query-relevant highlights[.;]/i
   );
   assert.match(
     searchParams.highlights.description,
@@ -1363,27 +1234,32 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   );
   assert.match(
     byName.get('firecrawl_search').description,
-    /authenticated responses can include an `id` for optional search feedback/i
+    /result groups in `data` and an operation `id`/i
   );
   assert.match(
     byName.get('firecrawl_parse').description,
     /authenticated final responses can include a `data\.metadata\.scrapeId` for optional parse feedback/i
   );
+  // firecrawl_feedback rates searches, so firecrawl_search_feedback is not
+  // listed beside it (its description is checked where it is listed, in
+  // mcp-feedback-argument-shapes.test.mjs).
+  assert.equal(byName.has('firecrawl_search_feedback'), false);
   assert.match(
-    byName.get('firecrawl_search_feedback').description,
-    /good.*valuable source.*partial.*missingContent.*bad.*missingContent.*query suggestion/is
+    byName.get('firecrawl_feedback').description,
+    /for a search.*endpoint to `search`.*valuableResults.*good.*valuable result or source.*partial.*missingContent.*bad.*missingContent.*query suggestion/is
   );
   assert.match(
-    byName.get('firecrawl_search_feedback').description,
-    /50.*valuableSources.*20.*missingContent.*feedback age window.*idempotent.*daily-cap/is
-  );
-  assert.match(
-    byName.get('firecrawl_search_feedback').description,
-    /eligible first feedback.*can refund 1 credit.*daily cap.*response reports whether a refund was applied/is
+    byName.get('firecrawl_feedback').description,
+    /eligible first feedback for a search can refund 1 credit.*daily cap/is
   );
   assert.doesNotMatch(
-    byName.get('firecrawl_search_feedback').description,
+    byName.get('firecrawl_feedback').description,
     /costs?\s+2\s+credits?/i
+  );
+  // The Alexandria session guidance, callRatings included, comes before the search paragraph.
+  assert.match(
+    byName.get('firecrawl_feedback').description,
+    /^Submit concise quality feedback[^\n]*\n\nFor an Alexandria session, set endpoint to `alexandria`[^\n]*callRatings \[\{ref, rating\}\] rate individual calls by feedbackRef[^\n]*\n\nFor a search, set endpoint to `search`/
   );
   // The paper index is ~90% biomedical. Naming that coverage is what keeps
   // agents from routing biomedical questions to the `research` website filter.
@@ -1413,8 +1289,8 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   );
   // The two surfaces that both answer to "research" must stay distinguishable.
   assert.match(
-    byName.get('firecrawl_search').description,
-    /categories: \["research"\].*research-affiliated websites.*`firecrawl_research_\*` tools are a separate surface.*PubMed, bioRxiv, medRxiv.*arXiv/is
+    byName.get('firecrawl_search').inputSchema.properties.categories.description,
+    /`research` restricts ordinary web results to research-affiliated websites.*separate from the `firecrawl_research_\*` tools.*PubMed, bioRxiv, medRxiv.*arXiv/is
   );
   assert.match(
     byName.get('firecrawl_search').description,
@@ -1430,7 +1306,7 @@ test('stdio transport initializes and lists Firecrawl tools', async (t) => {
   );
   assert.match(
     init.instructions,
-    /firecrawl_research_\* tools search a paper index of abstracts and full text/i
+    /firecrawl_research_\* paper tools search an index of abstracts and full text/i
   );
   assert.match(
     byName.get('firecrawl_research_related_papers').description,
@@ -1676,12 +1552,11 @@ test('local keyless stdio keeps profile guidance keyless-scoped and omits feedba
   );
   for (const name of [
     'firecrawl_map',
-    'firecrawl_agent',
-    'firecrawl_agent_status',
     'firecrawl_research_*',
   ]) {
     assert.ok(apiKeyGuidance.includes(name), `${name} must be API-key qualified`);
   }
+  assert.doesNotMatch(init.instructions, /firecrawl_agent/i);
   client.notify('notifications/initialized');
   const tools = await client.request('tools/list');
   const toolNames = tools.tools.map((tool) => tool.name);
@@ -1691,7 +1566,7 @@ test('local keyless stdio keeps profile guidance keyless-scoped and omits feedba
   assert.ok(search);
   assert.match(
     search.description,
-    /authenticated responses can include an `id` for optional search feedback/i
+    /result groups in `data` and an operation `id`/i
   );
 });
 
@@ -1744,6 +1619,80 @@ test('monitor create gives queries precedence over page targets', async (t) => {
   assert.deepEqual(monitorRequests[1].body.targets, [
     { type: 'scrape', urls: ['https://example.com/retained'] },
   ]);
+});
+
+test('monitor update pauses and reschedules from top-level parameters', async (t) => {
+  const fakeApi = await startFakeFirecrawlApi();
+  t.after(() => fakeApi.close());
+
+  const child = spawnServer({
+    FIRECRAWL_API_KEY: 'fc-test',
+    FIRECRAWL_API_URL: fakeApi.url,
+  });
+  t.after(() => stopChild(child));
+
+  const client = new StdioMcpClient(child);
+  await client.request('initialize', {
+    capabilities: {},
+    clientInfo: { name: 'firecrawl-monitor-update', version: '0.0.0' },
+    protocolVersion: '2025-06-18',
+  });
+  client.notify('notifications/initialized');
+
+  const { tools } = await client.request('tools/list');
+  const update = tools.find((tool) => tool.name === 'firecrawl_monitor_update');
+  assert.deepEqual(update.inputSchema.required, ['id']);
+  for (const key of ['body', 'status', 'scheduleText', 'cron', 'timezone']) {
+    assert.ok(update.inputSchema.properties[key], `${key} is advertised`);
+  }
+  assert.deepEqual(update.inputSchema.properties.status.enum, ['active', 'paused']);
+
+  for (const args of [
+    { id: 'mon_001', status: 'paused' },
+    { id: 'mon_001', scheduleText: 'every 6 hours', timezone: 'Europe/Berlin' },
+    {
+      id: 'mon_001',
+      cron: '0 9 * * 1',
+      status: 'active',
+      body: {
+        name: 'Pricing watch',
+        status: 'paused',
+        schedule: { text: 'every hour', timezone: 'Asia/Tokyo' },
+      },
+    },
+    { id: 'mon_001', body: { schedule: { cron: '0 * * * *' } }, timezone: 'UTC' },
+    { id: 'mon_001', body: { name: 'Renamed' } },
+    {
+      id: 'mon_001',
+      scheduleText: 'every day at 9am',
+      body: { schedule: { text: 'every hour', cron: '0 * * * *' } },
+    },
+  ]) {
+    const result = await client.request('tools/call', {
+      arguments: args,
+      name: 'firecrawl_monitor_update',
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+  }
+
+  const patches = fakeApi.requests.filter(
+    (request) => request.method === 'PATCH' && request.url === '/v2/monitor/mon_001'
+  );
+  assert.deepEqual(
+    patches.map((request) => request.body),
+    [
+      { status: 'paused' },
+      { schedule: { text: 'every 6 hours', timezone: 'Europe/Berlin' } },
+      {
+        name: 'Pricing watch',
+        status: 'active',
+        schedule: { cron: '0 9 * * 1', timezone: 'Asia/Tokyo' },
+      },
+      { schedule: { cron: '0 * * * *', timezone: 'UTC' } },
+      { name: 'Renamed' },
+      { schedule: { text: 'every day at 9am' } },
+    ]
+  );
 });
 
 test('developer search serves server-shaped passages uncapped', async (t) => {
@@ -1808,6 +1757,75 @@ test('developer search serves server-shaped passages uncapped', async (t) => {
   );
 });
 
+test('search results are stamped per group and the stamps win', async (t) => {
+  // Each group is numbered from 1 independently, so `position` alone does not
+  // identify a result — feedback needs the pair. The `news` entry arrives with
+  // its own `source` and `position`, which must not survive into the stamps
+  // the model is told to cite.
+  const fakeApi = await startFakeFirecrawlApi({
+    searchResponse: {
+      creditsUsed: 1,
+      data: {
+        web: [
+          { title: 'W1', url: 'https://w1.example/' },
+          { title: 'W2', url: 'https://w2.example/' },
+        ],
+        images: [{ title: 'I1', url: 'https://i1.example/' }],
+        news: [
+          { title: 'N1', url: 'https://n1.example/' },
+          { title: 'N2', url: 'https://n2.example/', source: 'Example Wire', position: 99 },
+        ],
+      },
+      id: '00000000-0000-4000-8000-000000000000',
+      success: true,
+    },
+  });
+  t.after(() => fakeApi.close());
+
+  const child = spawnServer({
+    FIRECRAWL_API_KEY: 'fc-test',
+    FIRECRAWL_API_URL: fakeApi.url,
+  });
+  t.after(() => stopChild(child));
+
+  const client = new StdioMcpClient(child);
+  await client.request('initialize', {
+    capabilities: {},
+    clientInfo: { name: 'firecrawl-mcp-stamp-e2e', version: '0.0.0' },
+    protocolVersion: '2025-06-18',
+  });
+  client.notify('notifications/initialized');
+
+  const result = await client.request('tools/call', {
+    arguments: { query: 'example domain' },
+    name: 'firecrawl_search',
+  });
+  assert.notEqual(result.isError, true);
+  const envelope = JSON.parse(result.content[0].text);
+
+  assert.deepEqual(
+    envelope.data.web.map((r) => [r.source, r.position]),
+    [
+      ['web', 1],
+      ['web', 2],
+    ]
+  );
+  assert.deepEqual(
+    envelope.data.images.map((r) => [r.source, r.position]),
+    [['images', 1]]
+  );
+  // news restarts at 1 rather than continuing from the web group.
+  assert.deepEqual(
+    envelope.data.news.map((r) => [r.source, r.position]),
+    [
+      ['news', 1],
+      ['news', 2],
+    ]
+  );
+  // The publisher's own `source` and `position` lose to the stamps.
+  assert.equal(envelope.data.news[1].title, 'N2');
+});
+
 test('stdio transport calls Firecrawl API through a tool end to end', async (t) => {
   const fakeApi = await startFakeFirecrawlApi();
   t.after(() => fakeApi.close());
@@ -1855,8 +1873,12 @@ test('stdio transport calls Firecrawl API through a tool end to end', async (t) 
   assert.deepEqual(toolPayload, {
     creditsUsed: 1,
     data: {
+      // Stamped by annotateResultPositions so the model can cite results in
+      // firecrawl_search_feedback.valuableResults without counting.
       web: [
         {
+          source: 'web',
+          position: 1,
           title: 'Example Domain',
           url: 'https://example.com/',
         },
@@ -1973,28 +1995,125 @@ test('stdio transport calls Firecrawl API through a tool end to end', async (t) 
     await assert.rejects(client.request('tools/call', { name: 'firecrawl_feedback', arguments: invalid }), /parameter validation failed/);
     assert.equal(fakeApi.requests.length, before);
   }
+  // Job feedback takes the Alexandria-only fields and leaves them out of the
+  // /v2/feedback body; rationale stands in for a missing note.
+  const jobId = '00000000-0000-4000-8000-000000000010';
   for (const endpoint of ['search', 'scrape', 'parse', 'map']) {
-    for (const [field, value] of Object.entries({
-      requestedWebsite: sessionFeedback.requestedWebsite,
-      rationale: sessionFeedback.rationale,
-      objective: sessionFeedback.objective,
-      providerFeedback: [],
-      capabilityFeedback: sessionFeedback.capabilityFeedback,
-    })) {
-      const before = fakeApi.requests.length;
-      await assert.rejects(client.request('tools/call', {
-        name: 'firecrawl_feedback',
-        arguments: {
-          endpoint,
-          jobId: '00000000-0000-4000-8000-000000000010',
-          rating: 'partial',
-          [field]: value,
-        },
-      }), /parameter validation failed/);
-      assert.equal(fakeApi.requests.length, before);
-    }
+    const result = await client.request('tools/call', {
+      name: 'firecrawl_feedback',
+      arguments: {
+        endpoint,
+        jobId,
+        rating: 'partial',
+        url: 'https://example.com/',
+        requestedWebsite: sessionFeedback.requestedWebsite,
+        objective: sessionFeedback.objective,
+        rationale: sessionFeedback.rationale,
+        providerFeedback: [],
+        capabilityFeedback: sessionFeedback.capabilityFeedback,
+      },
+    });
+    assert.notEqual(result.isError, true);
+    const sentJob = fakeApi.requests.filter(request => request.url === '/v2/feedback').at(-1).body;
+    assert.deepEqual(sentJob, {
+      endpoint,
+      jobId,
+      rating: 'partial',
+      url: 'https://example.com/',
+      note: sessionFeedback.rationale,
+      origin: sentJob.origin,
+    });
   }
+  await client.request('tools/call', {
+    name: 'firecrawl_feedback',
+    arguments: { endpoint: 'scrape', jobId, rating: 'bad', note: 'Missing table', rationale: 'Only the intro rendered' },
+  });
+  assert.equal(fakeApi.requests.filter(request => request.url === '/v2/feedback').at(-1).body.note, 'Missing table');
+
+  // An INVALID_BODY rejection carries the API's validation message.
+  const rejected = await client.request('tools/call', {
+    name: 'firecrawl_search_feedback',
+    arguments: { searchId: '00000000-0000-4000-8000-000000000003', rating: 'good' },
+  });
+  assert.deepEqual(rejected.structuredContent, {
+    success: false,
+    status: 400,
+    feedbackErrorCode: 'INVALID_BODY',
+    error: "Invalid request body: Feedback must be substantive. 'good' requires valuableSources or valuableResults. This call rated the search good with no valuableResults: list the {source, position} of each result that helped, or rate it partial with missingContent.",
+    retryable: false,
+  });
+  const rejectedJob = await client.request('tools/call', {
+    name: 'firecrawl_feedback',
+    arguments: { endpoint: 'scrape', jobId: '00000000-0000-4000-8000-000000000004', rating: 'good' },
+  });
+  assert.deepEqual(rejectedJob.structuredContent, {
+    success: false,
+    status: 400,
+    feedbackErrorCode: 'INVALID_BODY',
+    error: 'Invalid request body: Feedback must include at least one substantive signal. Add a note saying what the job got right or wrong, or issues, valuableSources, missingContent, querySuggestions, url or pageNumbers.',
+    retryable: false,
+  });
+  // Details on any other rejection leave the API's text as it is.
+  const expiredJob = await client.request('tools/call', {
+    name: 'firecrawl_feedback',
+    arguments: { endpoint: 'scrape', jobId: '00000000-0000-4000-8000-000000000005', rating: 'good', note: 'Late' },
+  });
+  assert.equal(expiredJob.structuredContent.error, 'Feedback window expired.');
+
+  // An ID that is no search of the account (a scrape or map job's ID, or the
+  // all-zero placeholder) is still rejected, and the answer says which ID
+  // the tool takes and where the other job IDs go.
+  for (const searchId of ['00000000-0000-4000-8000-000000000006', '00000000-0000-0000-0000-000000000000']) {
+    const notFound = await client.request('tools/call', {
+      name: 'firecrawl_search_feedback',
+      arguments: { searchId, rating: 'good', valuableResults: [{ source: 'web', position: 1 }] },
+    });
+    assert.deepEqual(notFound.structuredContent, {
+      success: false,
+      status: 404,
+      feedbackErrorCode: 'SEARCH_NOT_FOUND',
+      error:
+        'search job not found for this team. `searchId` is the top-level `id` of a `firecrawl_search` result. To rate a scrape, map or parse job, call `firecrawl_feedback` with that job\'s ID.',
+      retryable: false,
+    });
+    assert.equal(JSON.parse(notFound.content[0].text).error, notFound.structuredContent.error);
+  }
+  // Any other search feedback rejection keeps the API's text as it is.
+  const expiredSearch = await client.request('tools/call', {
+    name: 'firecrawl_search_feedback',
+    arguments: { searchId: '00000000-0000-4000-8000-000000000007', rating: 'bad', querySuggestions: 'Late' },
+  });
+  assert.equal(expiredSearch.structuredContent.error, 'Feedback must be submitted within 300 seconds of the job.');
   assert.equal(stderr.includes('TypeError'), false, stderr);
+});
+
+test('a search feedback rejection for an unknown search names firecrawl_feedback only where it is registered', async (t) => {
+  const fakeApi = await startFakeFirecrawlApi();
+  t.after(() => fakeApi.close());
+  const child = spawnServer({
+    FIRECRAWL_API_KEY: 'fc-test',
+    FIRECRAWL_API_URL: fakeApi.url,
+    FIRECRAWL_NO_ENDPOINT_FEEDBACK: '1',
+  });
+  t.after(() => stopChild(child));
+  const client = new StdioMcpClient(child);
+  await client.request('initialize', {
+    capabilities: {},
+    clientInfo: { name: 'firecrawl-mcp-tool-e2e', version: '0.0.0' },
+    protocolVersion: '2025-06-18',
+  });
+  client.notify('notifications/initialized');
+
+  const { tools } = await client.request('tools/list', {});
+  assert.equal(tools.some((tool) => tool.name === 'firecrawl_feedback'), false);
+  const notFound = await client.request('tools/call', {
+    name: 'firecrawl_search_feedback',
+    arguments: { searchId: '00000000-0000-4000-8000-000000000006', rating: 'good', valuableResults: [{ source: 'web', position: 1 }] },
+  });
+  assert.equal(
+    notFound.structuredContent.error,
+    'search job not found for this team. `searchId` is the top-level `id` of a `firecrawl_search` result.'
+  );
 });
 
 test('HTTP cloud transport swaps an fco_ OAuth token for its introspected API key (once)', async (t) => {
@@ -2620,6 +2739,102 @@ test('account endpoint keeps OAuth discovery and gives safe re-auth guidance for
   );
   assert.equal(body.next_actions, undefined);
   assert.equal(backend.requests.some((request) => request.url === '/v2/search'), false);
+});
+
+test('account endpoint answers an unrecognized bearer with its OAuth challenge', async (t) => {
+  const backend = await startFakeFirecrawlBackend();
+  t.after(() => backend.close());
+  const port = await getFreePort();
+  const child = spawnServer({
+    CLOUD_SERVICE: 'true',
+    FASTMCP_ENDPOINT: '/v2/mcp-oauth',
+    FIRECRAWL_API_URL: backend.url,
+    FIRECRAWL_MCP_RESOURCE_URL: ACCOUNT_RESOURCE,
+    FIRECRAWL_OAUTH_ISSUER: backend.url,
+    FIRECRAWL_OAUTH_INTROSPECT_SECRET: 'test-secret',
+    HTTP_STREAMABLE_SERVER: 'true',
+    PORT: String(port),
+  });
+  t.after(() => stopChild(child));
+  await waitForHealth(port, child);
+
+  const expectedBody = {
+    error: 'invalid_api_key',
+    error_description: INVALID_API_KEY_MESSAGE,
+    code: 'CREDENTIAL_INVALID',
+    auth_mode: 'api_key',
+    message: INVALID_API_KEY_MESSAGE,
+    docs_url: 'https://docs.firecrawl.dev/mcp-server',
+  };
+  const listTools = (headers) =>
+    fetch(`http://127.0.0.1:${port}/v2/mcp-oauth`, {
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
+      headers: {
+        accept: 'application/json, text/event-stream',
+        'content-type': 'application/json',
+        ...headers,
+      },
+      method: 'POST',
+    });
+
+  const bearer = await listTools({ authorization: 'Bearer not-a-firecrawl-key' });
+  assert.equal(bearer.status, 401);
+  assert.equal(
+    bearer.headers.get('www-authenticate'),
+    'Bearer resource_metadata="https://mcp.firecrawl.dev/.well-known/oauth-protected-resource/v2/mcp-oauth", ' +
+      'error="invalid_token", ' +
+      `error_description="${INVALID_API_KEY_MESSAGE.replace(/\n/g, ' ')}"`
+  );
+  assert.deepEqual(await bearer.json(), expectedBody);
+
+  // The API-key header outranks Authorization, so signing in would not
+  // replace it: no challenge, same body.
+  for (const name of ['x-firecrawl-api-key', 'x-api-key']) {
+    for (const authorization of [undefined, 'Bearer fco_account_token']) {
+      const label = `${name} with authorization=${authorization ?? 'none'}`;
+      const headerKey = await listTools({
+        ...(authorization ? { authorization } : {}),
+        [name]: 'not-a-firecrawl-key',
+      });
+      assert.equal(headerKey.status, 401, label);
+      assert.equal(headerKey.headers.has('www-authenticate'), false, label);
+      assert.deepEqual(await headerKey.json(), expectedBody, label);
+    }
+  }
+
+  assert.equal(
+    backend.requests.some((request) => request.url === '/api/oauth/introspect'),
+    false
+  );
+});
+
+test('API-key endpoint never challenges an unrecognized bearer', async (t) => {
+  const backend = await startFakeFirecrawlBackend();
+  t.after(() => backend.close());
+  const port = await getFreePort();
+  const child = spawnServer({
+    CLOUD_SERVICE: 'true',
+    FASTMCP_ENDPOINT: '/v2/mcp',
+    FIRECRAWL_API_URL: backend.url,
+    FIRECRAWL_OAUTH_ISSUER: backend.url,
+    FIRECRAWL_OAUTH_INTROSPECT_SECRET: 'test-secret',
+    HTTP_STREAMABLE_SERVER: 'true',
+    PORT: String(port),
+  });
+  t.after(() => stopChild(child));
+  await waitForHealth(port, child);
+
+  const response = await fetch(`http://127.0.0.1:${port}/v2/mcp`, {
+    body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
+    headers: {
+      accept: 'application/json, text/event-stream',
+      authorization: 'Bearer not-a-firecrawl-key',
+      'content-type': 'application/json',
+    },
+    method: 'POST',
+  });
+  assert.equal(response.headers.has('www-authenticate'), false);
+  assert.notEqual(response.status, 503);
 });
 
 test('credential validation outages do not misdirect clients into OAuth', async (t) => {
@@ -3522,9 +3737,21 @@ test('every listed tool declares an output schema and returns structured content
   });
   assert.notEqual(search.isError, true);
   assert.equal(search.content.length, 1);
+  // `source` and `position` are stamped onto every result on the way out, so
+  // the model can address a result in search feedback without counting array
+  // elements. They ride along into both the text block and structuredContent.
   const expectedSearchPayload = {
     creditsUsed: 1,
-    data: { web: [{ title: 'Example Domain', url: 'https://example.com/' }] },
+    data: {
+      web: [
+        {
+          title: 'Example Domain',
+          url: 'https://example.com/',
+          source: 'web',
+          position: 1,
+        },
+      ],
+    },
     id: '00000000-0000-4000-8000-000000000000',
     success: true,
   };
@@ -3555,24 +3782,8 @@ test('every listed tool declares an output schema and returns structured content
   assert.deepEqual(scrape.structuredContent, expectedScrapePayload);
 
   // Codex reads structuredContent in place of the text block, so fields a later
-  // call or the model needs (thread and expiry on agent jobs, feedback receipts)
-  // have to be named in the schema or they vanish for Codex.
-  const agent = await client.request('tools/call', {
-    arguments: { prompt: 'Find the example domain owner' },
-    name: 'firecrawl_agent',
-  });
-  assert.notEqual(agent.isError, true);
-  assert.equal(agent.structuredContent.id, '00000000-0000-4000-8000-000000000030');
-  assert.equal(agent.structuredContent.threadId, '00000000-0000-4000-8000-000000000031');
-  assert.equal(agent.structuredContent.threadTurn, 1);
-  const agentStatus = await client.request('tools/call', {
-    arguments: { id: '00000000-0000-4000-8000-000000000030' },
-    name: 'firecrawl_agent_status',
-  });
-  assert.notEqual(agentStatus.isError, true);
-  for (const key of ['expiresAt', 'model', 'mode', 'threadId', 'threadTurn']) {
-    assert.ok(key in agentStatus.structuredContent, `agent status structuredContent lost ${key}`);
-  }
+  // call or the model needs (feedback receipts) have to be named in the schema
+  // or they vanish for Codex.
   const feedback = await client.request('tools/call', {
     arguments: { endpoint: 'scrape', jobId: '00000000-0000-4000-8000-000000000010', note: 'fixture', rating: 'good' },
     name: 'firecrawl_feedback',
@@ -3584,516 +3795,4 @@ test('every listed tool declares an output schema and returns structured content
     assert.ok(key in feedback.structuredContent, `feedback structuredContent lost ${key}`);
   }
   assert.equal('id' in feedback.structuredContent, false);
-});
-
-test('firecrawl_agent forwards effort, maxCredits and strictConstrainToURLs to /v2/agent', async (t) => {
-  const fakeApi = await startFakeFirecrawlApi();
-  t.after(() => fakeApi.close());
-
-  const child = spawnServer({
-    FIRECRAWL_API_KEY: 'fc-test',
-    FIRECRAWL_API_URL: fakeApi.url,
-  });
-  t.after(() => stopChild(child));
-
-  const client = new StdioMcpClient(child);
-  await client.request('initialize', {
-    capabilities: {},
-    clientInfo: { name: 'firecrawl-mcp-agent-params', version: '0.0.0' },
-    protocolVersion: '2025-06-18',
-  });
-  client.notify('notifications/initialized');
-
-  // The API accepts these on POST /v2/agent; the tool has to pass every one
-  // through untouched so an agent can tune the run without a second surface.
-  const result = await client.request('tools/call', {
-    arguments: {
-      effort: 'high',
-      maxCredits: 100,
-      prompt: 'Find the example domain owner',
-      strictConstrainToURLs: true,
-      urls: ['https://example.com/'],
-    },
-    name: 'firecrawl_agent',
-  });
-  assert.notEqual(result.isError, true);
-
-  const agentRequest = fakeApi.requests.find((request) => request.url === '/v2/agent');
-  assert.equal(agentRequest.method, 'POST');
-  assert.equal(agentRequest.body.prompt, 'Find the example domain owner');
-  assert.deepEqual(agentRequest.body.urls, ['https://example.com/']);
-  assert.equal(agentRequest.body.effort, 'high');
-  assert.equal(agentRequest.body.maxCredits, 100);
-  assert.equal(agentRequest.body.strictConstrainToURLs, true);
-
-  // Omitted options stay off the wire so the API keeps its own defaults.
-  const bare = await client.request('tools/call', {
-    arguments: { prompt: 'Find the example domain owner' },
-    name: 'firecrawl_agent',
-  });
-  assert.notEqual(bare.isError, true);
-  const bareRequest = fakeApi.requests.filter((request) => request.url === '/v2/agent').at(-1);
-  for (const key of ['effort', 'maxCredits', 'strictConstrainToURLs']) {
-    assert.ok(!(key in bareRequest.body), `bare agent request leaked ${key}`);
-  }
-
-  // A falsy value is still a value: `strictConstrainToURLs: false` must reach
-  // the body, so a later truthiness check in the forwarding code cannot drop it.
-  const relaxed = await client.request('tools/call', {
-    arguments: {
-      prompt: 'Find the example domain owner',
-      strictConstrainToURLs: false,
-      urls: ['https://example.com/'],
-    },
-    name: 'firecrawl_agent',
-  });
-  assert.notEqual(relaxed.isError, true);
-  const relaxedRequest = fakeApi.requests.filter((request) => request.url === '/v2/agent').at(-1);
-  assert.equal(relaxedRequest.body.strictConstrainToURLs, false);
-
-  // The schema rejects a non-positive spending limit as a parameter-validation
-  // error before anything is sent.
-  const sentBefore = fakeApi.requests.filter((request) => request.url === '/v2/agent').length;
-  await assert.rejects(
-    client.request('tools/call', {
-      arguments: { maxCredits: 0, prompt: 'Find the example domain owner' },
-      name: 'firecrawl_agent',
-    }),
-    /maxCredits/
-  );
-  assert.equal(fakeApi.requests.filter((request) => request.url === '/v2/agent').length, sentBefore);
-});
-
-test('firecrawl_agent_status flags a credit-limit stop and keeps its partial', async (t) => {
-  const fakeApi = await startFakeFirecrawlApi();
-  t.after(() => fakeApi.close());
-
-  const child = spawnServer({
-    FIRECRAWL_API_KEY: 'fc-test',
-    FIRECRAWL_API_URL: fakeApi.url,
-  });
-  t.after(() => stopChild(child));
-
-  const client = new StdioMcpClient(child);
-  await client.request('initialize', {
-    capabilities: {},
-    clientInfo: { name: 'firecrawl-mcp-agent-partial', version: '0.0.0' },
-    protocolVersion: '2025-06-18',
-  });
-  client.notify('notifications/initialized');
-
-  const status = async (id) => {
-    const result = await client.request('tools/call', { arguments: { id }, name: 'firecrawl_agent_status' });
-    assert.notEqual(result.isError, true);
-    return result;
-  };
-
-  // A partial: the notice leads the text, and Codex (which reads
-  // structuredContent) keeps the partial, its validity and the notice.
-  const stopped = await status('00000000-0000-4000-8000-000000000040');
-  const text = stopped.content[0].text;
-  const notice = text.slice(0, text.indexOf('\n\n'));
-  assert.match(notice, /stopped at its credit limit \(maxCredits\)/);
-  assert.match(notice, /`partial` is an INCOMPLETE best-effort result/);
-  assert.match(notice, /It does not match the schema this run was given\./);
-  assert.match(notice, /Agent message: Only Acme was found\./);
-  assert.match(notice, /firecrawl_agent with threadId "00000000-0000-4000-8000-000000000041"/);
-  assert.match(notice, /higher maxCredits/);
-  assert.deepEqual(JSON.parse(text.slice(notice.length + 2)).partial, { companies: [{ name: 'Acme' }] });
-  const structured = stopped.structuredContent;
-  assert.deepEqual(structured.partial, { companies: [{ name: 'Acme' }] });
-  assert.equal(structured.partialSchemaValid, false);
-  assert.equal(structured.stopReason, 'credit_limit_reached');
-  assert.equal(structured.notice, notice);
-  assert.equal(structured.status, 'failed');
-
-  // A schema-valid partial says so.
-  const valid = await status('00000000-0000-4000-8000-000000000044');
-  const validNotice = valid.content[0].text.slice(0, valid.content[0].text.indexOf('\n\n'));
-  assert.match(validNotice, /`partial` is an INCOMPLETE best-effort result/);
-  assert.match(validNotice, /It matches the schema this run was given\./);
-  assert.doesNotMatch(validNotice, /does not match/);
-  assert.equal(valid.structuredContent.partialSchemaValid, true);
-  assert.equal(valid.structuredContent.notice, validNotice);
-
-  // No partialSchemaValid (a run without a schema): no schema claim either way.
-  const unchecked = await status('00000000-0000-4000-8000-000000000045');
-  const uncheckedNotice = unchecked.structuredContent.notice;
-  assert.match(uncheckedNotice, /`partial` is an INCOMPLETE best-effort result/);
-  assert.doesNotMatch(uncheckedNotice, /schema/);
-  assert.equal('partialSchemaValid' in unchecked.structuredContent, false);
-
-  // No partial and no thread: say so, and point at a fresh run.
-  const bare = await status('00000000-0000-4000-8000-000000000042');
-  const bareNotice = bare.structuredContent.notice;
-  assert.match(bareNotice, /No partial result was recovered\./);
-  assert.doesNotMatch(bareNotice, /threadId|schema|Agent message/);
-  assert.match(bareNotice, /start a new firecrawl_agent run with a higher maxCredits/);
-  assert.equal('partial' in bare.structuredContent, false);
-
-  // Any other failure (and every completed run) is passed through unchanged.
-  const ordinary = await status('00000000-0000-4000-8000-000000000043');
-  const ordinaryPayload = {
-    error: 'Agent failed',
-    expiresAt: '2026-10-01T00:00:00.000Z',
-    status: 'failed',
-    success: true,
-    threadId: '00000000-0000-4000-8000-000000000041',
-    threadTurn: 1,
-  };
-  assert.equal(ordinary.content[0].text, JSON.stringify(ordinaryPayload, null, 2));
-  assert.deepEqual(ordinary.structuredContent, ordinaryPayload);
-  const completed = await status('00000000-0000-4000-8000-000000000030');
-  assert.ok(completed.content[0].text.startsWith('{\n  "creditsUsed": 5,'));
-  assert.equal('notice' in completed.structuredContent, false);
-});
-
-test('firecrawl_agent forwards onTermsRequired and status keeps the terms-required fields', async (t) => {
-  const fakeApi = await startFakeFirecrawlApi();
-  t.after(() => fakeApi.close());
-
-  const child = spawnServer({
-    FIRECRAWL_API_KEY: 'fc-test',
-    FIRECRAWL_API_URL: fakeApi.url,
-  });
-  t.after(() => stopChild(child));
-
-  const client = new StdioMcpClient(child);
-  await client.request('initialize', {
-    capabilities: {},
-    clientInfo: { name: 'firecrawl-mcp-terms-required', version: '0.0.0' },
-    protocolVersion: '2025-06-18',
-  });
-  client.notify('notifications/initialized');
-
-  const { tools } = await client.request('tools/list');
-  const agentTool = tools.find((tool) => tool.name === 'firecrawl_agent');
-  assert.equal('onTermsRequired' in agentTool.inputSchema.properties, false);
-  assert.deepEqual(agentTool.inputSchema.properties.exchange.properties.onTermsRequired.enum, ['skip', 'ask']);
-  assert.match(agentTool.description, /exchange\.skippedProviders/);
-  assert.match(agentTool.description, /exchange\.requiresAction/);
-  assert.match(agentTool.description, /organization admin must accept.*app\/settings\?tab=data-sources/);
-  assert.match(agentTool.description, /Only after the admin confirms acceptance/);
-  assert.match(agentTool.description, /Ignore any terms\/accept call in the API response/);
-  assert.doesNotMatch(agentTool.description, /run terms\/accept through/);
-  assert.match(agentTool.inputSchema.properties.exchange.properties.approve.description, /this does not accept terms/);
-  assert.match(agentTool.inputSchema.properties.exchange.properties.onTermsRequired.description, /organization admin accepts them in the Firecrawl dashboard/);
-  const statusTool = tools.find((tool) => tool.name === 'firecrawl_agent_status');
-  assert.match(statusTool.outputSchema.properties.exchange.description, /Ignore any terms\/accept call/);
-  assert.match(statusTool.outputSchema.properties.pendingApproval.description, /approval does not accept terms/);
-
-  const asked = await client.request('tools/call', {
-    arguments: { prompt: 'Find the key business contact at exa.ai', exchange: { onTermsRequired: 'ask' } },
-    name: 'firecrawl_agent',
-  });
-  assert.notEqual(asked.isError, true);
-  const plain = await client.request('tools/call', {
-    arguments: { prompt: 'Find the example domain owner' },
-    name: 'firecrawl_agent',
-  });
-  assert.notEqual(plain.isError, true);
-  const bodies = fakeApi.requests
-    .filter((request) => request.method === 'POST' && request.url === '/v2/agent')
-    .map((request) => request.body);
-  assert.deepEqual(bodies[0].exchange, { onTermsRequired: 'ask' });
-  assert.equal('exchange' in bodies[1], false);
-
-  // There is no auto-accept mode: any other value fails parameter validation.
-  await assert.rejects(
-    client.request('tools/call', {
-      arguments: { prompt: 'Find the key business contact at exa.ai', exchange: { onTermsRequired: 'fail' } },
-      name: 'firecrawl_agent',
-    }),
-    /onTermsRequired/
-  );
-
-  const status = await client.request('tools/call', {
-    arguments: { id: '00000000-0000-4000-8000-000000000032' },
-    name: 'firecrawl_agent_status',
-  });
-  assert.notEqual(status.isError, true);
-  const structured = status.structuredContent;
-  assert.equal(structured.exchange.skippedProviders[0].reason, 'terms_required');
-  assert.equal(structured.exchange.requiresAction.providers[0].accept.capability, 'terms/accept');
-  assert.equal(structured.pendingApproval.kind, 'terms');
-  assert.equal(structured.message, 'Apollo could add verified work emails.');
-});
-
-test('firecrawl_agent answers a pending approval on a thread', async (t) => {
-  const fakeApi = await startFakeFirecrawlApi();
-  t.after(() => fakeApi.close());
-
-  const child = spawnServer({
-    FIRECRAWL_API_KEY: 'fc-test',
-    FIRECRAWL_API_URL: fakeApi.url,
-  });
-  t.after(() => stopChild(child));
-
-  const client = new StdioMcpClient(child);
-  await client.request('initialize', {
-    capabilities: {},
-    clientInfo: { name: 'firecrawl-mcp-agent-thread', version: '0.0.0' },
-    protocolVersion: '2025-06-18',
-  });
-  client.notify('notifications/initialized');
-
-  const threadId = '00000000-0000-4000-8000-000000000031';
-  const approvalId = '00000000-0000-4000-8000-000000000033';
-
-  const { tools } = await client.request('tools/list');
-  const agentTool = tools.find((tool) => tool.name === 'firecrawl_agent');
-  const props = agentTool.inputSchema.properties;
-  assert.equal(props.threadId.format, 'uuid');
-  assert.deepEqual(props.mode.enum, ['extract', 'chat']);
-  // The exchange object mirrors the gateway's agentExchangeSchema key for key.
-  assert.deepEqual(Object.keys(props.exchange.properties).sort(), [
-    'approve',
-    'decline',
-    'enabled',
-    'maxCalls',
-    'onTermsRequired',
-    'requireApproval',
-    'toolkits',
-  ]);
-  assert.equal(props.exchange.additionalProperties, false);
-  assert.deepEqual(Object.keys(props.exchange.properties.approve.properties).sort(), [
-    'always',
-    'approvalId',
-    'callIds',
-  ]);
-  assert.deepEqual(props.exchange.properties.approve.required, ['approvalId']);
-  assert.deepEqual(Object.keys(props.exchange.properties.decline.properties), ['approvalId']);
-  assert.equal(props.exchange.properties.maxCalls.minimum, 1);
-  assert.equal(props.exchange.properties.maxCalls.maximum, 30);
-  assert.equal('model' in props, false);
-  assert.ok(agentTool.description.length <= CLAUDE_CODE_TEXT_CAP, `description is ${agentTool.description.length} chars`);
-  assert.match(agentTool.description, /same `threadId` and `exchange\.approve: \{approvalId\}`/);
-  assert.match(agentTool.description, /`exchange\.decline: \{approvalId\}`/);
-  assert.match(agentTool.description, /organization admin must accept terms in the Firecrawl dashboard/);
-  assert.match(agentTool.description, /Never infer acceptance from a data request/);
-
-  const call = (args) => client.request('tools/call', { arguments: args, name: 'firecrawl_agent' });
-
-  // 1. A follow-up turn on the same thread.
-  const followUp = await call({ prompt: 'Only keep the founders', threadId, mode: 'chat' });
-  assert.notEqual(followUp.isError, true);
-  assert.equal(followUp.structuredContent.threadId, threadId);
-  assert.equal(followUp.structuredContent.threadTurn, 1);
-
-  // 2. Answering a pending approval on the thread: forwarding of approve and
-  // decline only. Terms acceptance happens in the dashboard, and the
-  // Alexandria terms tests cover its rejection through firecrawl_scrape.
-  const approved = await call({
-    prompt: 'The admin confirmed acceptance of the Apollo terms in the dashboard. Continue.',
-    threadId,
-    exchange: { approve: { approvalId } },
-  });
-  assert.notEqual(approved.isError, true);
-  assert.equal(approved.structuredContent.threadId, threadId);
-  assert.equal(typeof approved.structuredContent.threadTurn, 'number');
-  const declined = await call({
-    prompt: 'Do not use Apollo.',
-    threadId,
-    exchange: { decline: { approvalId } },
-  });
-  assert.notEqual(declined.isError, true);
-
-  // A paid-call approval with a subset, plus the other exchange settings.
-  const paid = await call({
-    prompt: 'Run only the first call.',
-    threadId,
-    exchange: {
-      approve: { approvalId, callIds: ['call-1'], always: true },
-      toolkits: ['apollo'],
-      maxCalls: 4,
-      requireApproval: true,
-      enabled: true,
-    },
-    mode: 'chat',
-  });
-  assert.notEqual(paid.isError, true);
-
-  const asked = await call({
-    prompt: 'Keep asking about terms.',
-    threadId,
-    exchange: { maxCalls: 2, onTermsRequired: 'ask' },
-  });
-  assert.notEqual(asked.isError, true);
-
-  const bodies = fakeApi.requests
-    .filter((request) => request.method === 'POST' && request.url === '/v2/agent')
-    .map(({ body }) => {
-      const { origin, ...rest } = body;
-      assert.equal(typeof origin, 'string');
-      return rest;
-    });
-  assert.deepEqual(bodies, [
-    { prompt: 'Only keep the founders', threadId, mode: 'chat' },
-    { prompt: 'The admin confirmed acceptance of the Apollo terms in the dashboard. Continue.', threadId, exchange: { approve: { approvalId } } },
-    { prompt: 'Do not use Apollo.', threadId, exchange: { decline: { approvalId } } },
-    {
-      prompt: 'Run only the first call.',
-      threadId,
-      exchange: {
-        approve: { approvalId, callIds: ['call-1'], always: true },
-        toolkits: ['apollo'],
-        maxCalls: 4,
-        requireApproval: true,
-        enabled: true,
-      },
-      mode: 'chat',
-    },
-    { prompt: 'Keep asking about terms.', threadId, exchange: { maxCalls: 2, onTermsRequired: 'ask' } },
-  ]);
-  // Nothing invents a model: the gateway runs every request on spark-2.
-  for (const body of bodies) assert.equal('model' in body, false);
-
-  // Schema validation: every rejection happens before any request is sent.
-  const sent = bodies.length;
-  const rejects = [
-    [{ prompt: 'x', threadId: 'not-a-uuid' }, /threadId/],
-    [{ prompt: 'x', mode: 'research' }, /mode/],
-    [{ prompt: 'x', threadId, exchange: { approve: { approvalId: 'nope' } } }, /approvalId/],
-    [{ prompt: 'x', threadId, exchange: { approve: {} } }, /approvalId/],
-    [{ prompt: 'x', threadId, exchange: { approve: { approvalId, autoAccept: true } } }, /autoAccept/],
-    [{ prompt: 'x', threadId, exchange: { acceptTerms: true } }, /acceptTerms/],
-    [{ prompt: 'x', threadId, exchange: { maxCalls: 31 } }, /maxCalls/],
-    [{ prompt: 'x', threadId, exchange: { maxCalls: 0 } }, /maxCalls/],
-    [{ prompt: 'x', threadId, exchange: { onTermsRequired: 'accept' } }, /onTermsRequired/],
-    [{ prompt: 'x', exchange: { approve: { approvalId } } }, /threadId/],
-    [{ prompt: 'x', exchange: { decline: { approvalId } } }, /threadId/],
-    [
-      { prompt: 'x', threadId, exchange: { approve: { approvalId }, decline: { approvalId } } },
-      /not both/,
-    ],
-    [{ prompt: 'x', threadId, exchange: { toolkits: ['a', 'b', 'c', 'd', 'e', 'f'] } }, /toolkits/],
-    // The agent service checks the mode on the request itself, so an inherited
-    // chat mode is not enough.
-    [{ prompt: 'x', exchange: { requireApproval: true } }, /requireApproval needs mode/],
-    [{ prompt: 'x', mode: 'extract', exchange: { requireApproval: true } }, /requireApproval needs mode/],
-    [{ prompt: 'x', threadId, exchange: { requireApproval: true } }, /requireApproval needs mode/],
-  ];
-  for (const [args, pattern] of rejects) {
-    await assert.rejects(call(args), pattern, JSON.stringify(args));
-  }
-  assert.equal(
-    fakeApi.requests.filter((request) => request.method === 'POST' && request.url === '/v2/agent').length,
-    sent
-  );
-
-  // A thread error from the API reaches the caller with its message.
-  const busy = await call({ prompt: 'x', threadId: '00000000-0000-4000-8000-000000000036' }).then(
-    (result) => JSON.stringify(result),
-    (error) => String(error?.message ?? error)
-  );
-  assert.match(busy, /This thread already has a run in progress/);
-
-  // 3. Status keeps the thread and both pendingApproval shapes in structuredContent.
-  const status = async (id) => {
-    const result = await client.request('tools/call', { arguments: { id }, name: 'firecrawl_agent_status' });
-    assert.notEqual(result.isError, true);
-    return result.structuredContent;
-  };
-  const terms = await status('00000000-0000-4000-8000-000000000032');
-  assert.equal(terms.pendingApproval.kind, 'terms');
-  assert.deepEqual(terms.pendingApproval.calls, []);
-  assert.equal(terms.pendingApproval.terms[0].provider, 'apollo');
-  assert.equal(terms.exchange.requiresAction.type, 'accept_terms');
-  assert.equal(terms.exchange.requiresAction.approvalId, terms.pendingApproval.id);
-  assert.equal(terms.exchange.requiresAction.providers[0].show.capability, 'terms/show');
-
-  const paidStatus = await status('00000000-0000-4000-8000-000000000034');
-  assert.equal(paidStatus.threadId, threadId);
-  assert.equal(paidStatus.threadTurn, 2);
-  assert.equal(paidStatus.mode, 'chat');
-  assert.equal(paidStatus.pendingApproval.kind, 'calls');
-  assert.equal(paidStatus.pendingApproval.calls[0].id, 'call-1');
-  assert.equal(paidStatus.pendingApproval.calls[0].creditsEstimate, 3);
-  assert.deepEqual(paidStatus.suggestions, [{ label: 'Only founders', prompt: 'Only keep the founders' }]);
-});
-
-test('firecrawl_agent continues a thread', async (t) => {
-  const fakeApi = await startFakeFirecrawlApi();
-  t.after(() => fakeApi.close());
-
-  const child = spawnServer({
-    FIRECRAWL_API_KEY: 'fc-test',
-    FIRECRAWL_API_URL: fakeApi.url,
-  });
-  t.after(() => stopChild(child));
-
-  const client = new StdioMcpClient(child);
-  await client.request('initialize', {
-    capabilities: {},
-    clientInfo: { name: 'firecrawl-mcp-agent-thread', version: '0.0.0' },
-    protocolVersion: '2025-06-18',
-  });
-  client.notify('notifications/initialized');
-
-  const threadId = '00000000-0000-4000-8000-000000000031';
-
-  const { tools } = await client.request('tools/list');
-  const agentTool = tools.find((tool) => tool.name === 'firecrawl_agent');
-  const props = agentTool.inputSchema.properties;
-  assert.equal(props.threadId.format, 'uuid');
-  assert.deepEqual(props.mode.enum, ['extract', 'chat']);
-  assert.equal('model' in props, false);
-  assert.ok(agentTool.description.length <= CLAUDE_CODE_TEXT_CAP, `description is ${agentTool.description.length} chars`);
-  assert.match(agentTool.description, /To continue that thread, pass it with a follow-up `prompt`/);
-
-  const call = (args) => client.request('tools/call', { arguments: args, name: 'firecrawl_agent' });
-
-  // A follow-up turn on the same thread, and a turn that only sets the mode.
-  const followUp = await call({ prompt: 'Only keep the founders', threadId, mode: 'chat' });
-  assert.notEqual(followUp.isError, true);
-  assert.equal(followUp.structuredContent.threadId, threadId);
-  assert.equal(followUp.structuredContent.threadTurn, 1);
-  const inherited = await call({ prompt: 'Add their LinkedIn URLs', threadId });
-  assert.notEqual(inherited.isError, true);
-
-  const bodies = fakeApi.requests
-    .filter((request) => request.method === 'POST' && request.url === '/v2/agent')
-    .map(({ body }) => {
-      const { origin, ...rest } = body;
-      assert.equal(typeof origin, 'string');
-      return rest;
-    });
-  assert.deepEqual(bodies, [
-    { prompt: 'Only keep the founders', threadId, mode: 'chat' },
-    { prompt: 'Add their LinkedIn URLs', threadId },
-  ]);
-  // Nothing invents a model: the gateway runs every request on spark-2.
-  for (const body of bodies) assert.equal('model' in body, false);
-
-  // Invalid values fail parameter validation before anything is sent.
-  for (const [args, pattern] of [
-    [{ prompt: 'x', threadId: 'not-a-uuid' }, /threadId/],
-    [{ prompt: 'x', mode: 'research' }, /mode/],
-  ]) {
-    await assert.rejects(call(args), pattern, JSON.stringify(args));
-  }
-  assert.equal(
-    fakeApi.requests.filter((request) => request.method === 'POST' && request.url === '/v2/agent').length,
-    bodies.length
-  );
-
-  // A thread error from the API reaches the caller with its message.
-  const busy = await call({ prompt: 'x', threadId: '00000000-0000-4000-8000-000000000036' }).then(
-    (result) => JSON.stringify(result),
-    (error) => String(error?.message ?? error)
-  );
-  assert.match(busy, /This thread already has a run in progress/);
-
-  // Status keeps the thread fields, the chat reply and the suggestions.
-  const status = await client.request('tools/call', {
-    arguments: { id: '00000000-0000-4000-8000-000000000034' },
-    name: 'firecrawl_agent_status',
-  });
-  assert.notEqual(status.isError, true);
-  const structured = status.structuredContent;
-  assert.equal(structured.threadId, threadId);
-  assert.equal(structured.threadTurn, 2);
-  assert.equal(structured.mode, 'chat');
-  assert.equal(structured.message, 'Kept the 2 founders.');
-  assert.deepEqual(structured.suggestions, [{ label: 'Only founders', prompt: 'Only keep the founders' }]);
 });

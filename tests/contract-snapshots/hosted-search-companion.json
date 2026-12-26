@@ -6,7 +6,7 @@
         "logging": {},
         "completions": {}
       },
-      "instructions": "Authenticated search combines web results, semantic tool summaries and domain matches. Use sources: [\"alexandria\"] for semantic tools only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. Tool matches describe available structured-data capabilities, not executed data. toolDetail: \"compact\" (default) returns only provider, capability and description; \"summary\" adds metadata; \"full\" includes their input and output contracts. firecrawl_scrape with an alexandria body executes a selected capability; firecrawl_find_tools provides catalogue browsing and full contracts. Firecrawl provides web, developer, government, and research search, and executes catalogued Alexandria data providers. Use firecrawl_search to find relevant results across the web and specialized indexes; authenticated searches also return matching Alexandria providers in data.tools. firecrawl_find_tools provides catalogue browsing and provider contracts; firecrawl_scrape with an alexandria body executes a selected capability; firecrawl_scrape with a url retrieves one supplied page. For a programming question, firecrawl_developer_search searches indexed public repositories, GitHub issues, merged pull requests, READMEs, and code documentation and returns the matched passages, and skills: \"only\" narrows it to agent-skill files; firecrawl_search with categories: [\"developer\"] reaches the same index beside ordinary web results, returning the hits in the web group rather than as passages and offering no skills filter. For a legal or regulatory question, firecrawl_gov_search searches primary law and regulatory material from US federal, state, and local government sources: statutes, regulations, codes, court opinions, and other government publications; firecrawl_search with categories: [\"gov\"] reaches the same sources in the web group and cannot be combined with other categories. For a biomedical, life-science, clinical, or arXiv literature question, the firecrawl_research_* tools search the paper index, while categories: [\"research\"] on firecrawl_search filters ordinary web results to research-affiliated websites. Use the firecrawl_research_* tools to search academic and research literature, expand from anchor papers via the citation graph, and read full-text passages from a specific paper. Search and discovery tools are read-only and return ranked results. Billing: web, developer, and research search are billed per request; government search is free; Alexandria discovery (firecrawl_search with sources [\"alexandria\"] alone, and firecrawl_find_tools) is free; firecrawl_scrape is billed, as a page retrieval in url mode or per executed capability in alexandria mode (pass includeCosts to firecrawl_find_tools to see prices).",
+      "instructions": "Authenticated search combines web results, semantic tool summaries and domain matches. Use sources: [\"alexandria\"] for semantic tools only. Authenticated searches always add alexandria to the sources, so sources: [\"web\"] also returns providers; domainTools: false turns off website-matched tools only. On an authenticated session, tool matches describe available structured-data capabilities, not executed data. toolDetail: \"compact\" (default) returns only provider, capability and description; \"summary\" adds metadata; \"full\" includes their input and output contracts. alexandria_library_read runs a selected capability; alexandria_library_search explores the whole library and reads full contracts. Firecrawl provides web, developer, government, and research search, and executes catalogued Alexandria data providers. Use firecrawl_search to find relevant results across the web and specialized indexes; authenticated searches also return matching Alexandria providers in data.tools. alexandria_library_search {\"command\": \"<shell command>\"} explores the Alexandria library and reads provider contracts, and alexandria_library_read runs selected capabilities; firecrawl_scrape with a url retrieves one supplied page. For a programming question, firecrawl_developer_search searches indexed public repositories, GitHub issues, merged pull requests, READMEs, and code documentation and returns the matched passages, and skills: \"only\" narrows it to agent-skill files; firecrawl_search with categories: [\"developer\"] reaches the same index beside ordinary web results, returning the hits in the web group rather than as passages and offering no skills filter. For a legal or regulatory question, firecrawl_gov_search searches primary law and regulatory material from US federal, state, and local government sources: statutes, regulations, codes, court opinions, and other government publications; firecrawl_search with categories: [\"gov\"] reaches the same sources in the web group and cannot be combined with other categories. For a biomedical, life-science, clinical, or arXiv literature question, the firecrawl_research_* tools search the paper index, while categories: [\"research\"] on firecrawl_search filters ordinary web results to research-affiliated websites. Use the firecrawl_research_* tools to search academic and research literature, expand from anchor papers via the citation graph, and read full-text passages from a specific paper. Search and discovery tools are read-only and return ranked results. Billing: web, developer, and research search are billed per request; government search is free; Alexandria discovery (firecrawl_search with sources [\"alexandria\"] alone, and alexandria_library_search) is free; alexandria_library_read is billed per executed capability, and firecrawl_scrape as a page retrieval.",
       "protocolVersion": "2025-06-18",
       "serverInfo": {
         "name": "firecrawl-fastmcp",
@@ -14,15 +14,19 @@
       }
     },
     "tools": [
-      "firecrawl_research_search_papers@35766df64334",
-      "firecrawl_research_inspect_paper@a6f87b19e613",
-      "firecrawl_research_related_papers@0eb420b8cf8d",
-      "firecrawl_research_read_paper@b0cd84d8908a",
-      "firecrawl_developer_search@e9810e540216",
-      "firecrawl_gov_search@b020bd420f91",
-      "firecrawl_search@96903afee503",
-      "firecrawl_find_tools@c6c4aa217920",
-      "firecrawl_scrape@4d495c7d2b51"
+      "alexandria_library_search@075f67209680",
+      "alexandria_library_read@b3f6f7c22bdf",
+      "firecrawl_research_search_papers@a8002448b154",
+      "firecrawl_research_inspect_paper@fd92f04c5c95",
+      "firecrawl_research_related_papers@035d0773873c",
+      "firecrawl_research_read_paper@1c1801357da9",
+      "firecrawl_developer_search@b4171f0e2429",
+      "firecrawl_gov_search@847b09f4e171",
+      "people_company_search@effa99040026",
+      "people_company_enrich@fa1668a63c21",
+      "jobs_search@33b24db1c4c6",
+      "firecrawl_search@fc376583885f",
+      "firecrawl_scrape@2625a61452f8"
     ]
   },
   "unauthenticated": {

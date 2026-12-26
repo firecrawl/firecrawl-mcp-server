@@ -8,12 +8,12 @@
  * so the helpers here attach the structured payload without touching the text
  * a tool already returned: existing clients keep reading the exact same string.
  *
- * Two fastmcp behaviours shape the schemas below.
+ * Two server behaviours (src/mcp/runtime.ts) shape the schemas below.
  *
- * 1. fastmcp advertises an output schema through `strictJsonSchema`, which
+ * 1. The server advertises an output schema through `strictJsonSchema`, which
  *    sets `additionalProperties: false` on every object it emits. A schema
  *    therefore has to name each top-level key the tool can return.
- * 2. fastmcp validates `structuredContent` against the schema and keeps the
+ * 2. The server validates `structuredContent` against the schema and keeps the
  *    parsed value, so a key the schema does not name is dropped from the
  *    structured payload. The text block still carries the whole response.
  *
@@ -26,7 +26,8 @@
  */
 
 import { z } from 'zod';
-import type { ContentResult } from 'fastmcp';
+import type { ContentResult } from './mcp/runtime.js';
+import { ALEXANDRIA_ENRICH_ROUTING, SKILLS_ROOT } from './alexandria.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -87,6 +88,7 @@ const warning = str('Non-fatal warning about the result.');
 /** Keys every Alexandria-capable response can carry (see `alexandriaOutput`). */
 const alexandriaEnvelope = {
   requestId: str('Identifier of this Alexandria execution.'),
+  retryable: bool('Whether resending the same request can succeed; set when the API refused before any provider ran.'),
   scrape_id: str('Identifier of the underlying scrape.'),
   receipt: unknown('Billing receipt for the execution.'),
   creditsCost: num('Credits this call consumed.'),
@@ -100,6 +102,7 @@ const alexandriaEnvelope = {
   message: str('Guidance that accompanies the result.'),
   nextTool: unknown('A follow-up tool call (`{name, arguments}`) that continues or inspects this result.'),
   feedbackTool: unknown('Pointer to the feedback tool for reporting how this result served the task.'),
+  feedbackRefs: unknown('Retained results only: `[{provider, capability, feedbackRef}]` per call; pass a ref in `callRatings` of the feedback tool to rate that call.'),
 };
 
 // --- src/index.ts tools -----------------------------------------------------
@@ -112,8 +115,11 @@ export const scrapeOutputSchema = z
     rawHtml: str('Unprocessed HTML of the page.'),
     summary: str('Summary of the page content.'),
     links: unknown('Links found on the page.'),
+    linksWithText: unknown('Links with their anchor text, when `linksOptions.includeText` is true.'),
     screenshot: unknown('Screenshot of the page.'),
     images: unknown('Images found on the page.'),
+    emails: unknown('Email addresses extracted from the page.'),
+    phoneNumbers: unknown('Phone numbers extracted from the page.'),
     audio: unknown('Audio extracted from the page.'),
     video: unknown('Video extracted from the page.'),
     answer: str('Targeted answer to the question that was asked of the page.'),
@@ -123,6 +129,8 @@ export const scrapeOutputSchema = z
     product: unknown('Product data extracted from the page.'),
     menu: unknown('Menu data extracted from the page.'),
     json: unknown('Structured data matching the requested JSON schema or prompt.'),
+    parsed: unknown('Structured data extracted by deterministic CSS `parse` rules.'),
+    network: unknown('Captured browser network responses matching `networkOptions.urls`.'),
     attributes: unknown('Values collected by the requested attribute selectors.'),
     actions: unknown('Results of the browser actions that ran during the scrape.'),
     changeTracking: unknown('Change-tracking comparison against the previous scrape.'),
@@ -138,6 +146,29 @@ export const scrapeOutputSchema = z
   })
   .describe('A scraped document, or the Alexandria execution envelope when `alexandria` was passed.');
 
+export const alexandriaReadOutputSchema = z
+  .object({
+    success,
+    error,
+    data: unknown('One result per call, in the same order, in `data.alexandria`, each with `data`, `records`, or an `error` with a code.'),
+    ...alexandriaEnvelope,
+  })
+  .describe('The results of the Alexandria capabilities that ran, or a pointer to them when they were retained.');
+
+export const libraryOutputSchema = z
+  .object({
+    stdout: str("The command's standard output, cut at the output limit."),
+    stderr: str("The command's standard error, including a notice when stdout was cut."),
+    exitCode: num("The command's exit code; grep exits 1 when nothing matched."),
+    truncated: bool('True when stdout was cut; narrow the command.'),
+    catalogueVersion: str('Opaque fingerprint of the library files; compare for equality to detect changes.'),
+    success,
+    error,
+    requestId: alexandriaEnvelope.requestId,
+    message: alexandriaEnvelope.message,
+  })
+  .describe('The output of one shell command over the Alexandria library.');
+
 export const mapOutputSchema = z
   .object({
     links: unknown('URLs discovered under the website.'),
@@ -151,15 +182,20 @@ export const mapOutputSchema = z
 export const searchOutputSchema = z
   .object({
     success,
-    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`.'),
+    data: unknown('Ranked results grouped by source, such as `web`, `news`, `images`, and `alexandria`. Each result carries its `source` and a 1-indexed `position` within that group; pass those pairs as `valuableResults` in search feedback.'),
     error,
     warning,
-    id: str('Search identifier, for optional `firecrawl_search_feedback`.'),
+    id: str('Search identifier, for optional search feedback.'),
     creditsUsed: num('Credits this search consumed.'),
-    tools: unknown('Domain-matched Alexandria tools for the results.'),
+    tools: unknown('Domain-matched Alexandria tools for the results. ' + ALEXANDRIA_ENRICH_ROUTING),
     nextTool: unknown('A follow-up tool call that continues this search.'),
     feedbackTool: unknown('Pointer to the feedback tool for this search.'),
   })
+  .describe('Ranked search results grouped by source.');
+
+/** The full surface's search output, which also carries the hint for creator rows. */
+export const fullSearchOutputSchema = searchOutputSchema
+  .extend({ creatorHint: str('For a session in the creator rollout, when data.web holds rows with category "creator": how to remix them and, where search feedback is on, rate them.') })
   .describe('Ranked search results grouped by source.');
 
 export const findToolsOutputSchema = z
@@ -170,6 +206,15 @@ export const findToolsOutputSchema = z
     ...alexandriaEnvelope,
   })
   .describe('One page of the Alexandria catalogue: categories, providers, tools, or one contract.');
+
+export const saveSkillOutputSchema = z
+  .object({
+    success,
+    data: unknown(`The saved skill in \`data.alexandria[0].data\`: id (team:<slug>, owned by the caller's team), skill (its version, enabled, discoverable and authors), warnings, \`path\` (its SKILL.md under ${SKILLS_ROOT}) and a \`nextTool\` that reads it.`),
+    error,
+    ...alexandriaEnvelope,
+  })
+  .describe('A team skill as saved.');
 
 export const feedbackOutputSchema = z
   .object({
@@ -187,6 +232,8 @@ export const feedbackOutputSchema = z
     websiteCapReached: bool("Alexandria only: whether this website's daily refund cap is reached; feedback about other websites can still refund."),
     alreadySubmitted: bool('Whether feedback for this job was already recorded.'),
     warning,
+    rejectedTokens: num('Alexandria only: how many call tokens failed verification (expired, other team, or invalid).'),
+    note: str('Details about parts of the submission that were ignored.'),
     data: unknown('Payload returned with the accepted feedback.'),
     raw: str('Response body when it was not JSON.'),
   })
@@ -209,47 +256,6 @@ export const crawlOutputSchema = z
   })
   .describe('Crawl job state and the documents collected so far.');
 
-export const agentOutputSchema = z
-  .object({
-    success,
-    error,
-    id: str('Agent job identifier, for `firecrawl_agent_status`.'),
-    status: str('Job state at submission time.'),
-    threadId: str('Research thread this job belongs to.'),
-    threadTurn: num('Turn number of this job within its thread.'),
-  })
-  .describe('The queued research job. The result is read with `firecrawl_agent_status`.');
-
-export const agentStatusOutputSchema = z
-  .object({
-    success,
-    error,
-    id: str('Agent job identifier.'),
-    status: str('Job state: `processing` is non-terminal; `completed` and `failed` are terminal.'),
-    progress: unknown('Progress information for a running job.'),
-    data: unknown('Research result, present once the job has completed.'),
-    partial: unknown('Incomplete best-effort result of a `failed` run; never a completed answer.'),
-    partialSchemaValid: bool('Whether `partial` matches the requested schema, when one was supplied.'),
-    stopReason: str('Why a `failed` run stopped early; `credit_limit_reached` means it hit maxCredits.'),
-    notice: str('Set when the run stopped at its credit limit: what that means and how to continue.'),
-    creditsUsed: num('Credits the job consumed.'),
-    sources: unknown('Sources the agent read.'),
-    expiresAt: str('When the job result expires and can no longer be read.'),
-    model: str('Agent model that ran the job.'),
-    mode: str('Agent mode the job ran in.'),
-    threadId: str('Research thread this job belongs to.'),
-    threadTurn: num('Turn number of this job within its thread.'),
-    message: unknown('The agent\'s reply; in chat mode, the short answer to a follow-up.'),
-    suggestions: unknown('Follow-ups the agent offers; send one as the prompt of the next turn with this threadId.'),
-    exchange: unknown(
-      'What the job did with Alexandria providers: onTermsRequired, paidCalls, creditsUsed, skippedProviders (gated providers that would have helped), and requiresAction (approvalId and provider requirements). Read terms with terms/show. Ignore any terms/accept call in this API payload: an organization admin accepts terms in the Firecrawl dashboard, then confirms before the thread resumes with exchange.approve: {approvalId}.'
-    ),
-    pendingApproval: unknown(
-      'Set when the job ended waiting on the caller. Answer it by calling firecrawl_agent with this threadId and exchange.approve or exchange.decline carrying its id. kind "terms" lists providers whose data terms need acceptance by an organization admin in the Firecrawl dashboard; approve only after the admin confirms, and approval does not accept terms. Otherwise calls lists paid calls waiting for approval.'
-    ),
-  })
-  .describe('Progress or final result of a research agent job.');
-
 export const interactOutputSchema = z
   .object({
     success,
@@ -262,8 +268,9 @@ export const interactOutputSchema = z
     stderr: str('Standard error of the executed code.'),
     exitCode: num('Exit status of the executed code.'),
     data: unknown('Payload returned by the interaction.'),
-    sessionUrl: str('URL for viewing the live session.'),
-    liveUrl: str('URL for viewing the live session.'),
+    sessionId: str('Browser session behind this scrape.'),
+    liveViewUrl: str('Read-only live view of the browser session.'),
+    interactiveLiveViewUrl: str('Live view the user can use to control the browser session.'),
   })
   .describe('Result of a browser interaction, with the session identifier to continue or stop it.');
 
@@ -383,10 +390,12 @@ const paperSchema = z.looseObject({
   ids: unknown('Source identifiers by namespace, such as `arxiv`, `doi`, or `pmid`.'),
   title: str('Paper title.'),
   abstract: str('Paper abstract.'),
-  authors: unknown('Authors, as a comma-joined string or as `{name, affiliation}` entries.'),
+  passage: str('Body passage that best matches the query, present only for papers with licensed full text.'),
+  fullTextLicensed: bool('Whether this paper\'s full text is licensed for serving via firecrawl_research_read_paper.'),
+  authors: unknown('Authors, as a list of names or a comma-joined string.'),
   categories: z.array(z.string()).nullable().optional().describe('Paper categories, such as `cs.LG`.'),
-  createdDate: str('Date the paper was first indexed or published.'),
-  updateDate: str('Date the paper was last updated.'),
+  createdDate: str('Date the paper was first indexed or published (`YYYY-MM-DD`).'),
+  updateDate: str('Date the paper was last updated (`YYYY-MM-DD`).'),
 });
 
 export const researchSearchOutputSchema = z
@@ -397,7 +406,8 @@ export const researchSearchOutputSchema = z
 
 export const researchPaperOutputSchema = z
   .object({
-    paper: paperSchema.optional().describe('Canonical metadata for the requested paper, absent when it was not found.'),
+    // A direct object property is advertised closed, unlike the array items above, so it is parsed closed too.
+    paper: z.object(paperSchema.shape).optional().describe('Canonical metadata for the requested paper, absent when it was not found.'),
   })
   .describe('Canonical metadata for one paper.');
 
@@ -413,9 +423,90 @@ export const researchReadOutputSchema = z
   .object({
     passages: z
       .array(z.looseObject({ text: str('Passage text.') }))
-      .describe('In-body passages relevant to the question; empty when no full text is indexed.'),
+      .describe('In-body passages relevant to the question; empty when full text is not licensed or not indexed.'),
+    fullText: str('Full-text availability status: `indexed`, `not_licensed`, or `not_indexed`.'),
+    paper: z
+      .object(paperSchema.shape)
+      .optional()
+      .describe('Canonical metadata and served abstract for the paper, when returned by the backend.'),
+    text: str('Reading-order article body page, returned only when `includeText` is true or `offset` is set.'),
+    textOffset: num('Chunk offset where `text` starts.'),
+    textNextOffset: num('Next `offset` to pass to read the following page of `text`; absent on the last page.'),
+    textSource: str('Source of the indexed full text (`pmc`, `publisher`, `biorxiv`, `medrxiv`, or `arxiv`).'),
+    textVersion: str('Version of the indexed full text, such as a PMC version or preprint version.'),
   })
-  .describe('Full-text passages from one paper.');
+  .describe('Full-text passages and optional reading-order text from one paper, with full-text availability status.');
+
+const proteinStatementSchema = z.looseObject({
+  text: str('The statement as UniProt writes it: a location term, a note, or a function description.'),
+  note: bool('True for the free-text note of a location comment.'),
+  molecule: str('The isoform or chain the statement applies to, when UniProt names one.'),
+  topology: str('Membrane topology, on location statements.'),
+  orientation: str('Membrane orientation, on location statements.'),
+  evidence: z
+    .array(
+      z.looseObject({
+        kind: str('`experimental`, `large_scale_experimental`, `author_statement`, `curator_inference`, `by_similarity`, `sequence_analysis`, `imported`, or `untagged`. Only the two experimental kinds are measurements.'),
+        eco: str('Evidence and Conclusion Ontology code, such as `ECO:0000269`.'),
+        paperId: str('Cited paper, such as `pmid:27974379`; accepted by the inspect and read paper tools.'),
+        fromProtein: str('Accession of the related entry a `by_similarity` statement was inferred from.'),
+      })
+    )
+    .nullable()
+    .optional()
+    .describe('What supports the statement, in UniProt order.'),
+});
+
+const proteinCandidateFields = {
+  accession: str('Primary UniProt accession.'),
+  entryName: str('UniProt entry name, such as `KPCB_HUMAN`.'),
+  gene: str('Primary gene name, when UniProt gives one.'),
+  name: str('Recommended full protein name.'),
+  organism: unknown('`{taxonId, scientificName, commonName}` of the source organism.'),
+  matchedBy: str('What the input matched: `accession`, `secondary_accession`, `entry_name`, `gene`, `synonym`, or `name`.'),
+};
+
+export const researchProteinOutputSchema = z
+  .object({
+    success,
+    release: str('UniProt release the answer was read from, such as `2026_04`.'),
+    match: str('`found`, `ambiguous`, or `not_found`.'),
+    // Advertised closed like every direct object property, so it is parsed
+    // closed too: a field the API adds later is dropped here instead of
+    // failing a client that validates against the advertised schema.
+    protein: z
+      .object({
+        ...proteinCandidateFields,
+        synonyms: z.array(z.string()).nullable().optional().describe('Gene synonyms.'),
+        url: str('UniProt entry page.'),
+        subcellularLocation: z.array(proteinStatementSchema).nullable().optional().describe('Curated subcellular location statements.'),
+        function: z.array(proteinStatementSchema).nullable().optional().describe('Curated function statements.'),
+        goCellularComponent: z
+          .array(
+            z.looseObject({
+              id: str('GO term ID, such as `GO:0005759`.'),
+              term: str('GO term name.'),
+              code: str('GO evidence code, such as `IDA`.'),
+              assignedBy: str('Database that assigned the term.'),
+              paperIds: z.array(z.string()).nullable().optional().describe('Papers cited for the term. Empty when none is loaded for it; only GO terms of human entries have paper IDs.'),
+            })
+          )
+          .nullable()
+          .optional()
+          .describe('GO cellular-component terms with experimental evidence codes.'),
+        paperIds: z.array(z.string()).nullable().optional().describe('Every paper ID cited above, deduplicated.'),
+      })
+      .optional()
+      .describe('The entry, when `match` is `found`.'),
+    candidates: z
+      .array(z.looseObject(proteinCandidateFields))
+      .nullable()
+      .optional()
+      .describe('Up to ten entries the input could name, when `match` is `ambiguous`; look one up by its accession.'),
+    candidateCount: num('Total number of candidate entries, when `match` is `ambiguous`.'),
+    notice: str('Attribution and license of the UniProt data.'),
+  })
+  .describe('The curated UniProtKB/Swiss-Prot annotation of one protein, the candidates for an ambiguous name, or no match.');
 
 export const developerSearchOutputSchema = z
   .object({
@@ -447,6 +538,7 @@ export const govSearchOutputSchema = z
         })
       )
       .describe('Ranked results, in the order the text block lists them.'),
+    warning,
   })
   .describe('Ranked Government Index results with their matched snippets.');
 
@@ -467,3 +559,64 @@ export const creditUsageOutputSchema = z
     notice: str('Present when the requested split or daily periods are not available yet; the periods are then calendar-month figures.'),
   })
   .describe('The team credit balance, or historical credit consumption by period.');
+
+// --- src/job-runs.ts tools --------------------------------------------------
+
+export function withBatchNotice(schema: z.ZodObject) {
+  const extended = schema.extend({
+    notice: str('How to retrieve omitted batch results, when applicable.'),
+  });
+  return schema.description ? extended.describe(schema.description) : extended;
+}
+
+export const jobCreateOutputSchema = z
+  .object({
+    success,
+    error,
+    job: unknown('Created opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
+    ops: unknown('Per-operation receipts and statuses when initial `ops` were supplied.'),
+    data: unknown('Drop-in operation results when initial `ops` ran synchronously.'),
+    export: unknown('Generated export artifact when `export` was requested alongside synchronous initial `ops`.'),
+  })
+  .describe('Created Firecrawl job handle and optional initial operation results.');
+
+export const jobRunOutputSchema = z
+  .object({
+    success,
+    error,
+    job: unknown('Opaque job handle summary with `id`, `status`, `concurrencyLimit`, `counts`, `byTag`, `pricing`, and `estimate` (ETA when queued/running).'),
+    ops: unknown('Per-operation receipts and statuses for the submitted batch.'),
+    data: unknown('Drop-in operation results when `async` is false.'),
+    export: unknown('Generated export artifact when `export` was requested alongside synchronous ops.'),
+  })
+  .describe('Result of enqueuing or executing operations inside a Firecrawl job.');
+
+export const jobStatusOutputSchema = z
+  .object({
+    success,
+    error,
+    job: unknown('Opaque job summary (including `concurrencyLimit` and `estimate` while queued/running) when inspecting one job by `jobId`.'),
+    jobs: unknown('Recent job summaries when listing team jobs without a `jobId`.'),
+    ops: unknown('Job operations (filtered by `tag` and paginated via `offset`/`limit` when provided).'),
+    pagination: unknown('Pagination metadata (`offset`, `limit`, `total`, `hasMore`, `nextOffset`) when inspecting a job.'),
+    exports: unknown('Export artifacts attached to the job, each with `downloadPath` and optional signed `downloadUrl`.'),
+  })
+  .describe('Job status and results for one job, or a list of recent jobs.');
+
+export const jobCancelOutputSchema = z
+  .object({
+    success,
+    error,
+    cancelledOps: num('Number of queued operations that were cancelled. Operations already running finish normally.'),
+    job: unknown('Updated job summary with `id`, `status`, `counts`, and `pricing`.'),
+  })
+  .describe('Result of cancelling the queued operations of a Firecrawl job.');
+
+export const jobExportOutputSchema = z
+  .object({
+    success,
+    error,
+    export: unknown('Export artifact metadata (`id`, `format`, `filename`, `bytes`, `rowCount`, `downloadPath`, optional signed `downloadUrl`, and optional inline `content`).'),
+    job: unknown('Updated job summary.'),
+  })
+  .describe('Generated Firecrawl job export metadata and optional inline content.');

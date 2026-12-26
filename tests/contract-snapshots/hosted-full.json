@@ -7,7 +7,7 @@
           "logging": {},
           "completions": {}
         },
-        "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page and can return JSON matching a supplied schema. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for paper-index and repository research, and firecrawl_find_tools as the progressive Alexandria catalogue lookup alongside the Alexandria options of firecrawl_search and firecrawl_scrape for catalogued data providers.",
+        "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.",
         "protocolVersion": "2025-06-18",
         "serverInfo": {
           "name": "firecrawl-fastmcp",
@@ -15,34 +15,47 @@
         }
       },
       "tools": [
-        "firecrawl_scrape@1eb5e578ec04",
-        "firecrawl_map@7d8108e2e8e7",
-        "firecrawl_search@292a4deea1d7",
-        "firecrawl_find_tools@c6c4aa217920",
-        "firecrawl_search_feedback@3d7d2ef79f89",
-        "firecrawl_feedback@1336142abfd3",
-        "firecrawl_crawl@c4ede2eb32b6",
-        "firecrawl_check_crawl_status@723e60af703e",
-        "firecrawl_agent@f794dfd2e454",
-        "firecrawl_agent_status@6c6e5f971f8e",
-        "firecrawl_interact@9b215cde7142",
-        "firecrawl_interact_stop@142b4e713cfa",
-        "firecrawl_parse@1acaf77898b6",
-        "firecrawl_monitor_create@d90db499e9da",
-        "firecrawl_monitor_list@341234ca0b9f",
-        "firecrawl_monitor_get@fc9fcdd39233",
-        "firecrawl_monitor_update@55bcae1714b8",
-        "firecrawl_monitor_delete@db129f3ce91c",
-        "firecrawl_monitor_run@1129dbdaa964",
-        "firecrawl_monitor_checks@a2ea52047456",
-        "firecrawl_monitor_check@64a3313cba8d",
-        "firecrawl_research_search_papers@35766df64334",
-        "firecrawl_research_inspect_paper@a6f87b19e613",
-        "firecrawl_research_related_papers@0eb420b8cf8d",
-        "firecrawl_research_read_paper@b0cd84d8908a",
-        "firecrawl_developer_search@e9810e540216",
-        "firecrawl_gov_search@b020bd420f91",
-        "firecrawl_credit_usage@5b79f64c3f82"
+        "firecrawl_scrape@a396e3a09978",
+        "firecrawl_map@ae737748a26d",
+        "firecrawl_search@b863be6235ce",
+        "alexandria_library_search@075f67209680",
+        "alexandria_library_read@362969eb2da9",
+        "firecrawl_save_skill@233ef6fb6655",
+        "firecrawl_feedback@9e211568c486",
+        "firecrawl_crawl@e606902cf1f2",
+        "firecrawl_check_crawl_status@0bb816a2b782",
+        "firecrawl_interact@0a6c96326396",
+        "firecrawl_interact_stop@d0800f0198c4",
+        "firecrawl_parse@8eb51c124117",
+        "firecrawl_monitor_create@eb3e5e94d0aa",
+        "firecrawl_monitor_list@fc40c32668a1",
+        "firecrawl_monitor_get@6ef5bca10de0",
+        "firecrawl_monitor_update@44cea9ead232",
+        "firecrawl_monitor_delete@14ea584d8bdd",
+        "firecrawl_monitor_run@a83d4aa3c22d",
+        "firecrawl_monitor_checks@95a80831d1a1",
+        "firecrawl_monitor_check@b604d5efe0ea",
+        "firecrawl_batch_create@9003cb5d51e4",
+        "firecrawl_batch_run@abcd99dbb146",
+        "firecrawl_job_run@eb29bf54c5d3",
+        "firecrawl_batch_status@b1862c5c3049",
+        "firecrawl_job_status@c990b2b143e5",
+        "firecrawl_batch_export@e31282865255",
+        "firecrawl_job_export@fd84c49fe7f1",
+        "firecrawl_batch_cancel@8e1c39263ffc",
+        "firecrawl_job_cancel@fe82ea9c158f",
+        "firecrawl_research_search_papers@a8002448b154",
+        "firecrawl_research_inspect_paper@fd92f04c5c95",
+        "firecrawl_research_related_papers@035d0773873c",
+        "firecrawl_research_read_paper@1c1801357da9",
+        "firecrawl_research_lookup_protein@a281d82ccaf4",
+        "firecrawl_developer_search@b4171f0e2429",
+        "firecrawl_gov_search@847b09f4e171",
+        "people_company_search@effa99040026",
+        "people_company_enrich@fa1668a63c21",
+        "jobs_search@33b24db1c4c6",
+        "shopping_search@8bce1fae5a15",
+        "firecrawl_credit_usage@f487e70dc483"
       ]
     },
     "invalidCredential": {
@@ -52,7 +65,7 @@
           "logging": {},
           "completions": {}
         },
-        "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page and can return JSON matching a supplied schema. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_agent and firecrawl_agent_status for multi-source research that returns structured data when the URLs are not known, firecrawl_research_* for paper-index and repository research, and firecrawl_find_tools as the progressive Alexandria catalogue lookup alongside the Alexandria options of firecrawl_search and firecrawl_scrape for catalogued data providers.",
+        "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.",
         "protocolVersion": "2025-06-18",
         "serverInfo": {
           "name": "firecrawl-fastmcp",
@@ -60,9 +73,9 @@
         }
       },
       "tools": [
-        "firecrawl_scrape@1eb5e578ec04",
-        "firecrawl_search@292a4deea1d7",
-        "firecrawl_parse@1acaf77898b6"
+        "firecrawl_scrape@a396e3a09978",
+        "firecrawl_search@b863be6235ce",
+        "firecrawl_parse@8eb51c124117"
       ]
     }
   },
@@ -79,27 +92,20 @@
       "content": [
         {
           "type": "text",
-          "text": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"json\"] and jsonOptions containing the prompt and schema. When the URLs are not known or the data spans several sites, use firecrawl_agent for multi-source research."
+          "text": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_search and firecrawl_scrape."
         }
       ],
       "structuredContent": {
         "code": "DEPRECATED_TOOL",
-        "message": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"json\"] and jsonOptions containing the prompt and schema. When the URLs are not known or the data spans several sites, use firecrawl_agent for multi-source research.",
+        "message": "firecrawl_extract is deprecated and unavailable through MCP. For structured data from a known page, call firecrawl_scrape once per URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself. When the URLs are not known or the data spans several sites, use firecrawl_search and firecrawl_scrape.",
         "replacement": {
           "name": "firecrawl_scrape",
-          "instructions": "Call once per known URL. Set formats to [\"json\"] and pass the extraction prompt and JSON schema in jsonOptions.",
+          "instructions": "Call once per known URL with formats: [\"markdown\"] and extract the requested fields from the returned content yourself.",
           "example_arguments": {
             "url": "https://example.com/page",
             "formats": [
-              "json"
-            ],
-            "jsonOptions": {
-              "prompt": "Extract the requested fields from this page.",
-              "schema": {
-                "type": "object",
-                "properties": {}
-              }
-            }
+              "markdown"
+            ]
           }
         },
         "docs_url": "https://docs.firecrawl.dev/developer-guides/usage-guides/choosing-the-data-extractor"

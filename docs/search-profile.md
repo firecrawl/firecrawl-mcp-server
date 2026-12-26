@@ -20,7 +20,7 @@ within the hour.
 
 ## Tool contract
 
-The search surface exposes exactly these nine tools and nothing else:
+The search surface exposes exactly these thirteen tools and nothing else:
 
 | Tool | Purpose |
 | --- | --- |
@@ -31,21 +31,26 @@ The search surface exposes exactly these nine tools and nothing else:
 | `firecrawl_research_inspect_paper` | Canonical metadata for one paper |
 | `firecrawl_research_related_papers` | Citation-graph expansion from anchor papers |
 | `firecrawl_research_read_paper` | Full-text passages from one paper |
-| `firecrawl_find_tools` | Browse the Alexandria catalogue and read provider contracts (free) |
-| `firecrawl_scrape` | Execute an Alexandria capability with an `alexandria` body, or retrieve one supplied URL (billed) |
+| `alexandria_library_search` | Explore the Alexandria library and read provider contracts with shell commands (free) |
+| `alexandria_library_read` | Execute Alexandria provider capabilities, up to twenty per call (billed) |
+| `firecrawl_scrape` | Retrieve one supplied URL (billed); also accepts an unlisted `alexandria` body for backward compatibility |
+| `people_company_search` | Find people or companies through Alexandria's search waterfall over its B2B data providers (billed) |
+| `people_company_enrich` | Look up and enrich known people or companies, including contact details (billed) |
+| `jobs_search` | Find job postings, read a posting by URL and tell whether it is still open, or list a company's open roles (billed) |
 
 Registration on this instance is filtered against that allowlist, so any tool
 outside the set, including map, crawl, extract, agent, interact, parse,
-monitor, and the feedback tools, is never registered, except for one
-deprecated name kept for backward compatibility and described below.
-`tools/list` reflects only these nine tools.
+monitor, and the feedback tools, is never registered, except for backward-compatible
+unlisted names described below.
+`tools/list` reflects only these thirteen tools.
 
-One additional name, the deprecated `firecrawl_research_search_github`, is
-also registered on this instance but hidden from `tools/list`; a `tools/call`
-for it returns a `DEPRECATED_TOOL` payload pointing callers at
-`firecrawl_developer_search`, so cached sessions that predate its removal
-still get a meaningful response instead of an unknown-tool error. Calling any
-other name not in the nine-tool set returns an unknown-tool error.
+Two additional legacy names are registered on this instance but hidden from
+`tools/list`: `firecrawl_find_tools` still answers catalogue calls for older
+clients, and the deprecated `firecrawl_research_search_github` returns a
+`DEPRECATED_TOOL` payload pointing callers at `firecrawl_developer_search`, so
+cached sessions that predate its removal still get a meaningful response instead
+of an unknown-tool error. Calling any other name outside the allowlist returns
+an unknown-tool error.
 
 `firecrawl_developer_search` queries `/v2/search/developer` and returns the
 matched passages; `firecrawl_search` with `categories: ["developer"]` reaches the
@@ -69,17 +74,26 @@ no request from this surface can ask the API to fetch third-party page content.
 The schema and body construction enforce this directly, and contract tests guard
 the behavior. No runtime filter is involved.
 
-`firecrawl_scrape` on this surface is the same tool as on the full surface
-(URL retrieval or Alexandria execution), registered with a description that
-names only tools this surface exposes. `firecrawl_find_tools` is registered the
-same way. Alexandria results on this surface carry no `feedbackTool` pointer,
-since `firecrawl_feedback` is not registered here.
+`firecrawl_scrape` on this surface retrieves a URL (and still accepts an
+unlisted `alexandria` body for backward compatibility), and is registered with a
+description that names only tools this surface exposes. Alexandria results on
+this surface carry no `feedbackTool` pointer, since `firecrawl_feedback` is not
+registered here.
+
+Like the full surface, this surface lists `alexandria_library_search` and
+`alexandria_library_read`, its `firecrawl_scrape` lists a URL only, and
+`firecrawl_find_tools` is unlisted (both earlier forms still answer the calls
+they used to). Execution follow-up calls (`nextTool` for retained results and
+`terms/show`) are addressed to `alexandria_library_read`, while direct calls to
+the unlisted `firecrawl_find_tools` still return `nextTool` links addressed to
+`firecrawl_find_tools` for catalogue navigation.
 
 `firecrawl_scrape` is read-only here (`readOnlyHint: true`): the surface runs in
 hosted safe mode, so it takes no browser `actions`, and a named `profile` loads
 saved browser state without saving changes to it. Provider terms can be read
-with the nested `terms/show` capability. As on the full surface, an organization
-admin accepts them in the dashboard: `firecrawl_scrape` refuses every other
+with the nested `terms/show` capability through `alexandria_library_read` (or
+`firecrawl_scrape` with an `alexandria` body). As on the full surface, an
+organization admin accepts them in the dashboard: both tools refuse every other
 `terms/*` capability, and terms errors link to `requiresAction.url` or
 https://www.firecrawl.dev/app/settings?tab=data-sources.
 
@@ -92,9 +106,9 @@ Discovery costs no credits and requires an authenticated team with Alexandria
 access; keyless sessions get an explanatory error before any request.
 
 Search requires a query and does not accept catalogue browse mode; use
-`firecrawl_find_tools` to browse the catalogue or read a full contract, and
-`firecrawl_scrape` with `alexandria` to execute a capability. Both are part of
-the nine-tool surface.
+`alexandria_library_search` to browse the library or read a full contract, and
+`alexandria_library_read` to execute a capability. Both are part of the
+thirteen-tool surface.
 
 ## OAuth
 
@@ -134,7 +148,7 @@ proxy routes or the authorization server allowlist.
 
 ## Tests
 
-`tests/mcp-search-profile.test.mjs` asserts the nine-tool contract, unknown-tool
+`tests/mcp-search-profile.test.mjs` asserts the thirteen-tool contract, unknown-tool
 rejection, `scrapeOptions` rejection, the clean outbound body, authenticated
 `tools/list`, the path-scoped metadata document, audience acceptance/rejection,
 and that the full surface is unaffected. It runs in CI via `pnpm test`.

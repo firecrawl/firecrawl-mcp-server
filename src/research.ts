@@ -1,7 +1,7 @@
 /**
  * Firecrawl Research tools (experimental).
  *
- * Thin MCP wrappers over the `/v2/search/research/*` paper endpoints.
+ * Thin MCP wrappers over the `/v2/search/research/*` paper and protein endpoints.
  *
  * Calls the endpoints directly through the SDK's HTTP layer (auth + retries)
  * via `client.http.get(...)`, mirroring how the search tool reaches
@@ -10,11 +10,13 @@
  */
 
 import { z } from 'zod';
-import { type ContentResult, type FastMCP, UserError } from 'fastmcp';
+import { type ContentResult, type McpRuntime, UserError } from './mcp/runtime.js';
 import { originHeaders, requestOrigin } from './origin';
+import { type IndexRefusalContext, relayIndexRefusal } from './tool-helpers';
 import {
   deprecatedToolOutputSchema,
   researchPaperOutputSchema,
+  researchProteinOutputSchema,
   researchReadOutputSchema,
   researchRelatedOutputSchema,
   researchSearchOutputSchema,
@@ -44,6 +46,10 @@ type GetClient = (session?: SessionData) => unknown;
 
 const BASE = '/v2/search/research';
 
+function researchRefusal(tool: string): IndexRefusalContext {
+  return { tool, subject: 'Research Index request', noun: 'request' };
+}
+
 /** Append a value (or repeated array values) to a URLSearchParams instance. */
 function appendParam(
   params: URLSearchParams,
@@ -67,14 +73,13 @@ function withQuery(path: string, params: URLSearchParams): string {
 
 // --- result formatting (ported from research-index-front/src/agent_eval.ts) ---
 
-// Max authors to print per paper (with affiliations); the rest collapse to a
-// "+N more" tail so a large collaboration doesn't flood the context.
+// Max authors to print per paper; the rest collapse to a tail so a large
+// collaboration doesn't flood the context.
 const MAX_AUTHORS = 15;
 // Cap each abstract so a page of hits stays within the MCP output-token limit.
 const MAX_ABSTRACT_CHARS = 600;
-// Per-affiliation char cap — keeps one long org string (e.g. a full multi-dept
-// university address) from bloating the authors line.
-const MAX_AFFIL_CHARS = 60;
+// Cap the matched body passage on the same budget.
+const MAX_PASSAGE_CHARS = 1000;
 // Hard ceiling on the whole authors line, as a final guard.
 const MAX_AUTHORS_LINE_CHARS = 400;
 
@@ -84,12 +89,25 @@ interface PaperHit {
   ids?: Record<string, string[]>;
   title?: string;
   abstract?: string;
-  // Search/metadata responses give a comma-joined string; some shapes give the
-  // structured form — handle both.
-  authors?: string | { name: string; affiliation?: string }[];
+  passage?: string;
+  fullTextLicensed?: boolean;
+  authors?: string | string[];
   categories?: string[];
   createdDate?: string;
   updateDate?: string;
+}
+
+interface ReadPaperPayload {
+  paper?: PaperHit;
+  paperId?: string;
+  query?: string;
+  passages?: { text: string; score?: number }[];
+  fullText?: 'indexed' | 'not_licensed' | 'not_indexed' | string;
+  text?: string;
+  textOffset?: number;
+  textNextOffset?: number;
+  textSource?: string;
+  textVersion?: string;
 }
 
 /** Display id supplied by the API, already ordered for citation/fetch use. */
@@ -97,34 +115,34 @@ function displayId(p: PaperHit): string {
   return p.primaryId ?? 'missing-primary-id';
 }
 
-/** Format the authors line, accepting either the string or structured form. */
-function fmtAuthors(
-  authors?: string | { name: string; affiliation?: string }[]
-): string | null {
+function fmtAuthors(authors?: PaperHit['authors']): string | null {
   if (!authors) return null;
-  let shown: string[];
-  let total: number;
-  if (typeof authors === 'string') {
-    const names = authors
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (names.length === 0) return null;
-    total = names.length;
-    shown = names.slice(0, MAX_AUTHORS);
-  } else {
-    if (authors.length === 0) return null;
-    total = authors.length;
-    shown = authors.slice(0, MAX_AUTHORS).map((a) => {
-      const aff = a.affiliation?.trim();
-      return aff ? `${a.name} (${aff.slice(0, MAX_AFFIL_CHARS)})` : a.name;
-    });
-  }
-  const extra = total > MAX_AUTHORS ? `; +${total - MAX_AUTHORS} more` : '';
-  return ('Authors: ' + shown.join('; ') + extra).slice(
-    0,
-    MAX_AUTHORS_LINE_CHARS
+  const names = (typeof authors === 'string' ? authors.split(',') : authors)
+    .map((name) => name.trim())
+    .filter(Boolean);
+  if (names.length === 0) return null;
+  const extra =
+    names.length > MAX_AUTHORS
+      ? typeof authors === 'string'
+        ? `; +${names.length - MAX_AUTHORS} more`
+        : '; et al.'
+      : '';
+  return (
+    ('Authors: ' + names.slice(0, MAX_AUTHORS).join('; ')).slice(
+      0,
+      MAX_AUTHORS_LINE_CHARS - extra.length
+    ) + extra
   );
+}
+
+function fmtDates(paper: PaperHit): string | null {
+  const dates = [
+    paper.createdDate ? `created ${paper.createdDate}` : '',
+    paper.updateDate ? `updated ${paper.updateDate}` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
+  return dates ? `Dates: ${dates}` : null;
 }
 
 /** Render ranked papers as `[id] title` / authors / abstract blocks. */
@@ -135,14 +153,140 @@ function fmtHits(results?: PaperHit[]): string {
       const lines = [`## [${displayId(r)}] ${r.title ?? '(untitled)'}`];
       const authors = fmtAuthors(r.authors);
       if (authors) lines.push(authors);
+      const dates = fmtDates(r);
+      if (dates) lines.push(dates);
+      if (r.fullTextLicensed === true) {
+        lines.push('Full text: licensed');
+      } else if (r.fullTextLicensed === false) {
+        lines.push('Full text: not licensed (abstract only)');
+      }
       lines.push(
         (r.abstract || '(no abstract)')
           .replace(/\s+/g, ' ')
           .slice(0, MAX_ABSTRACT_CHARS)
       );
+      if (r.passage)
+        lines.push(
+          'Passage: ' +
+            r.passage.replace(/\s+/g, ' ').slice(0, MAX_PASSAGE_CHARS)
+        );
       return lines.join('\n');
     })
     .join('\n\n');
+}
+
+/**
+ * The research API answers a paper ID it does not know with 404, which the
+ * HTTP client raises as a bare "Request failed with status code 404". Inspect
+ * and read report it as a paper that was not found, as their output schemas
+ * describe, so the agent learns the ID is wrong. Null means not found. Any
+ * other refusal reaches the agent with the API's own message and code.
+ */
+async function paperRequest<T>(
+  tool: string,
+  request: () => Promise<{ data: T }>
+): Promise<{ data: T } | null> {
+  try {
+    return await request();
+  } catch (error) {
+    const response = (error as {
+      response?: { status?: unknown; data?: { success?: unknown; code?: unknown; error?: unknown } };
+    })?.response;
+    if (
+      response?.status === 404 &&
+      response.data?.success === false &&
+      response.data.code === 'NOT_FOUND' &&
+      response.data.error === 'paper metadata not found'
+    ) return null;
+    relayIndexRefusal(error, researchRefusal(tool));
+  }
+}
+
+function paperNotFound(paperId: string): string {
+  return `(paper not found: no indexed paper has the ID ${JSON.stringify(paperId)}. Use a paperId or primaryId from firecrawl_research_search_papers results.)`;
+}
+
+function fmtReadPaperBriefHeader(paper?: PaperHit): string[] {
+  if (!paper) return [];
+  const lines: string[] = [];
+  if (paper.title) lines.push(`Title: ${paper.title}`);
+  const dates = fmtDates(paper);
+  if (dates) lines.push(dates);
+  if (paper.abstract) {
+    lines.push(
+      `Abstract: ${paper.abstract.replace(/\s+/g, ' ').slice(0, MAX_ABSTRACT_CHARS)}`
+    );
+  }
+  return lines;
+}
+
+function fmtReadPaper(
+  data: ReadPaperPayload,
+  wantText: boolean,
+  requestedOffset?: number
+): string {
+  const passages = data.passages ?? [];
+
+  if (data.fullText === 'not_licensed') {
+    const lines = [
+      'Full text is not licensed for commercial serving in the Firecrawl Research Index for this paper (fullText: not_licensed). Do not retry firecrawl_research_read_paper for this paper.',
+      ...fmtReadPaperBriefHeader(data.paper),
+    ];
+    return lines.join('\n');
+  }
+
+  if (data.fullText === 'not_indexed') {
+    const lines = [
+      'Full text is not indexed yet for this paper in the Firecrawl Research Index (fullText: not_indexed). No full-text passages are available to read.',
+      ...fmtReadPaperBriefHeader(data.paper),
+    ];
+    return lines.join('\n');
+  }
+
+  const sections: string[] = [];
+  if (passages.length > 0 && (!wantText || (requestedOffset ?? 0) === 0)) {
+    sections.push(passages.map((p) => p.text).join('\n---\n'));
+  }
+
+  if (wantText) {
+    if (typeof data.text === 'string' && data.text.length > 0) {
+      const offset = data.textOffset ?? requestedOffset ?? 0;
+      const meta = [
+        `offset ${offset}`,
+        data.textSource ? `source ${data.textSource}` : '',
+        data.textVersion ? `version ${data.textVersion}` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      sections.push(`## Full text (${meta})\n\n${data.text}`);
+      if (data.textNextOffset != null) {
+        sections.push(
+          `[More full text available: call firecrawl_research_read_paper with includeText: true and offset: ${data.textNextOffset}]`
+        );
+      }
+    } else if (sections.length > 0) {
+      sections.push(
+        '[Reading-order full text is not available for this paper; only matched passages are indexed.]'
+      );
+    } else {
+      sections.push(
+        requestedOffset != null && requestedOffset > 0
+          ? `[No reading-order text available at offset ${requestedOffset}.]`
+          : '(no full-text passages available for this paper)'
+      );
+    }
+  } else {
+    if (sections.length === 0) {
+      sections.push('(no full-text passages available for this paper)');
+    }
+    if (typeof data.text === 'string' && data.text.length > 0) {
+      sections.push(
+        `[Reading-order full text is available (${data.text.length} chars on page 0); pass includeText: true to retrieve it for tables, equations, or complete sections.]`
+      );
+    }
+  }
+
+  return sections.join('\n\n');
 }
 
 function fmtPaperMetadata(paper?: PaperHit): string {
@@ -165,18 +309,190 @@ function fmtPaperMetadata(paper?: PaperHit): string {
     lines.push(`Categories: ${paper.categories.join(', ')}`);
   }
 
-  const dates = [
-    paper.createdDate ? `created ${paper.createdDate}` : '',
-    paper.updateDate ? `updated ${paper.updateDate}` : '',
-  ]
-    .filter(Boolean)
-    .join('; ');
-  if (dates) lines.push(`Dates: ${dates}`);
+  const dates = fmtDates(paper);
+  if (dates) lines.push(dates);
 
   lines.push('');
   lines.push('## Abstract');
   lines.push((paper.abstract || '(no abstract)').replace(/\s+/g, ' '));
   return lines.join('\n');
+}
+
+interface ProteinEvidence {
+  kind: string;
+  paperId?: string;
+  fromProtein?: string;
+}
+
+interface ProteinStatement {
+  text?: string;
+  note?: boolean;
+  molecule?: string;
+  topology?: string;
+  orientation?: string;
+  evidence?: ProteinEvidence[] | null;
+}
+
+interface ProteinGoTerm {
+  id?: string;
+  term?: string;
+  code?: string;
+  assignedBy?: string;
+  paperIds?: string[] | null;
+}
+
+interface ProteinCandidate {
+  accession?: string;
+  entryName?: string;
+  gene?: string;
+  name?: string;
+  organism?: { scientificName?: string };
+  matchedBy?: string;
+}
+
+interface ProteinEntry extends ProteinCandidate {
+  url?: string;
+  subcellularLocation?: ProteinStatement[] | null;
+  function?: ProteinStatement[] | null;
+  goCellularComponent?: ProteinGoTerm[] | null;
+}
+
+interface ProteinLookup {
+  release?: string;
+  notice?: string;
+  match?: string;
+  protein?: ProteinEntry;
+  candidates?: ProteinCandidate[];
+  candidateCount?: number;
+}
+
+const EVIDENCE_LABELS: Record<string, string> = {
+  experimental: 'Experimental',
+  large_scale_experimental: 'Experimental, large-scale',
+  author_statement: 'Author statement',
+  curator_inference: 'Curator inference',
+  by_similarity: 'Inferred from a related protein',
+  sequence_analysis: 'Predicted from sequence',
+  imported: 'Imported from another database',
+  untagged: 'No evidence tag',
+};
+
+const MATCHED_BY_LABELS: Record<string, string> = {
+  accession: 'accession',
+  secondary_accession: 'secondary accession',
+  entry_name: 'entry name',
+  gene: 'gene symbol',
+  synonym: 'gene synonym',
+  name: 'protein name',
+};
+
+const isMeasured = (kind: string) =>
+  kind === 'experimental' || kind === 'large_scale_experimental';
+
+function measuredFirst<T>(items: T[], measured: (item: T) => boolean): T[] {
+  return [...items.filter(measured), ...items.filter((item) => !measured(item))];
+}
+
+const fmtIds = (ids: string[]) => (ids.length ? ` [${ids.join(', ')}]` : '');
+
+function fmtEvidence(evidence: ProteinEvidence[] | null | undefined): string {
+  const idsByKind = new Map<string, string[]>();
+  for (const { kind, paperId, fromProtein } of evidence ?? []) {
+    const ids = idsByKind.get(kind) ?? [];
+    const id = paperId ?? fromProtein;
+    if (id && !ids.includes(id)) ids.push(id);
+    idsByKind.set(kind, ids);
+  }
+  return measuredFirst([...idsByKind], ([kind]) => isMeasured(kind))
+    .map(([kind, ids]) => `${EVIDENCE_LABELS[kind] ?? kind}${fmtIds(ids)}`)
+    .join('; ');
+}
+
+function fmtStatements(statements: ProteinStatement[] | null | undefined): string[] {
+  if (!statements?.length) return ['- No statement in this entry.'];
+  return measuredFirst(statements, (statement) =>
+    (statement.evidence ?? []).some(({ kind }) => isMeasured(kind))
+  ).map((statement) => {
+    const qualifiers = [
+      statement.topology && `topology: ${statement.topology}`,
+      statement.orientation && `orientation: ${statement.orientation}`,
+    ]
+      .filter(Boolean)
+      .join('; ');
+    return [
+      '- ',
+      statement.molecule ? `[molecule: ${statement.molecule}] ` : '',
+      statement.note ? 'Note: ' : '',
+      (statement.text ?? '').replace(/\.$/, ''),
+      qualifiers ? ` (${qualifiers})` : '',
+      `. ${fmtEvidence(statement.evidence) || EVIDENCE_LABELS.untagged}`,
+    ].join('');
+  });
+}
+
+function fmtProtein(notice: string | undefined, protein: ProteinEntry): string {
+  const ids = protein.gene
+    ? `${protein.gene} (${protein.accession}, ${protein.entryName})`
+    : `${protein.accession} (${protein.entryName})`;
+  const matchedBy = protein.matchedBy ?? '';
+  const statements = [...(protein.subcellularLocation ?? []), ...(protein.function ?? [])];
+  const goTerms = protein.goCellularComponent ?? [];
+  const lines = [
+    `# ${[ids, protein.organism?.scientificName].filter(Boolean).join(', ')}`,
+    `${protein.name}. Matched by ${MATCHED_BY_LABELS[matchedBy] ?? matchedBy}.`,
+    '',
+    'Subcellular location',
+    ...fmtStatements(protein.subcellularLocation),
+    'GO cellular component (experimental)',
+    ...(goTerms.length
+      ? goTerms.map(
+          (go) =>
+            `- ${go.term} (${go.id}), ${go.code}, ${go.assignedBy}${fmtIds(go.paperIds ?? [])}`
+        )
+      : ['- No experimental term in this entry.']),
+    'Function',
+    ...fmtStatements(protein.function),
+  ];
+  if (
+    statements.some(({ evidence }) => (evidence ?? []).some(({ paperId }) => paperId)) ||
+    goTerms.some(({ paperIds }) => paperIds?.length)
+  ) {
+    lines.push(
+      'Open a cited paper with firecrawl_research_inspect_paper or firecrawl_research_read_paper.'
+    );
+  }
+  lines.push(`Source: ${protein.url}. ${notice}`);
+  return lines.join('\n');
+}
+
+function fmtProteinLookup(protein: string, data?: ProteinLookup): string {
+  if (data?.match === 'found' && data.protein) {
+    return fmtProtein(data.notice, data.protein);
+  }
+  if (data?.match === 'ambiguous') {
+    const candidates = data.candidates ?? [];
+    const candidateCount = data.candidateCount ?? candidates.length;
+    const listed =
+      candidateCount > candidates.length
+        ? `${candidateCount} candidates, the first ${candidates.length} listed`
+        : `${candidateCount} ${candidateCount === 1 ? 'candidate' : 'candidates'}`;
+    return [
+      `${JSON.stringify(protein)} does not resolve to one UniProtKB/Swiss-Prot entry in the requested organism (human unless \`organism\` is set). ${listed}, as accession, entry name, gene, name, organism:`,
+      ...candidates.map(
+        (candidate) =>
+          `- ${[candidate.accession, candidate.entryName, candidate.gene ?? '-', candidate.name, candidate.organism?.scientificName].join(', ')}`
+      ),
+      'Call firecrawl_research_lookup_protein again with one accession as `protein`.',
+      data.notice,
+    ].join('\n');
+  }
+  // Any other body would read as "no entry matches", a false negative for a protein that exists.
+  if (data?.match !== 'not_found') {
+    throw new Error(
+      `The protein lookup returned an unexpected response (match: ${JSON.stringify(data?.match)}).`
+    );
+  }
+  return `No UniProtKB/Swiss-Prot entry matches ${JSON.stringify(protein)}. Pass a UniProt accession (P05771), an entry name (KPCB_HUMAN), or a gene symbol with its \`organism\`. Only reviewed entries are covered. For a free-text question, use firecrawl_research_search_papers.`;
 }
 
 function deprecatedGithubPayload() {
@@ -197,7 +513,7 @@ function deprecatedGithubPayload() {
 }
 
 export function registerResearchTools(
-  server: Pick<FastMCP<SessionData>, 'addTool'>,
+  server: Pick<McpRuntime<SessionData>, 'addTool'>,
   getClient: GetClient
 ): void {
   // --- search_papers ---
@@ -210,11 +526,11 @@ export function registerResearchTools(
       destructiveHint: false, // Query-only; no writes to external sources or the research index.
     },
     description: `
-Search paper metadata and abstracts with a natural-language query across the indexed corpus, which spans biomedical, life-science, and clinical literature (PubMed, bioRxiv, medRxiv) alongside arXiv and other scientific sources. Optional author, category, and date filters constrain results.
+Search paper metadata and abstracts with a natural-language query across the indexed corpus, which spans biomedical, life-science, and clinical literature (PubMed, bioRxiv, medRxiv) alongside arXiv and other scientific sources. Optional author, category, date, and sort options constrain or reorder results.
 
 Several distinct framings of the same question surface different papers than a single query does.
 
-Returns ranked papers with canonical IDs, titles, authors, and abstracts.
+Returns ranked papers with canonical IDs, titles, authors, abstracts, and full-text license availability (\`fullTextLicensed\`). Papers with licensed full text also carry the body passage that best matches the query.
 `,
     outputSchema: researchSearchOutputSchema,
     parameters: z.object({
@@ -256,18 +572,25 @@ Returns ranked papers with canonical IDs, titles, authors, and abstracts.
         .describe(
           'Inclusive upper bound on created/updated date (`YYYY-MM-DD`).'
         ),
+      sort: z
+        .enum(['relevance', 'date_desc'])
+        .optional()
+        .describe(
+          '`relevance` (default) or `date_desc`, which returns the newest of the most relevant matches, newest first by created date. It does not list every paper in a date range; add `from` (and `to`) for that.'
+        ),
     }),
     execute: async (
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { query, k, authors, categories, from, to } = args as {
+      const { query, k, authors, categories, from, to, sort } = args as {
         query: string;
         k?: number;
         authors?: string[];
         categories?: string[];
         from?: string;
         to?: string;
+        sort?: 'relevance' | 'date_desc';
       };
       const params = new URLSearchParams();
       appendParam(params, 'query', query);
@@ -276,11 +599,19 @@ Returns ranked papers with canonical IDs, titles, authors, and abstracts.
       appendParam(params, 'categories', categories);
       appendParam(params, 'from', from);
       appendParam(params, 'to', to);
+      appendParam(params, 'sort', sort);
       const client = getClient(session) as ClientLike;
-      const res = await client.http.get<{ results?: PaperHit[] }>(
-        withQuery(`${BASE}/papers`, params),
-        originHeaders(requestOrigin(mcpClient, session))
-      );
+      const res = await client.http
+        .get<{ results?: PaperHit[] }>(
+          withQuery(`${BASE}/papers`, params),
+          originHeaders(requestOrigin(mcpClient, session))
+        )
+        .catch((error: unknown) =>
+          relayIndexRefusal(
+            error,
+            researchRefusal('firecrawl_research_search_papers')
+          )
+        );
       const results = res.data?.results ?? [];
       return withStructured(fmtHits(results), { results });
     },
@@ -313,10 +644,13 @@ Retrieve canonical metadata for one paper ID, such as an arXiv, PMC, PMID, or DO
     ): Promise<ContentResult> => {
       const { paperId } = args as { paperId: string };
       const client = getClient(session) as ClientLike;
-      const res = await client.http.get<{ paper?: PaperHit }>(
-        `${BASE}/papers/${encodeURIComponent(paperId)}`,
-        originHeaders(requestOrigin(mcpClient, session))
+      const res = await paperRequest('firecrawl_research_inspect_paper', () =>
+        client.http.get<{ paper?: PaperHit }>(
+          `${BASE}/papers/${encodeURIComponent(paperId)}`,
+          originHeaders(requestOrigin(mcpClient, session))
+        )
       );
+      if (!res) return withStructured(paperNotFound(paperId), {});
       const paper = res.data?.paper;
       return withStructured(
         fmtPaperMetadata(paper),
@@ -371,17 +705,24 @@ Returns ranked candidates and the evaluated pool size.
       if (rerank != null) appendParam(params, 'rerank', rerank);
       appendParam(params, 'anchor', anchors);
       const client = getClient(session) as ClientLike;
-      const res = await client.http.get<{
-        results?: PaperHit[];
-        poolSize?: number;
-        note?: string | null;
-      }>(
-        withQuery(
-          `${BASE}/papers/${encodeURIComponent(primary)}/similar`,
-          params
-        ),
-        originHeaders(requestOrigin(mcpClient, session))
-      );
+      const res = await client.http
+        .get<{
+          results?: PaperHit[];
+          poolSize?: number;
+          note?: string | null;
+        }>(
+          withQuery(
+            `${BASE}/papers/${encodeURIComponent(primary)}/similar`,
+            params
+          ),
+          originHeaders(requestOrigin(mcpClient, session))
+        )
+        .catch((error: unknown) =>
+          relayIndexRefusal(
+            error,
+            researchRefusal('firecrawl_research_related_papers')
+          )
+        );
       const results = res.data?.results ?? [];
       const poolSize = res.data?.poolSize ?? 0;
       const note = res.data?.note ? `\nnote: ${res.data.note}` : '';
@@ -402,9 +743,9 @@ Returns ranked candidates and the evaluated pool size.
       destructiveHint: false, // Read-only passage retrieval.
     },
     description: `
-Retrieve in-body passages from one paper that are relevant to a specific question. Full text is available only for indexed papers; \`k\` controls the number of passages.
+Retrieve in-body passages from one paper that are relevant to a specific question. Full text is available only for licensed indexed papers; \`k\` controls the number of passages. Pass \`includeText: true\` (and \`offset\` from \`textNextOffset\` to paginate) to also return reading-order body text for tables, equations, or complete sections.
 
-Returns matching passages or a notice when full text is unavailable.
+Returns matching passages, full-text availability status (\`indexed\`, \`not_licensed\`, or \`not_indexed\`), and optional reading-order text.
 `,
     outputSchema: researchReadOutputSchema,
     parameters: z.object({
@@ -422,31 +763,126 @@ Returns matching passages or a notice when full text is unavailable.
         .max(50)
         .optional()
         .describe('Number of passages to return (default 4).'),
+      includeText: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include reading-order article body text when available (default false to keep responses compact).'
+        ),
+      offset: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe(
+          'Chunk offset for paginating reading-order body text (pass `textNextOffset` from the previous call). Setting `offset` implies `includeText: true`.'
+        ),
     }),
     execute: async (
       args: unknown,
       { session, client: mcpClient }
     ): Promise<ContentResult> => {
-      const { paperId, question, k } = args as {
+      const { paperId, question, k, includeText, offset } = args as {
         paperId: string;
         question: string;
         k?: number;
+        includeText?: boolean;
+        offset?: number;
       };
+      const wantText = includeText === true || offset != null;
       const params = new URLSearchParams();
       appendParam(params, 'query', question);
       appendParam(params, 'k', k);
+      if (offset != null) appendParam(params, 'offset', offset);
       const client = getClient(session) as ClientLike;
-      const res = await client.http.get<{ passages?: { text: string }[] }>(
-        withQuery(`${BASE}/papers/${encodeURIComponent(paperId)}`, params),
-        originHeaders(requestOrigin(mcpClient, session))
+      const res = await paperRequest('firecrawl_research_read_paper', () =>
+        client.http.get<ReadPaperPayload>(
+          withQuery(`${BASE}/papers/${encodeURIComponent(paperId)}`, params),
+          originHeaders(requestOrigin(mcpClient, session))
+        )
       );
-      const passages = res.data?.passages ?? [];
-      return withStructured(
-        passages.length
-          ? passages.map((p) => p.text).join('\n---\n')
-          : '(no full-text passages available for this paper)',
-        { passages }
-      );
+      if (!res) return withStructured(paperNotFound(paperId), { passages: [] });
+      const data = res.data ?? {};
+      const passages = data.passages ?? [];
+      const structured: Record<string, unknown> = { passages };
+      if (data.fullText != null) structured.fullText = data.fullText;
+      if (
+        data.paper != null &&
+        (data.fullText === 'not_licensed' || data.fullText === 'not_indexed')
+      ) {
+        structured.paper = data.paper;
+      }
+      if (data.textSource != null) structured.textSource = data.textSource;
+      if (data.textVersion != null) structured.textVersion = data.textVersion;
+      if (wantText) {
+        if (data.text != null) structured.text = data.text;
+        if (data.textOffset != null) structured.textOffset = data.textOffset;
+        if (data.textNextOffset != null) {
+          structured.textNextOffset = data.textNextOffset;
+        }
+      }
+      return withStructured(fmtReadPaper(data, wantText, offset), structured);
+    },
+  });
+
+  server.addTool({
+    name: 'firecrawl_research_lookup_protein',
+    annotations: {
+      title: 'Firecrawl protein lookup',
+      readOnlyHint: true,
+      openWorldHint: true,
+      destructiveHint: false,
+    },
+    description: `
+Look up one protein in UniProtKB/Swiss-Prot, the reviewed section of UniProt, and return what its curators state: subcellular location, function, and GO cellular-component terms. Use this when the question is where a named protein is located in the cell, what it does, or which compartment terms it has, and you have a UniProt accession (P05771), an entry name (KPCB_HUMAN), a gene symbol (PRKCB), or the exact protein name. One protein per call; \`organism\` defaults to human.
+
+Each location and function statement carries an evidence label and, where UniProt cites one, a \`pmid:\` paper ID. Among these statements, only those whose label starts with "Experimental" are measurements. Every other label, such as "Inferred from a related protein", "Curator inference", "Predicted from sequence", or "No evidence tag", is not, so report the label with the statement. The GO cellular-component terms carry no such label. Every GO term listed has experimental evidence, shown by its GO code (IDA and the like) and the group that assigned it. When a location statement and a GO term name the same compartment with different evidence, say which one the compartment rests on, for example "curated location has no evidence tag; GO term mitochondrion is experimental, IDA, HPA". Open a cited paper with firecrawl_research_inspect_paper or firecrawl_research_read_paper.
+
+Not for free-text questions, topics, diseases, or lists of proteins (use firecrawl_research_search_papers), and not for structures, compounds, interactions, or unreviewed entries. If a symbol names several proteins, the result lists candidates; call again with one accession.
+`,
+    outputSchema: researchProteinOutputSchema,
+    parameters: z.strictObject({
+      protein: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .describe(
+          'One protein identifier: a UniProt accession (`P05771`; an isoform ID such as `P05771-2` resolves to its entry), an entry name (`KPCB_HUMAN`), a gene symbol (`PRKCB`), or the exact protein name (`Protein kinase C beta type`). Not a question or a sentence.'
+        ),
+      organism: z
+        .string()
+        .trim()
+        .min(1)
+        .optional()
+        .describe(
+          'Organism that scopes a gene symbol or protein name: an NCBI taxon ID (`10090`), a scientific name (`Mus musculus`), or a UniProt common name (`Mouse`). Defaults to human (`9606`). Accessions and entry names ignore it.'
+        ),
+    }),
+    execute: async (
+      args: unknown,
+      { session, client: mcpClient }
+    ): Promise<ContentResult> => {
+      const { protein, organism } = args as {
+        protein: string;
+        organism?: string;
+      };
+      const params = new URLSearchParams();
+      appendParam(params, 'protein', protein);
+      appendParam(params, 'organism', organism);
+      const client = getClient(session) as ClientLike;
+      const res = await client.http
+        .get<ProteinLookup>(
+          withQuery(`${BASE}/proteins`, params),
+          originHeaders(requestOrigin(mcpClient, session))
+        )
+        .catch((error: unknown) =>
+          relayIndexRefusal(
+            error,
+            researchRefusal('firecrawl_research_lookup_protein')
+          )
+        );
+      return withStructured(fmtProteinLookup(protein, res.data), res.data);
     },
   });
 

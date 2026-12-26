@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import dotenv from 'dotenv';
 import {
   createFirecrawlMcpServer,
   type FirecrawlMcpServerOptions,
@@ -12,7 +11,11 @@ import {
   resolveCredentialFromEnv,
 } from './service/index.js';
 
-dotenv.config({ debug: false, quiet: true });
+try {
+  process.loadEnvFile();
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+}
 
 const FEEDBACK_DISABLED_VALUES = new Set(['1', 'true', 'yes', 'on']);
 
@@ -52,6 +55,7 @@ if (endpointFeedbackDisabled) {
 
 const transport = hosted || httpStreaming ? 'httpStream' : 'stdio';
 const options: FirecrawlMcpServerOptions = {
+  batchTools: true,
   apiUrl,
   apiKey,
   transport,
@@ -59,9 +63,14 @@ const options: FirecrawlMcpServerOptions = {
   safeMode: hosted,
   fileAccess: hosted ? 'upload' : 'local',
   requireCredential: hosted,
+  creatorRollout: process.env.FIRECRAWL_CREATOR_ROLLOUT === 'true' ? true : process.env.FIRECRAWL_CREATOR_ROLLOUT === 'false' ? false : undefined,
+  creatorAlerts:
+    process.env.FIRECRAWL_CREATOR_ALERTS_ENABLED === 'true' ||
+    process.env.FIRECRAWL_CREATOR_ALERTS_ENABLED === '1',
   searchFeedback: !searchFeedbackDisabled,
   endpointFeedback: !endpointFeedbackDisabled,
   integration: process.env.FIRECRAWL_INTEGRATION,
+  librarySkills: process.env.FIRECRAWL_MCP_LIBRARY_SKILLS !== 'false',
 };
 const serviceSettings = { hosted, transport, apiKey, apiUrl } as const;
 
@@ -78,6 +87,19 @@ const { start } = createFirecrawlMcpServer({
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = hosted ? '0.0.0.0' : process.env.HOST || 'localhost';
+const WILDCARD_ADDRESSES = new Set(['0.0.0.0', '::']);
+const allowedHosts = hosted
+  ? undefined
+  : [
+      'localhost',
+      '127.0.0.1',
+      '[::1]',
+      ...(WILDCARD_ADDRESSES.has(HOST) ? [] : [HOST]),
+      ...(process.env.FIRECRAWL_MCP_ALLOWED_HOSTS || '')
+        .split(',')
+        .map((entry) => entry.trim())
+        .filter(Boolean),
+    ];
 
 const args: FirecrawlMcpServerStartArgs =
   transport === 'httpStream'
@@ -88,6 +110,7 @@ const args: FirecrawlMcpServerStartArgs =
           host: HOST,
           endpoint: primaryProfile.endpoint,
           stateless: true,
+          allowedHosts,
         },
       }
     : { transportType: 'stdio' };
@@ -107,7 +130,12 @@ if (
   );
 }
 
-await start(args);
+try {
+  await start(args);
+} catch (error) {
+  console.error('[firecrawl-mcp] Failed to start:', error);
+  process.exit(1);
+}
 
 // Bring up the search surface as a second in-process instance on its own port
 // (FIRECRAWL_MCP_SEARCH_PORT); a reverse proxy in front of the process routes

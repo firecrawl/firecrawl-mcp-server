@@ -126,7 +126,7 @@ test('optional parameters sent as null are treated as absent', async (t) => {
   assert.deepEqual(lastBody(api, '/v2/search').scrapeOptions, { formats: ['markdown'] });
 
   const missingUrl = await full('firecrawl_scrape', { url: null });
-  assert.match(rejectionText(missingUrl), /url or alexandria/, 'a required field sent as null is still refused');
+  assert.match(rejectionText(missingUrl), /url/, 'a required field sent as null is still refused');
 });
 
 test('numeric strings become numbers within the same bounds', async (t) => {
@@ -151,6 +151,22 @@ test('numeric strings become numbers within the same bounds', async (t) => {
   const body = lastBody(api, '/v2/scrape');
   assert.equal(body.waitFor, 1000);
   assert.equal(body.maxAge, 0);
+});
+
+test('boolean strings become booleans while non-boolean strings are refused', async (t) => {
+  const { api, full } = await startHosted(t);
+  assertAccepted(
+    await full('firecrawl_scrape', { url: 'https://example.com', onlyMainContent: 'false' }),
+    'scrape boolean string'
+  );
+  assert.equal(lastBody(api, '/v2/scrape').onlyMainContent, false);
+
+  const before = api.requests.length;
+  for (const value of ['yes', '1', '']) {
+    const refused = await full('firecrawl_scrape', { url: 'https://example.com', onlyMainContent: value });
+    assert.notEqual(rejectionText(refused), '', `onlyMainContent ${JSON.stringify(value)} is refused`);
+  }
+  assert.equal(api.requests.length, before, 'refused booleans never reach the API');
 });
 
 test('format and parser objects the API accepts are read as the tool form', async (t) => {
@@ -189,9 +205,35 @@ test('format and parser objects the API accepts are read as the tool form', asyn
   );
   assert.deepEqual(lastBody(api, '/v2/search').scrapeOptions.formats, ['markdown']);
 
+  for (const type of ['file', 'pdf']) {
+    const fileResult = await full('firecrawl_scrape', { url: 'https://example.com', formats: [{ type }] });
+    assertAccepted(fileResult, `${type} format object`);
+    assert.equal(fileResult.result.content.find((part) => part.type === 'resource')?.resource.mimeType, 'application/pdf');
+    assert.deepEqual(lastBody(api, '/v2/scrape').formats, ['rawBase64'], `${type} format object`);
+    assert.equal('parsers' in lastBody(api, '/v2/scrape'), false, `${type} format object`);
+  }
+
+  // Stringified JSON arrays of format/parser objects are parsed before lifting.
+  assertAccepted(
+    await full('firecrawl_scrape', {
+      url: 'https://example.com',
+      formats: JSON.stringify([
+        { type: 'network', urls: ['https://api.example.com/*'] },
+        { type: 'parse', rules: { title: 'h1' } },
+      ]),
+      parsers: JSON.stringify([{ type: 'pdf', maxPages: 3 }]),
+    }),
+    'stringified format and parser objects'
+  );
+  const stringifiedBody = lastBody(api, '/v2/scrape');
+  assert.deepEqual(stringifiedBody.formats, [
+    { type: 'network', urls: ['https://api.example.com/*'] },
+    { type: 'parse', rules: { title: 'h1' } },
+  ]);
+  assert.deepEqual(stringifiedBody.parsers, [{ type: 'pdf', maxPages: 3 }]);
+
   const before = api.requests.length;
   for (const formats of [
-    [{ type: 'pdf' }],
     [{ type: 'markdown', extra: true }],
     [{ type: 'json', schema }, { type: 'json', prompt: 'twice' }],
     [{ type: 'json', schema, strict: true }],
@@ -260,4 +302,90 @@ test('domain filters read a URL naming only a host as that host', async (t) => {
     }
     assert.equal(api.requests.length, before, label);
   }
+});
+
+test('scheme-less URLs are read as https URLs', async (t) => {
+  const { api, full } = await startHosted(t);
+  const calls = [
+    ['firecrawl_scrape', { url: 'example.com/page' }],
+    ['firecrawl_map', { url: 'example.com/page' }],
+    ['firecrawl_crawl', { url: 'example.com/page', limit: 1 }],
+    ['firecrawl_interact', { url: 'example.com/page', prompt: 'read the title' }],
+    ['firecrawl_find_tools', { urls: ['example.com/page'] }],
+  ];
+  for (const [name, args] of calls) {
+    const before = api.requests.length;
+    const message = await full(name, args);
+    assert.doesNotMatch(rejectionText(message), /Invalid|validation/i, name);
+    const sent = JSON.stringify(api.requests.slice(before));
+    assert.match(decodeURIComponent(sent), /https:\/\/example\.com\/page/, `${name} sends an https URL`);
+  }
+
+  for (const url of ['http:example.com/page', 'HTTPS:/example.com/page']) {
+    assertAccepted(await full('firecrawl_scrape', { url }), url);
+    assert.match(lastBody(api, '/v2/scrape').url, /^https?:\/\/example\.com\/page$/i, url);
+  }
+
+  const before = api.requests.length;
+  for (const url of ['ftp://example.com/file', '/login', '']) {
+    assert.notEqual(rejectionText(await full('firecrawl_scrape', { url })), '', `${url} is refused`);
+  }
+  assert.equal(api.requests.length, before, 'refused URLs never reach the API');
+});
+
+
+test('a URL whose host the client redacted asks for the URL without a scheme', async (t) => {
+  const { api, full } = await startHosted(t);
+  const before = api.requests.length;
+  for (const [name, args] of [
+    ['firecrawl_scrape', { url: 'https://<scrubbed-url-domain>/page' }],
+    ['firecrawl_crawl', { url: 'https://<scrubbed-url-domain>', limit: 1 }],
+    ['firecrawl_map', { url: 'https://<scrubbed-url-domain>/' }],
+  ]) {
+    const message = await full(name, args);
+    assert.equal(message.result?.isError, true, name);
+    assert.match(rejectionText(message), /without "https:\/\/"/, name);
+  }
+  assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
+});
+
+test('feedback tools keep their own URL validation for a redacted host', async (t) => {
+  const { api, full } = await startHosted(t);
+  const before = api.requests.length;
+  for (const [name, args, invalid] of [
+    [
+      'firecrawl_feedback',
+      {
+        endpoint: 'scrape',
+        jobId: '00000000-0000-4000-8000-000000000000',
+        rating: 'bad',
+        url: 'https://<scrubbed-url-domain>/page',
+      },
+      /\burl: Invalid URL/,
+    ],
+    [
+      'firecrawl_feedback',
+      {
+        endpoint: 'alexandria',
+        rating: 'bad',
+        rationale: 'the page was not found',
+        requestedWebsite: { url: 'https://<scrubbed-url-domain>/', requestedFunctionality: 'read prices' },
+      },
+      /requestedWebsite\.url: Invalid URL/,
+    ],
+    [
+      'firecrawl_search_feedback',
+      {
+        searchId: '00000000-0000-4000-8000-000000000000',
+        rating: 'good',
+        valuableSources: [{ url: 'https://<scrubbed-url-domain>/page' }],
+      },
+      /valuableSources\.0\.url: Invalid URL/,
+    ],
+  ]) {
+    const text = rejectionText(await full(name, args));
+    assert.match(text, invalid, name);
+    assert.doesNotMatch(text, /without "https:\/\/"/, name);
+  }
+  assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
 });

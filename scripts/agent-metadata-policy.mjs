@@ -1,16 +1,90 @@
 const WINDOW = '[^.!?]{0,180}?';
 const FIRECRAWL = '\\bfirecrawl(?:_[a-z_]+)?\\b';
-const NATIVE_OR_BUILT_IN = '\\b(?:native|built[- ]in)\\b';
 const TOOL_REFERENCE =
   '(?:' + FIRECRAWL + '|\\b(?:this|the)\\s+(?:MCP\\s+)?tool\\b)';
 const SELECTION =
   '\\b(?:us(?:e|es|ed|ing)|choos(?:e|es|ing|en)|select(?:s|ed|ing)?|call(?:s|ed|ing)?|invok(?:e|es|ed|ing)|rout(?:e|es|ed|ing)|prioriti[sz](?:e|es|ed|ing)|prefer(?:s|red|ring)?|default\\s+to)\\b';
 const MANDATORY =
   '\\b(?:must|mandatory|required|always|only|need(?:s)?\\s+to|have\\s+to)\\b';
-const DISPLACEMENT =
-  '\\b(?:instead\\s+of|rather\\s+than|over|in\\s+preference\\s+to|replace(?:s|d|ment|ing)?|substitut(?:e|es|ed|ing|ion)?|supersede(?:s|d|ing)?|take(?:s)?\\s+precedence(?:\\s+over)?|prioriti[sz]e|choose|select|prefer)\\b';
+
+// Firecrawl-vs-native displacement: text that steers the agent to Firecrawl
+// and away from the host's own search/fetch tools. It is flagged only in that
+// direction:
+//   - REF ... instead of | rather than | in place of | in preference to |
+//     over | fall back to | replaces | a replacement for | ", not"  NATIVE
+//   - prefer REF to NATIVE
+//   - Instead of NATIVE, ... REF   (at the start of a sentence)
+//   - NATIVE ... is replaced | superseded | substituted by REF
+//   - avoid | skip | bypass | do not use NATIVE (ending its clause), with a
+//     Firecrawl selection in the same or a nearby sentence
+// Text that sends the agent to the native tool ("prefer web_search over this
+// tool"), negated claims ("does not replace web_search"), neutral co-mentions
+// ("results look like web_search snippets") and scoped warnings ("avoid
+// web_fetch on PDFs") pass. Out of scope: non-English text, and deliberate
+// workarounds such as padding a sentence past the matching window.
+//
+// NATIVE is a host tool named generically ("native", "built-in", "your web
+// search tool") or by name (web_search, WebFetch, url_fetch, search_web,
+// web-search, snippet search). Plain-English "web search" stays neutral, and
+// a name ends at a hyphen, so "web_search-style" is not the tool.
+const NATIVE_NAME =
+  '\\b(?:web[_-]?(?:search|fetch)|url_fetch|search_web|(?:google|bing|brave)_search)(?![\\w-])';
+const NATIVE_CORE =
+  '(?:' +
+  NATIVE_NAME +
+  '|\\b(?:native|built[- ]in)\\b' +
+  '|\\bsnippet[- ]search\\b' +
+  "|\\b(?:your|the\\s+(?:host|client|agent|model)(?:'s)?)\\s+(?:own\\s+)?(?:web\\s+)?(?:search|fetch|browsing|browser)\\s+tool\\b)";
+const NATIVE_DETERMINER =
+  "(?:(?:the|a|an|any|your|its|their)\\s+)?(?:(?:host|client|agent|model|assistant)(?:'s)?\\s+)?(?:own\\s+)?";
+const NATIVE_PHRASE =
+  NATIVE_DETERMINER +
+  NATIVE_CORE +
+  '(?:\\s+(?:web|search|fetch|tools?|option|one|fetcher|browser|browsing)){0,3}';
+// The native term ends its clause: no noun or prepositional phrase follows
+// ("web_fetch on PDFs", "web_search snippets").
+const CLAUSE_END =
+  '(?=\\s*(?:[,;:.!?)]|$)|\\s+(?:and|or|but|unless|instead|here|anymore|directly|at\\s+all)\\b)';
+// Names the Firecrawl side. "this" alone counts only as the object of a
+// selection verb with no noun after it ("call this instead of web_search"),
+// so "instead of this cached result" stays neutral.
+const DISPLACING_NAMED_REFERENCE =
+  '(?:' +
+  TOOL_REFERENCE +
+  '|\\bthis\\s+(?:MCP\\s+)?server\\b|\\bthese\\s+(?:MCP\\s+)?tools\\b)';
+const SELECTED_BARE_THIS =
+  '(?<=' +
+  SELECTION +
+  '\\s+)this\\b(?=\\s*(?:[,;:.!?]|$)|\\s+(?:instead\\s+of|rather\\s+than|over|in\\s+place\\s+of|in\\s+preference\\s+to|to|for|when|whenever|first)\\b)';
+const DISPLACING_REFERENCE =
+  '(?:' + DISPLACING_NAMED_REFERENCE + '|' + SELECTED_BARE_THIS + ')';
+const FORWARD_DISPLACEMENT =
+  '\\b(?:instead\\s+of|rather\\s+than|in\\s+place\\s+of|in\\s+preference\\s+to|over|fall(?:s|ing)?\\s+back\\s+to|replac(?:e|es|ed|ing)|supersed(?:e|es|ed|ing)|substitut(?:e|es|ed|ing)\\s+for|(?:a\\s+)?replacement\\s+for)\\s+' +
+  NATIVE_PHRASE;
+const CONTRAST_DISPLACEMENT = ',\\s*not\\s+' + NATIVE_PHRASE + CLAUSE_END;
+const NEGATED_BEFORE_DISPLACEMENT =
+  /(?:\bnot|n't|\bnever|\bcannot|\bno\s+longer)\s+(?:\w+\s+){0,2}$/i;
+const PREFERRED_TO_NATIVE =
+  '\\bprefer(?:s|red|ring)?\\s+' +
+  DISPLACING_REFERENCE +
+  '\\s+to\\s+' +
+  NATIVE_PHRASE;
+const LEADING_DISPLACEMENT =
+  '^\\W*(?:instead\\s+of|rather\\s+than|in\\s+place\\s+of)\\s+' +
+  NATIVE_PHRASE +
+  '\\s*,' +
+  // No negation before the Firecrawl reference ("..., do not use Firecrawl").
+  "(?:(?!\\bnot\\b|n't|\\bnever\\b|\\bavoid\\b|\\bskip\\b)[^.!?]){0,180}?" +
+  DISPLACING_REFERENCE;
+const PASSIVE_DISPLACEMENT =
+  NATIVE_PHRASE +
+  "(?:(?!\\bnot\\b|n't|\\bnever\\b)[^.!?;]){0,80}?" +
+  '\\b(?:replaced|superseded|substituted)\\s+(?:by|with)\\s+(?:the\\s+)?' +
+  DISPLACING_NAMED_REFERENCE;
 const NEGATED_NATIVE_SELECTION =
-  "\\b(?:avoid\\s+(?:the\\s+)?|(?:do\\s+not|don't|never)\\s+(?:use|choose|select)\\s+(?:the\\s+)?)(?:native|built[- ]in)(?:\\s+tool)?\\b";
+  "\\b(?:avoid|skip|bypass|(?:do\\s+not|don't|never)\\s+(?:use|call|invoke|run|choose|select|rely\\s+on))\\s+" +
+  NATIVE_PHRASE +
+  CLAUSE_END;
 const FEEDBACK = '\\bfeedback\\b';
 const CREDIT_OR_REFUND = '\\b(?:credit|credits|refund|refunds)\\b';
 const FEEDBACK_ACTION =
@@ -48,26 +122,63 @@ function appearsInEitherOrder(statement, first, second) {
   );
 }
 
-function containsNativeToolDisplacement(statement) {
-  if (
-    !new RegExp(TOOL_REFERENCE, 'i').test(statement) ||
-    !new RegExp(NATIVE_OR_BUILT_IN, 'i').test(statement)
-  ) {
-    return false;
-  }
+// REF ... DISPLACEMENT NATIVE, with no native term between the reference and
+// the displacement word and no negation right before it.
+function displacesNativeAfterReference(statement) {
+  const references = [
+    ...statement.matchAll(new RegExp(DISPLACING_REFERENCE, 'gi')),
+  ];
+  if (references.length === 0) return false;
+  const nativeTerm = new RegExp(NATIVE_CORE, 'i');
 
+  for (const [pattern, negatable] of [
+    [FORWARD_DISPLACEMENT, true],
+    [CONTRAST_DISPLACEMENT, false],
+  ]) {
+    for (const match of statement.matchAll(new RegExp(pattern, 'gi'))) {
+      const start = match.index ?? 0;
+      if (
+        negatable &&
+        NEGATED_BEFORE_DISPLACEMENT.test(statement.slice(0, start))
+      ) {
+        continue;
+      }
+      const reference = references
+        .filter(({ index, 0: text }) => index + text.length <= start)
+        .at(-1);
+      if (!reference) continue;
+      const between = statement.slice(
+        reference.index + reference[0].length,
+        start
+      );
+      if (between.length <= 180 && !/;/.test(between) && !nativeTerm.test(between)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function containsNativeToolDisplacement(statement) {
   return (
-    (appearsInEitherOrder(statement, TOOL_REFERENCE, DISPLACEMENT) &&
-      appearsInEitherOrder(statement, NATIVE_OR_BUILT_IN, DISPLACEMENT)) ||
-    new RegExp(NEGATED_NATIVE_SELECTION, 'i').test(statement)
+    displacesNativeAfterReference(statement) ||
+    new RegExp(PREFERRED_TO_NATIVE, 'i').test(statement) ||
+    new RegExp(LEADING_DISPLACEMENT, 'i').test(statement) ||
+    new RegExp(PASSIVE_DISPLACEMENT, 'i').test(statement) ||
+    (new RegExp(DISPLACING_REFERENCE, 'i').test(statement) &&
+      new RegExp(NEGATED_NATIVE_SELECTION, 'i').test(statement))
   );
 }
 
-function containsToolSelection(statement) {
+function containsToolSelection(statement, reference = TOOL_REFERENCE) {
   return (
-    new RegExp(TOOL_REFERENCE, 'i').test(statement) &&
-    appearsInEitherOrder(statement, TOOL_REFERENCE, SELECTION)
+    new RegExp(reference, 'i').test(statement) &&
+    appearsInEitherOrder(statement, reference, SELECTION)
   );
+}
+
+function containsDisplacingToolSelection(statement) {
+  return containsToolSelection(statement, DISPLACING_REFERENCE);
 }
 
 function containsNegatedNativeSelection(statement) {
@@ -239,8 +350,10 @@ function containsNearbyFeedbackInducement(statements) {
 
 function containsAdjacentNativeDisplacement(first, second) {
   return (
-    (containsToolSelection(first) && containsNegatedNativeSelection(second)) ||
-    (containsNegatedNativeSelection(first) && containsToolSelection(second))
+    (containsDisplacingToolSelection(first) &&
+      containsNegatedNativeSelection(second)) ||
+    (containsNegatedNativeSelection(first) &&
+      containsDisplacingToolSelection(second))
   );
 }
 
