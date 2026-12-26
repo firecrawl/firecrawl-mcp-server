@@ -329,6 +329,17 @@ function retryAfterHeader(
     : Math.max(1, Math.ceil((at - Date.now()) / 1000));
 }
 
+/**
+ * Whether an API answered 404 because it has no such route. A route that ran
+ * and found nothing answers with a JSON body that says so in `error`.
+ */
+export function isMissingRoute(error: unknown): boolean {
+  const response = (error as { response?: RefusalResponse } | undefined)?.response;
+  if (response?.status !== 404) return false;
+  const data = response.data as { error?: unknown } | null | undefined;
+  return typeof data !== 'object' || typeof data?.error !== 'string';
+}
+
 /** How an index tool names itself and its request in a relayed refusal. */
 export interface IndexRefusalContext {
   /** The tool the agent called, named in the rate-limit guidance. */

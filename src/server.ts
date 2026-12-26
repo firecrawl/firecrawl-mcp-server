@@ -142,6 +142,7 @@ import {
   exchangeCallSchema,
   exchangeCallsSchema,
   isFirecrawlCloudApiUrl,
+  isMissingRoute,
   isTermsWrite,
   postSearchWithFallback,
   relayExchangeError,
@@ -4343,9 +4344,28 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   if (serveBoth) {
     registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
   }
-  registerResearchTools(server, getClient);
-  registerDeveloperTools(server, getClient);
-  registerGovTools(server, getClient);
+  // A self-hosted firecrawl/firecrawl API has none of the indexes these tools
+  // search, so it answers their requests, all GETs, with a bare 404.
+  const getIndexClient = (session?: SessionData) => {
+    const client = getClient(session) as unknown as {
+      http: { get(url: string, headers?: Record<string, string>): Promise<unknown> };
+    };
+    if (!cloudSearchFields.selfHostedApi) return client;
+    return {
+      http: {
+        get: (url: string, headers?: Record<string, string>) =>
+          client.http.get(url, headers).catch((error: unknown) => {
+            if (!isMissingRoute(error)) throw error;
+            const message =
+              'The Firecrawl API at FIRECRAWL_API_URL does not have this index. Research, developer and government search are part of the Firecrawl cloud API, not of a self-hosted one (HTTP 404). Use firecrawl_search instead.';
+            throw new UserError(message, { success: false, error: { code: 'not_supported', status: 404, message } });
+          }),
+      },
+    };
+  };
+  registerResearchTools(server, getIndexClient);
+  registerDeveloperTools(server, getIndexClient);
+  registerGovTools(server, getIndexClient);
   if (!isLocalKeylessStartup()) {
     registerEnrichTools(server, getClient, assertExchangeCredential, hasCredential, alexandriaTools, feedbackStoreFor);
     registerJobsTools(server, getClient, assertExchangeCredential, hasCredential);
