@@ -308,6 +308,10 @@ Optionally, you can add it to a file called `.vscode/mcp.json` in your workspace
   - If not provided, the cloud API will be used (requires API key)
   - A self-hosted API has no Alexandria. If it refuses the cloud-only search fields (an `alexandria` source the server adds, `toolDetail`, `domainTools`, `enrichment`), `firecrawl_search` sends the search again without them and leaves them out of later searches. A `firecrawl.dev` URL is treated as the cloud and never takes this path
   - Over stdio, Alexandria tools are sent to this endpoint even when no API key is set here, and it answers for the account. [Firecrawl Local](https://github.com/firecrawl/firecrawl/tree/main/apps/local) signs them with the login it holds
+- `FIRECRAWL_PARSE_ALLOWED_DIRS` (Optional): Directories `firecrawl_parse` may read local files from, comma-separated
+  - Example: `/home/me/documents,/srv/reports`
+  - A path outside them is refused, also when it gets there through `..` or a symbolic link
+  - If not provided, the tool can read every file the server process can read. Not used with `CLOUD_SERVICE=true`, which never reads local files
 - `FIRECRAWL_INTEGRATION` (Optional): Integration tag for apps that launch this server, such as an editor extension
   - Sent as the `integration` field of scrape, batch scrape, crawl, map, search, extract, agent, parse, interact and feedback requests
   - Use a value that starts with `_`, for example `_zed`

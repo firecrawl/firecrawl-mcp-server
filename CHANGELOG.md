@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `FIRECRAWL_PARSE_ALLOWED_DIRS` (option `parseAllowedDirs`) limits the local files `firecrawl_parse` reads to the listed directories. Unset, the tool reads every path as before.
+
 ### Changed
 
 - Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
