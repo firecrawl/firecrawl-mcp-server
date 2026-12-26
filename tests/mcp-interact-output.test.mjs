@@ -150,3 +150,107 @@ test('a url-mode interact call that fails returns the scrapeId and stops the ses
     'the session the call opened is stopped'
   );
 });
+
+// The API refuses some interact calls before it stores a browser session, and
+// then answers the stop with 404 because there is nothing to stop.
+async function startFailingInteractApi(t, { interact, stop }) {
+  const requests = [];
+  const stalled = [];
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    req.setEncoding('utf8');
+    for await (const chunk of req) raw += chunk;
+    requests.push({ method: req.method, url: req.url });
+    if (req.method === 'POST' && req.url === '/v2/scrape') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ success: true, data: { markdown: '# Start', metadata: { scrapeId: 'job-refused' } } }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/v2/scrape/job-refused/interact') {
+      if (interact === 'stall') {
+        stalled.push(res);
+        return;
+      }
+      res.writeHead(interact.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(interact.body));
+      return;
+    }
+    if (req.method === 'DELETE' && req.url === '/v2/scrape/job-refused/interact') {
+      res.writeHead(stop.status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(stop.body));
+      return;
+    }
+    res.writeHead(404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ success: false, error: `Unhandled ${req.method} ${req.url}` }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        for (const res of stalled) res.destroy();
+        server.close(resolve);
+      })
+  );
+  return { url: `http://127.0.0.1:${server.address().port}`, requests };
+}
+
+const STOP_NOT_FOUND = { status: 404, body: { success: false, error: 'Browser session not found.' } };
+const STOP_FAILED = { status: 500, body: { success: false, error: 'Internal server error.' } };
+
+async function callFailingInteract(t, options) {
+  const api = await startFailingInteractApi(t, options);
+  const { client } = await startStdio(t, {
+    CLOUD_SERVICE: 'false',
+    FIRECRAWL_API_KEY: 'fc-interact-test',
+    FIRECRAWL_API_URL: api.url,
+  });
+  const result = await client.request('tools/call', {
+    name: 'firecrawl_interact',
+    arguments: { url: 'https://example.com/start', prompt: 'Open the menu', timeout: 1 },
+  });
+  assert.equal(result.isError, true, JSON.stringify(result));
+  assert.equal(result.structuredContent?.scrapeId, 'job-refused', JSON.stringify(result));
+  assert.equal(
+    api.requests.filter((request) => request.method === 'DELETE' && request.url === '/v2/scrape/job-refused/interact').length,
+    1,
+    'the tool tries to stop the session once'
+  );
+  const text = result.content.map((part) => part.text ?? '').join('\n');
+  assert.match(text, /job-refused/, 'the text keeps the scrapeId');
+  return { result, text };
+}
+
+for (const { name, status, error } of [
+  { name: 'a concurrency limit (429)', status: 429, error: 'You have reached the maximum number of concurrent browser sessions.' },
+  { name: 'a failed session start (409)', status: 409, error: 'Replay context is unavailable.' },
+  { name: 'a failed session creation (502)', status: 502, error: 'Failed to create browser session.' },
+]) {
+  test(`a url-mode interact refused with ${name} says no session was left open when the stop finds none`, async (t) => {
+    const { result, text } = await callFailingInteract(t, {
+      interact: { status, body: { success: false, error } },
+      stop: STOP_NOT_FOUND,
+    });
+    assert.match(text, /No browser session was left open/);
+    assert.match(text, /nothing to stop/);
+    assert.doesNotMatch(text, /firecrawl_interact_stop/);
+    assert.equal(result.structuredContent.error.status, status);
+    assert.ok(result.structuredContent.error.message.startsWith(error), result.structuredContent.error.message);
+    assert.doesNotMatch(result.structuredContent.error.message, /firecrawl_interact_stop/);
+  });
+}
+
+test('a url-mode interact that times out keeps the firecrawl_interact_stop advice even when the stop finds no session', async (t) => {
+  const { text } = await callFailingInteract(t, { interact: 'stall', stop: STOP_NOT_FOUND });
+  assert.match(text, /If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId\./);
+  assert.doesNotMatch(text, /No browser session was left open/);
+});
+
+test('a url-mode interact refused by the API keeps the firecrawl_interact_stop advice when the stop itself fails', async (t) => {
+  const { result, text } = await callFailingInteract(t, {
+    interact: { status: 429, body: { success: false, error: 'Rate limit exceeded.' } },
+    stop: STOP_FAILED,
+  });
+  assert.match(text, /If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId\./);
+  assert.doesNotMatch(text, /No browser session was left open/);
+  assert.equal(result.structuredContent.error.status, 429);
+});
