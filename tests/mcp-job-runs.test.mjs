@@ -812,7 +812,7 @@ test('Jobs preserves full, pretty-printed results with Batch disabled or filtere
     assert.equal(body.notice, undefined);
     assert.equal(body.ops[0].data.markdown, '🌐'.repeat(32000));
     assert.deepEqual(body.data, [body.ops[0].data]);
-    assert.equal(result.content[0].text, JSON.stringify(body, null, 2));
+    assert.equal(result.content[0].text, JSON.stringify(body));
   }
 });
 

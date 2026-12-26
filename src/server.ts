@@ -1257,7 +1257,7 @@ export function createFirecrawlMcpServer(
   }
 
   function asText(data: unknown): string {
-    return JSON.stringify(data, null, 2);
+    return JSON.stringify(data);
   }
 
   // scrape tool (v2 semantics, minimal args)
