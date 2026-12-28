@@ -7,7 +7,8 @@ import { z } from 'zod';
  * boolean field becomes a boolean, a JSON-encoded array string in an array
  * field is parsed, a format or parser object the API accepts
  * ({type: 'markdown'}, {type: 'json', schema}) becomes the tool's own form,
- * and an `httpUrl()` field sent without a scheme gets `https://`.
+ * an `httpUrl()` field sent without a scheme gets `https://`, and a
+ * `placeName()` field sent as firecrawl_scrape's location object becomes text.
  * Validation still runs afterwards, so bounds and enums are unchanged.
  */
 
@@ -49,6 +50,63 @@ export function httpUrl() {
   const schema = z.string().trim().refine(isHttpUrl, 'Invalid URL');
   HTTP_URL_FIELDS.add(schema);
   return schema;
+}
+
+const PLACE_FIELDS = new WeakSet<object>();
+
+/**
+ * A place written as text ("Berlin,Germany"). firecrawl_scrape takes its
+ * location as {country, languages}, so agents send that object here too; the
+ * normalizer writes it as text. Do not wrap it in `.describe()`: the
+ * normalizer recognizes this exact instance.
+ */
+export function placeName() {
+  const schema = z.string();
+  PLACE_FIELDS.add(schema);
+  return schema;
+}
+
+// The search API infers the country from the last part of the location by its
+// own list of English names. These are the ones Intl spells differently.
+const API_COUNTRY_NAMES: Record<string, string> = {
+  CD: 'Democratic Republic of the Congo',
+  CG: 'Republic of the Congo',
+  CI: 'Ivory Coast',
+  CZ: 'Czech Republic',
+  HK: 'Hong Kong',
+  MO: 'Macao',
+  PS: 'Palestine',
+  TL: 'East Timor',
+  TR: 'Turkey',
+  VC: 'Saint Vincent and the Grenadines',
+};
+const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+
+/** The English name of a two-letter country code; any longer text is taken as a name. */
+function countryName(country: string): string | undefined {
+  if (country.length > 2) return country;
+  const code = country.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(code) || code === 'ZZ') return undefined;
+  return (
+    API_COUNTRY_NAMES[code] ??
+    REGION_NAMES.of(code)
+      ?.normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(' & ', ' and ')
+      .replace(/^St\. /, 'Saint ')
+  );
+}
+
+/** A location object as "City,Region,Country", or undefined when it names no place or an unknown country. */
+function placeText(value: Record<string, unknown>): string | undefined {
+  const part = (key: string) => {
+    const text = value[key];
+    return typeof text === 'string' && text.trim() ? text.trim() : undefined;
+  };
+  const code = part('country');
+  const country = code && countryName(code);
+  if (code && !country) return undefined;
+  return [part('city'), part('region'), country].filter(Boolean).join(',') || undefined;
 }
 
 // Option-bearing objects keyed by the list they appear in, mapped to the
@@ -154,6 +212,9 @@ function normalizeValue(schema: Schema, value: unknown): unknown {
     if (HTTP_SCHEME.test(url)) return url.replace(HTTP_SCHEME, '$1//');
     if (!url || URL_SCHEME.test(url) || /^\/(?!\/)/.test(url)) return value;
     return `https://${url.replace(/^\/\//, '')}`;
+  }
+  if (inner && PLACE_FIELDS.has(inner) && isPlainObject(value)) {
+    return placeText(value) ?? value;
   }
   const def = inner?._zod?.def;
   if (!def) return value;
