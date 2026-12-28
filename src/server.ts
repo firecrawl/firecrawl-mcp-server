@@ -4056,6 +4056,13 @@ Deprecated compatibility entry point. Use firecrawl_scrape once per known URL wi
   });
 
   // Interact tools (scrape-bound browser sessions)
+  function stopInteractSession(client: FirecrawlApp, scrapeId: string, origin: string) {
+    return (client as any).http.delete(
+      `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
+      originHeaders(origin)
+    );
+  }
+
   server.addTool({
     name: 'firecrawl_interact',
     annotations: {
@@ -4150,7 +4157,34 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
       if (code) interactArgs.code = code;
       if (language) interactArgs.language = language;
       if (timeout != null) interactArgs.timeout = timeout;
-      const res = await client.interact(activeScrapeId, interactArgs as any);
+      let res: unknown;
+      try {
+        res = await client.interact(activeScrapeId, interactArgs as any);
+      } catch (error) {
+        if (!openedFromUrl) throw error;
+        // The caller never received this scrapeId, so stop the session this call
+        // opened instead of leaving it billed until it idles out.
+        const stop = await stopInteractSession(client, activeScrapeId, origin).then(
+          () => 'stopped' as const,
+          (stopError: any) => (stopError?.response?.status === 404 ? ('not_found' as const) : ('failed' as const))
+        );
+        const apiDetail = apiErrorDetails(error);
+        const detail = apiDetail ??
+          networkErrorDetails(error) ?? { message: error instanceof Error ? error.message : String(error) };
+        // An API answer means the request has finished, so a 404 from the stop
+        // proves no session is stored. After a timeout the session can still be
+        // stored moments later, so a 404 there proves nothing.
+        const answered = apiDetail !== undefined && apiDetail.status !== 408 && apiDetail.status !== 504;
+        const message =
+          stop === 'not_found' && answered
+            ? `${detail.message} The call used scrapeId ${activeScrapeId}. No browser session was left open for it, so there is nothing to stop.`
+            : `${detail.message} The session was opened for scrapeId ${activeScrapeId}. ${
+                stop === 'stopped'
+                  ? 'Its browser session has been stopped.'
+                  : 'If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId.'
+              }`;
+        throw new UserError(message, { success: false, error: { ...detail, message }, scrapeId: activeScrapeId });
+      }
       if (!res || typeof res !== 'object' || Array.isArray(res)) {
         return structuredText(openedFromUrl ? { scrapeId: activeScrapeId, result: res } : res);
       }
@@ -4183,10 +4217,7 @@ Stop the live interact session associated with a \`scrapeId\` and release its re
       const client = getClient(session);
       const { scrapeId } = args as { scrapeId: string };
       log.info('Stopping interact session', { scrapeId });
-      const res = await (client as any).http.delete(
-        `/v2/scrape/${encodeURIComponent(scrapeId)}/interact`,
-        originHeaders(requestOrigin(mcpClient, session))
-      );
+      const res = await stopInteractSession(client, scrapeId, requestOrigin(mcpClient, session));
       return structuredText(res?.data ?? {});
     },
   });

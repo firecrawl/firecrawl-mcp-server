@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@9003cb5d51e4": {
+  "firecrawl_batch_create@ed02408d8485": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1316,6 +1316,50 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "maxAge": {
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "waitFor": {
+                "description": "\"scrape\": ms to wait before reading the page.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "timeout": {
+                "description": "Per-operation timeout in ms.",
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "mobile": {
+                "description": "\"scrape\": emulate a mobile device.",
+                "type": "boolean"
+              },
+              "includeTags": {
+                "description": "\"scrape\": keep only these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excludeTags": {
+                "description": "\"scrape\": remove these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "location": {
+                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
               }
             },
             "required": [
@@ -1418,6 +1462,9 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Created Firecrawl job handle and optional initial operation results.",
@@ -1524,7 +1571,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@7f158f992f77": {
+  "firecrawl_batch_run@4631dad6e6fd": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1648,6 +1695,50 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "maxAge": {
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "waitFor": {
+                "description": "\"scrape\": ms to wait before reading the page.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "timeout": {
+                "description": "Per-operation timeout in ms.",
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "mobile": {
+                "description": "\"scrape\": emulate a mobile device.",
+                "type": "boolean"
+              },
+              "includeTags": {
+                "description": "\"scrape\": keep only these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excludeTags": {
+                "description": "\"scrape\": remove these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "location": {
+                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
               }
             },
             "required": [
@@ -1755,13 +1846,16 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@abcd99dbb146": {
+  "firecrawl_batch_run@e574d055e32e": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1885,6 +1979,50 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "maxAge": {
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "waitFor": {
+                "description": "\"scrape\": ms to wait before reading the page.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "timeout": {
+                "description": "Per-operation timeout in ms.",
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "mobile": {
+                "description": "\"scrape\": emulate a mobile device.",
+                "type": "boolean"
+              },
+              "includeTags": {
+                "description": "\"scrape\": keep only these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excludeTags": {
+                "description": "\"scrape\": remove these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "location": {
+                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
               }
             },
             "required": [
@@ -1992,13 +2130,16 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_status@b1862c5c3049": {
+  "firecrawl_batch_status@dd23936f6d84": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -2044,7 +2185,7 @@
           "maximum": 9007199254740991
         },
         "limit": {
-          "description": "Max ops to return when inspecting a job (default 100 with data, max 500), or max jobs when listing recent jobs (jobId omitted, max 100).",
+          "description": "Ops per page when inspecting a batch (default 100, max 500; a page over 100 KB is cut short, so continue from pagination.nextOffset), or batches when listing (jobId omitted, max 100).",
           "type": "integer",
           "minimum": 1,
           "maximum": 500
@@ -4953,7 +5094,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@479e85bec588": {
+  "firecrawl_job_run@81606bee1237": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5076,6 +5217,50 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "maxAge": {
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "waitFor": {
+                "description": "\"scrape\": ms to wait before reading the page.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "timeout": {
+                "description": "Per-operation timeout in ms.",
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "mobile": {
+                "description": "\"scrape\": emulate a mobile device.",
+                "type": "boolean"
+              },
+              "includeTags": {
+                "description": "\"scrape\": keep only these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excludeTags": {
+                "description": "\"scrape\": remove these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "location": {
+                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
               }
             },
             "required": [
@@ -5183,13 +5368,16 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@eb29bf54c5d3": {
+  "firecrawl_job_run@9d4e83756e9b": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5312,6 +5500,50 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "maxAge": {
+                "description": "\"scrape\": accept recently indexed content up to this many ms old; 0 for a live fetch.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "waitFor": {
+                "description": "\"scrape\": ms to wait before reading the page.",
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 60000
+              },
+              "timeout": {
+                "description": "Per-operation timeout in ms.",
+                "type": "integer",
+                "minimum": 1000,
+                "maximum": 300000
+              },
+              "mobile": {
+                "description": "\"scrape\": emulate a mobile device.",
+                "type": "boolean"
+              },
+              "includeTags": {
+                "description": "\"scrape\": keep only these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "excludeTags": {
+                "description": "\"scrape\": remove these tags or CSS selectors.",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "location": {
+                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": true
               }
             },
             "required": [
@@ -5419,6 +5651,9 @@
             "string",
             "null"
           ]
+        },
+        "warnings": {
+          "description": "API warnings, such as op fields it ignored."
         }
       },
       "description": "Result of enqueuing or executing operations inside a Firecrawl job.",

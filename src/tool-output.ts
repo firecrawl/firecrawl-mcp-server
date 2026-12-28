@@ -562,9 +562,11 @@ export const creditUsageOutputSchema = z
 
 // --- src/job-runs.ts tools --------------------------------------------------
 
-export function withBatchNotice(schema: z.ZodObject) {
+export function withBatchNotice(schema: z.ZodObject, withWarnings = false) {
   const extended = schema.extend({
     notice: str('How to retrieve omitted batch results, when applicable.'),
+    // Undeclared keys never reach structuredContent.
+    ...(withWarnings ? { warnings: unknown('API warnings, such as op fields it ignored.') } : {}),
   });
   return schema.description ? extended.describe(schema.description) : extended;
 }
