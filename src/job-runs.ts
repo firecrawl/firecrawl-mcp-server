@@ -592,8 +592,9 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     const tagged = context.tag ? { tag: context.tag } : {};
     const firstOp = isPlainRecord(ops?.[0]) ? ops[0] : undefined;
     const document = firstOp?.op === 'scrape' || firstOp?.op === 'pipe';
+    // Only an op with an index names a file to read; a result without one points to the export alone.
     const fullResult =
-      (context.fs && jobId !== undefined
+      (context.fs && jobId !== undefined && typeof firstOp?.index === 'number'
         ? `Read the full result in place, a slice at a time, with ${fsCall(jobId, firstOp?.index, document)}, or call `
         : 'For the full result, call ') +
       nextCall(BATCH_TOOLS.export, { jobId, ...tagged, format: 'markdown', inline: false }) +

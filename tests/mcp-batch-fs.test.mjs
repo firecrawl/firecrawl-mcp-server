@@ -35,7 +35,8 @@ test('a command mounts the batch and answers its output with the workspace to re
   });
   assert.equal(result.content[0].text, '3\n\n[workspaceId: ws_1]');
 
-  await call(client, { jobId: 'job_0123456789abcdef', command: 'cat found.txt', workspaceId: 'ws_1' });
+  const reused = await call(client, { jobId: 'job_0123456789abcdef', command: 'cat found.txt', workspaceId: 'ws_1' });
+  assert.notEqual(reused.isError, true, JSON.stringify(reused));
   assert.deepEqual(bashCalls(api).map((request) => request.body.alexandria), [
     { provider: 'firecrawl', capability: 'bash', options: { batchId: 'job_0123456789abcdef', command: 'wc -l < batch/index.jsonl' } },
     { provider: 'firecrawl', capability: 'bash', options: { batchId: 'job_0123456789abcdef', command: 'cat found.txt', workspaceId: 'ws_1' } },
@@ -68,9 +69,28 @@ test('a refusal from the workspace is relayed with what to do next', async (t) =
   assert.match(budget.content[0].text, /up to 100 pages and 32 MiB/);
 });
 
-test('an invented batch ID is refused before any call', async (t) => {
+test('a malformed batch ID is refused before any call', async (t) => {
   const { api, client } = await startStdioWithApi(t, { bash: () => answer({ stdout: '', stderr: '', exitCode: 0 }) });
   const result = await call(client, { jobId: 'my-batch', command: 'ls' }).catch((error) => ({ isError: true, error }));
   assert.equal(result.isError, true);
   assert.equal(bashCalls(api).length, 0);
+});
+
+test('a well-formed batch ID the caller cannot see is relayed as unavailable', async (t) => {
+  const { client } = await startStdioWithApi(t, {
+    bash: () => ({ provider: 'firecrawl', capability: 'bash', error: { code: 'batch_unavailable', message: 'No batch with this ID is available to this caller.' } }),
+  });
+  const result = await call(client, { jobId: 'job_0123456789abcdef', command: 'ls' });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /No batch with this ID is available/);
+});
+
+test('a cut stderr says so and marks the result truncated', async (t) => {
+  const { client } = await startStdioWithApi(t, {
+    bash: () => answer({ stdout: 'ok\n', stderr: 'e'.repeat(5_000), exitCode: 2, workspaceId: 'ws_1' }),
+  });
+  const result = await call(client, { jobId: 'job_0123456789abcdef', command: 'grep -r x batch' });
+  assert.equal(result.structuredContent.truncated, true);
+  assert.equal(result.structuredContent.stdout, 'ok\n');
+  assert.match(result.structuredContent.stderr, /stderr was cut at 4,000 of 5,000 characters/);
 });

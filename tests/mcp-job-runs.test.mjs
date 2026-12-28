@@ -1020,7 +1020,16 @@ test('both mode filters each Batch tool independently and recommends only availa
     const status = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId } });
     assert.equal(status.structuredContent.job.id, jobId);
     assert.equal(api.seen.at(-1).url, '/v2/batches/' + jobId + '?includeData=false&limit=100');
+    // firecrawl_batch_fs is filtered on its own name too.
+    assert.equal(tools.some(tool => tool.name === 'firecrawl_batch_fs'), true);
   }
+  const withoutFs = await connect(t, api.url, undefined, {
+    batchTools: 'both',
+    unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_fs' },
+  });
+  const names = (await withoutFs.listTools()).tools.map(tool => tool.name);
+  assert.equal(names.includes('firecrawl_batch_fs'), false);
+  for (const action of actions) assert.ok(names.includes('firecrawl_batch_' + action), action);
 });
 
 test('run descriptions and validation errors never suggest a filtered Batch create tool', async t => {

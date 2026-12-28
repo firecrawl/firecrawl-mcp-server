@@ -4371,6 +4371,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   if (batchFsAvailable) {
     registerBatchFsTool(server, {
       canList: hasCredential,
+      jobIdPattern,
       runBash: (bashOptions, { session, client: mcpClient }) =>
         executeExchangeCalls(
           session,

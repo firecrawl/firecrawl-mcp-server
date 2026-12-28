@@ -27,11 +27,12 @@ export const BATCH_FS_DESCRIPTION =
   'then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. ' +
   `Output over ${BATCH_FS_STDOUT_MAX.toLocaleString('en-US')} characters is cut: narrow with head, grep or jq. For a downloadable file use ${BATCH_TOOLS.export}.`;
 
-export const batchFsSchema = z
+/** The tool's arguments. jobIdPattern is the one the Batch tools check, so all six accept the same IDs. */
+export const batchFsSchema = (jobIdPattern: RegExp) => z
   .object({
     jobId: z
       .string()
-      .regex(/^job_[A-Za-z0-9_-]{1,128}$/, `Use the job_... ID returned by ${BATCH_TOOLS.create}.`)
+      .regex(jobIdPattern, `Use the job_... ID returned by ${BATCH_TOOLS.create}.`)
       .describe(`Batch job_... ID returned by ${BATCH_TOOLS.create}.`),
     command: z
       .string()
@@ -47,7 +48,7 @@ export const batchFsSchema = z
   })
   .strict();
 
-type BatchFsArgs = z.infer<typeof batchFsSchema>;
+type BatchFsArgs = z.infer<ReturnType<typeof batchFsSchema>>;
 
 /** Runs one firecrawl/bash call and answers its Alexandria envelope, as JSON text. */
 export type RunBash = (
@@ -71,13 +72,15 @@ export function batchFsText({ stdout, stderr, exitCode }: { stdout: string; stde
 
 export function registerBatchFsTool<S extends Record<string, unknown> | undefined>(
   server: Pick<McpRuntime<S>, 'addTool'>,
-  options: { canList: (session?: S) => boolean; runBash: RunBash }
+  options: { canList: (session?: S) => boolean; runBash: RunBash; jobIdPattern: RegExp }
 ): void {
   server.addTool({
     name: BATCH_FS_TOOL,
     annotations: {
       title: 'Read Firecrawl batch results',
-      readOnlyHint: true, // The batch is mounted read-only; files written stay in a scratch workspace.
+      // The batch is mounted read-only. A redirect can write to the tool's own private scratch
+      // workspace, which expires after 5 idle minutes; nothing outside it changes.
+      readOnlyHint: true,
       openWorldHint: false, // No network: commands see the batch and the workspace only.
       destructiveHint: false,
       idempotentHint: false,
@@ -85,7 +88,7 @@ export function registerBatchFsTool<S extends Record<string, unknown> | undefine
     canList: options.canList,
     description: BATCH_FS_DESCRIPTION,
     outputSchema: batchFsOutputSchema,
-    parameters: batchFsSchema,
+    parameters: batchFsSchema(options.jobIdPattern),
     execute: async (args: unknown, context): Promise<ContentResult> => {
       const { jobId, command, workspaceId } = args as BatchFsArgs;
       const envelope = JSON.parse(
@@ -105,14 +108,20 @@ export function registerBatchFsTool<S extends Record<string, unknown> | undefine
       }
       const out = cut(typeof data.stdout === 'string' ? data.stdout : '', BATCH_FS_STDOUT_MAX);
       const err = cut(typeof data.stderr === 'string' ? data.stderr : '', BATCH_FS_STDERR_MAX);
-      const stderr = out.cut
-        ? `${err.text}${err.text ? '\n' : ''}stdout was cut at ${BATCH_FS_STDOUT_MAX.toLocaleString('en-US')} of ${data.stdout.length.toLocaleString('en-US')} characters. Narrow the command, or write the output to a file and read it in parts with sed -n or head.`
-        : err.text;
+      const notices = [
+        err.cut
+          ? `stderr was cut at ${BATCH_FS_STDERR_MAX.toLocaleString('en-US')} of ${data.stderr.length.toLocaleString('en-US')} characters; send 2> errors.txt and read it in parts.`
+          : '',
+        out.cut
+          ? `stdout was cut at ${BATCH_FS_STDOUT_MAX.toLocaleString('en-US')} of ${data.stdout.length.toLocaleString('en-US')} characters. Narrow the command, or write the output to a file and read it in parts with sed -n or head.`
+          : '',
+      ].filter(Boolean);
+      const stderr = [err.text, ...notices].filter(Boolean).join('\n');
       const result = { stdout: out.text, stderr, exitCode: data.exitCode as number };
       const workspace = typeof data.workspaceId === 'string' ? `\n[workspaceId: ${data.workspaceId}]` : '';
       return withStructured(batchFsText(result) + workspace, {
         ...result,
-        ...(out.cut ? { truncated: true } : {}),
+        ...(out.cut || err.cut ? { truncated: true } : {}),
         ...(typeof data.workspaceId === 'string' ? { workspaceId: data.workspaceId } : {}),
         ...(typeof data.expiresAt === 'string' ? { expiresAt: data.expiresAt } : {}),
       });
