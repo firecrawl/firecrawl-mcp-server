@@ -7,7 +7,8 @@ import { z } from 'zod';
  * boolean field becomes a boolean, a JSON-encoded array string in an array
  * field is parsed, a format or parser object the API accepts
  * ({type: 'markdown'}, {type: 'json', schema}) becomes the tool's own form,
- * and an `httpUrl()` field sent without a scheme gets `https://`.
+ * an `httpUrl()` field sent without a scheme gets `https://`, and a
+ * `placeName()` field sent as firecrawl_scrape's location object becomes text.
  * Validation still runs afterwards, so bounds and enums are unchanged.
  */
 
@@ -49,6 +50,82 @@ export function httpUrl() {
   const schema = z.string().trim().refine(isHttpUrl, 'Invalid URL');
   HTTP_URL_FIELDS.add(schema);
   return schema;
+}
+
+const PLACE_FIELDS = new WeakSet<object>();
+
+/**
+ * A place written as text ("Berlin,Germany"). firecrawl_scrape takes its
+ * location as {country, languages}, so agents send that object here too; the
+ * normalizer writes it as text. Do not wrap it in `.describe()`: the
+ * normalizer recognizes this exact instance.
+ */
+export function placeName() {
+  const schema = z.string();
+  PLACE_FIELDS.add(schema);
+  return schema;
+}
+
+// The search API infers the country from the last part of the location by its
+// own list of English names. These are the ones Intl spells differently.
+const API_COUNTRY_NAMES: Record<string, string> = {
+  AX: 'Aland',
+  BQ: 'Bonaire',
+  CD: 'Democratic Republic of the Congo',
+  CG: 'Republic of the Congo',
+  CI: 'Ivory Coast',
+  CZ: 'Czech Republic',
+  GS: 'South Georgia and the South Sandwich Islands',
+  HK: 'Hong Kong',
+  HM: 'Heard Island and McDonald Islands',
+  MO: 'Macao',
+  PS: 'Palestine',
+  TL: 'East Timor',
+  TR: 'Turkey',
+  UM: 'U.S. Minor Outlying Islands',
+  VC: 'Saint Vincent and the Grenadines',
+};
+// The country codes the search API knows. Intl also names codes that are not
+// countries (EU, UN) or are retired (SU, DD), so its answer alone is not enough.
+const API_COUNTRY_CODES = new Set((
+  'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS ' +
+  'BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE ' +
+  'EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM ' +
+  'HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC ' +
+  'LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA ' +
+  'NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW ' +
+  'SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO ' +
+  'TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW'
+).split(' '));
+const REGION_NAMES = new Intl.DisplayNames(['en'], { type: 'region', fallback: 'none' });
+
+/** The English name of a two-letter country code; any longer text is taken as a name. */
+function countryName(country: string): string | undefined {
+  if (country.length > 2) return country;
+  const upper = country.toUpperCase();
+  // UK is not the ISO code, but it can only mean one country.
+  const code = upper === 'UK' ? 'GB' : upper;
+  if (!API_COUNTRY_CODES.has(code)) return undefined;
+  return (
+    API_COUNTRY_NAMES[code] ??
+    REGION_NAMES.of(code)
+      ?.normalize('NFD')
+      .replace(/\p{M}/gu, '')
+      .replace(' & ', ' and ')
+      .replace(/^St\. /, 'Saint ')
+  );
+}
+
+/** A location object as "City,Region,Country", or undefined when it names no place or an unknown country. */
+function placeText(value: Record<string, unknown>): string | undefined {
+  const part = (key: string) => {
+    const text = value[key];
+    return typeof text === 'string' && text.trim() ? text.trim() : undefined;
+  };
+  const code = part('country');
+  const country = code && countryName(code);
+  if (code && !country) return undefined;
+  return [part('city'), part('region'), country].filter(Boolean).join(',') || undefined;
 }
 
 // Option-bearing objects keyed by the list they appear in, mapped to the
@@ -154,6 +231,9 @@ function normalizeValue(schema: Schema, value: unknown): unknown {
     if (HTTP_SCHEME.test(url)) return url.replace(HTTP_SCHEME, '$1//');
     if (!url || URL_SCHEME.test(url) || /^\/(?!\/)/.test(url)) return value;
     return `https://${url.replace(/^\/\//, '')}`;
+  }
+  if (inner && PLACE_FIELDS.has(inner) && isPlainObject(value)) {
+    return placeText(value) ?? value;
   }
   const def = inner?._zod?.def;
   if (!def) return value;

@@ -3014,6 +3014,18 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
             input.calls = call;
           }
         }
+        // A JSON array sent as text is already parsed. One call sent as text is
+        // read here; other text is refused by name, because the schema's array
+        // limit would report it as a string over 20 characters.
+        if (typeof input.calls === 'string') {
+          let parsed: unknown;
+          try { parsed = JSON.parse(input.calls); } catch { /* refused below */ }
+          if (typeof parsed !== 'object' || parsed === null) {
+            const message = `${ALEXANDRIA_READ_TOOL} takes \`calls\` as an array of 1-${EXCHANGE_MAX_CALLS} {provider, capability, options} objects. This call sent text that is not a complete JSON array, so nothing ran. Send \`calls\` as an array, not as a string.`;
+            throw new UserError(message, { success: false, message });
+          }
+          input.calls = parsed;
+        }
         const calls = input.calls;
         if (typeof calls === 'object' && calls !== null && !Array.isArray(calls)) input.calls = [calls];
         return undefined;

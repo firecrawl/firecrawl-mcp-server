@@ -3,6 +3,7 @@ import { CoreHttpError } from './core-http-error.js';
 import { z } from 'zod';
 import { searchSourceSchema, hasAlexandria, ALEXANDRIA_READ_TOOL, ALEXANDRIA_LIBRARY_TOOL, ALEXANDRIA_SOURCES_ALWAYS_ON, executeToolCall, type AlexandriaTools } from './alexandria';
 import { MCP_CONNECTION_GUIDE_URL } from './recovery.js';
+import { placeName } from './tool-arguments.js';
 
 export function removeEmptyTopLevel<T extends Record<string, any>>(
   obj: T
@@ -73,7 +74,7 @@ export const searchToolBaseFields = {
   limit: z.number().int().min(1).max(100).optional(),
   tbs: z.string().optional(),
   filter: z.string().optional(),
-  location: z.string().optional(),
+  location: placeName().optional(),
   includeDomains: z.array(searchDomainSchema).optional().describe('Hostnames to restrict results to. Mutually exclusive with excludeDomains.'),
   excludeDomains: z.array(searchDomainSchema).optional().describe('Hostnames to leave out of results. Mutually exclusive with includeDomains.'),
   sources: z
