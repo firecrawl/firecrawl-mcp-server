@@ -848,7 +848,7 @@ test('slow synchronous batch calls return the job id once, and fast calls and re
     ['firecrawl_batch_run', { jobId: 'new', ops: withOptions }],
   ]) {
     const { requests } = await call(name, args);
-    assert.deepEqual(requests.at(-1), [posted[0], { ops: [{ maxAge: 0, waitFor: 100, op: 'scrape', url: 'https://example.com' }] }], name);
+    assert.deepEqual(requests.at(-1), [posted[0], { ops: withOptions }], name);
   }
 
   mode = 'refuse';
@@ -1548,7 +1548,7 @@ test('Batch create, run and list keep what fits and name the exact call for the 
   assert.ok(listed.structuredContent.notice.includes(`firecrawl_batch_status {"limit":${listedKept}}`), listed.structuredContent.notice);
 });
 
-test('Batch scrape ops forward scrape settings and fold scrapeOptions into the op', async t => {
+test('Batch scrape ops forward scrape settings and leave scrapeOptions for the API to fold and warn about', async t => {
   const api = await startScriptedJobsApi(t, () => ({ success: true, job: { id: PAGED_JOB, status: 'running' }, ops: [] }));
   const settings = {
     maxAge: 0,
@@ -1576,7 +1576,7 @@ test('Batch scrape ops forward scrape settings and fold scrapeOptions into the o
     });
     assert.deepEqual(api.seen.at(-1).body.ops, [
       { op: 'scrape', url: 'https://example.com/a', ...settings },
-      { op: 'scrape', url: 'https://example.com/b', formats: ['markdown'], maxAge: 0 },
+      { op: 'scrape', url: 'https://example.com/b', formats: ['markdown'], scrapeOptions: { maxAge: 0, formats: ['html'] } },
       { op: 'search', query: 'firecrawl', scrapeOptions: { formats: ['markdown'] } },
     ]);
 
@@ -1584,13 +1584,13 @@ test('Batch scrape ops forward scrape settings and fold scrapeOptions into the o
     const opFields = name => tools.find(tool => tool.name === name).inputSchema.properties.ops.items.properties;
     for (const field of Object.keys(settings)) assert.ok(opFields('firecrawl_batch_create')[field], field);
     if (batchTools === 'both') {
-      // Jobs keeps the op schema its clients reviewed, but still folds scrapeOptions in.
+      // Jobs keeps the op schema its clients reviewed and passes scrapeOptions through too.
       for (const field of Object.keys(settings)) assert.equal(opFields('firecrawl_job_create')[field], undefined, field);
       await client.callTool({
         name: 'firecrawl_job_run',
         arguments: { jobId: 'new', async: true, ops: [{ op: 'scrape', url: 'https://example.com/c', scrapeOptions: { maxAge: 0 } }] },
       });
-      assert.deepEqual(api.seen.at(-1).body.ops, [{ op: 'scrape', url: 'https://example.com/c', maxAge: 0 }]);
+      assert.deepEqual(api.seen.at(-1).body.ops, [{ op: 'scrape', url: 'https://example.com/c', scrapeOptions: { maxAge: 0 } }]);
     }
   }
 });

@@ -193,20 +193,6 @@ const batchJobOpSchema = jobOpSchema.extend({
   skipTlsVerification: z.boolean().optional().describe('"scrape": skip TLS certificate verification.'),
 });
 
-type JobOpArgs = { op: string; scrapeOptions?: Record<string, unknown> };
-
-/**
- * The API reads scrape settings from a "scrape" op itself and ignores its
- * scrapeOptions, so fold them into the op. Fields set on the op win.
- */
-function withScrapeOptionsMerged<T extends JobOpArgs>(ops: ReadonlyArray<T>): Array<T> {
-  return ops.map(op => {
-    if (op.op !== 'scrape' || op.scrapeOptions === undefined) return op;
-    const { scrapeOptions, ...rest } = op;
-    return { ...scrapeOptions, ...rest } as T;
-  });
-}
-
 const jobExportFormatSchema = z
   .enum(['json', 'jsonl', 'csv', 'tsv', 'markdown', 'xlsx', 'zip'])
   .default('markdown')
@@ -974,7 +960,9 @@ export function registerJobRunTools(
       if (label !== undefined) jobBody.label = label;
       if (metadata !== undefined) jobBody.metadata = metadata;
       const opsBody: Record<string, unknown> = {};
-      if (ops !== undefined) opsBody.ops = withScrapeOptionsMerged(ops);
+      // The API folds a scrape op's scrapeOptions into the op and warns when
+      // the two disagree, so ops go as the agent wrote them.
+      if (ops !== undefined) opsBody.ops = ops;
       if (effectiveAsync !== undefined) opsBody.async = effectiveAsync;
       if (concurrency !== undefined) opsBody.concurrency = concurrency;
       const sync = ops !== undefined && effectiveAsync !== true;
@@ -1062,7 +1050,7 @@ export function registerJobRunTools(
           : ops.length > AUTO_ASYNC_OPS_THRESHOLD && !exportOptions
             ? true
             : undefined;
-      const body: Record<string, unknown> = { ops: withScrapeOptionsMerged(ops) };
+      const body: Record<string, unknown> = { ops };
       if (effectiveAsync !== undefined) body.async = effectiveAsync;
       if (concurrency !== undefined) body.concurrency = concurrency;
       const sync = effectiveAsync !== true;
