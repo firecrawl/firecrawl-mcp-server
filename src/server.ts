@@ -4164,17 +4164,25 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
         if (!openedFromUrl) throw error;
         // The caller never received this scrapeId, so stop the session this call
         // opened instead of leaving it billed until it idles out.
-        const stopped = await stopInteractSession(client, activeScrapeId, origin).then(
-          () => true,
-          () => false
+        const stop = await stopInteractSession(client, activeScrapeId, origin).then(
+          () => 'stopped' as const,
+          (stopError: any) => (stopError?.response?.status === 404 ? ('not_found' as const) : ('failed' as const))
         );
-        const detail = apiErrorDetails(error) ??
+        const apiDetail = apiErrorDetails(error);
+        const detail = apiDetail ??
           networkErrorDetails(error) ?? { message: error instanceof Error ? error.message : String(error) };
-        const message = `${detail.message} The session was opened for scrapeId ${activeScrapeId}. ${
-          stopped
-            ? 'Its browser session has been stopped.'
-            : 'If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId.'
-        }`;
+        // An API answer means the request has finished, so a 404 from the stop
+        // proves no session is stored. After a timeout the session can still be
+        // stored moments later, so a 404 there proves nothing.
+        const answered = apiDetail !== undefined && apiDetail.status !== 408 && apiDetail.status !== 504;
+        const message =
+          stop === 'not_found' && answered
+            ? `${detail.message} The call used scrapeId ${activeScrapeId}. No browser session was left open for it, so there is nothing to stop.`
+            : `${detail.message} The session was opened for scrapeId ${activeScrapeId}. ${
+                stop === 'stopped'
+                  ? 'Its browser session has been stopped.'
+                  : 'If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId.'
+              }`;
         throw new UserError(message, { success: false, error: { ...detail, message }, scrapeId: activeScrapeId });
       }
       if (!res || typeof res !== 'object' || Array.isArray(res)) {
