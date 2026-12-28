@@ -49,10 +49,24 @@ export const VAULT_DASHBOARD_URL = 'https://www.firecrawl.dev/app/alexandria/cre
 /** The dashboard page of one Vault, or the Vault home when none is known. */
 const dashboardUrl = (vault?: { slug: string }) => (vault ? VAULT_DASHBOARD_URL + '/' + encodeURIComponent(vault.slug) : VAULT_DASHBOARD_URL);
 const API_KEYS_URL = 'https://www.firecrawl.dev/app/api-keys';
-/** Where published items are shared: https://alexandria.firecrawl.dev/@<creator>/<item>. */
+/** Where published items are shared: https://alexandria.firecrawl.dev/<creator>/<item>. */
 export const ALEXANDRIA_HOST = 'alexandria.firecrawl.dev';
-const SHARE_PATTERN = 'https://' + ALEXANDRIA_HOST + '/@<creator>/<item>';
-const shareUrlFor = (creatorSlug: string, itemSlug: string) => 'https://' + ALEXANDRIA_HOST + '/@' + encodeURIComponent(creatorSlug) + '/' + encodeURIComponent(itemSlug);
+const SHARE_PATTERN = 'https://' + ALEXANDRIA_HOST + '/<creator>/<item>';
+/** First path segments on the Alexandria host that are pages of the site, never a creator. */
+const RESERVED_SHARE_ROOTS = new Set(
+  (
+    'about account admin agent agents alexandria alternatives api app articles auth benchmarks billing blog bounties brand brand-kit c careers ' +
+    'categories changelog companies compare connectors contact contact-sales crawl creator creators customers datasets deals deep-research demand ' +
+    'directory discover docs edit enterprise events exchange extract fantasy feed finance fire firecrawl flight-search flights following formats ' +
+    'founding free-tools glossary go guides health integrations interact internal invite items jobs launch-week learn legal listings login marketing ' +
+    'marketplace mcp me metrics monitor new oauth onboarding openapi packs parse partner-program partners platform playground plugins podcasts press ' +
+    'preview pricing privacy-policy profile prompts providers public purchases r rankings scrape scrolls search security sellers selling settings ' +
+    'share shopping signin signup skills startups studio support system templates terms terms-of-service tools travel use-cases v v1 v2 vault wanted ' +
+    'what-is-alexandria whitepapers'
+  ).split(' ')
+);
+const shareUrlFor = (creatorSlug: string, itemSlug: string) =>
+  'https://' + ALEXANDRIA_HOST + (RESERVED_SHARE_ROOTS.has(creatorSlug) ? '/creators/' : '/') + encodeURIComponent(creatorSlug) + '/' + encodeURIComponent(itemSlug);
 
 const DEFAULT_API_URL = 'https://api.firecrawl.dev';
 const VAULT_API_PATH = '/exchange/creator-providers';
@@ -620,7 +634,7 @@ function saveResult(vault: VaultRef, response: Json, did: { created: boolean; as
     success: true,
     status: state,
     message,
-    vault: { slug: vault.slug, name: vault.name },
+    vault: compact({ slug: vault.slug, name: vault.name, avatarUrl: vault.avatarUrl }),
     documentId,
     created: did.created || undefined,
     item: itemSummary(item, response.status),
@@ -762,7 +776,7 @@ const saveOutputSchema = z
   .object({
     ...refusalFields,
     status: textField('draft, published, pending_review or flagged.'),
-    vault: unknownField('The Alexandria space the item is in: {slug, name}.'),
+    vault: unknownField('The Alexandria space the item is in: {slug, name, avatarUrl}.'),
     vaults: unknownField('The Alexandria spaces of the account, when one has to be chosen or none exists.'),
     documentId: textField('The item\'s id, for later calls.'),
     created: z.boolean().nullish().describe('true when this call created the item.'),
@@ -880,6 +894,8 @@ function builtInFormats() {
 
 const SHARE_HOSTS = new Set([ALEXANDRIA_HOST, 'www.firecrawl.dev', 'firecrawl.dev']);
 const SHARE_PATHS = [/^\/(?:@|%40)([^/]+)\/([^/]+)\/?$/i, /^\/vault\/([^/]+)\/([^/]+)\/?$/i, /^\/creators\/([^/]+)\/([^/]+)\/?$/i];
+/** Read only from a full link on the Alexandria host: elsewhere two bare segments are any page. */
+const BARE_SHARE_PATH = /^\/([a-z0-9][a-z0-9-]{1,48}[a-z0-9])\/([^/]+)\/?$/i;
 const SHARE_SLUG_PATTERN = /^[a-z0-9-]+$/;
 const MAX_SHARE_SLUG_CHARS = 120;
 const itemSlugSchema = (about: string) => z.string().trim().min(1).max(120).regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]+$/, 'a slug is letters, digits, dots, underscores and hyphens').optional().describe(about);
@@ -887,8 +903,8 @@ const itemSlugSchema = (about: string) => z.string().trim().min(1).max(120).rege
 const remixParameters = z
   .strictObject({
     url: z.string().trim().min(1).max(2048).optional().describe('The item\'s share link: ' + SHARE_PATTERN + ', as in a firecrawl_search result with category "creator" or a link the user gave.'),
-    creatorSlug: itemSlugSchema('The creator\'s slug, the <creator> in /@<creator>/<item>; with itemSlug, instead of url.'),
-    itemSlug: itemSlugSchema('The item\'s slug, the <item> in /@<creator>/<item>; with creatorSlug, instead of url.'),
+    creatorSlug: itemSlugSchema('The creator\'s slug, the <creator> in /<creator>/<item>; with itemSlug, instead of url.'),
+    itemSlug: itemSlugSchema('The item\'s slug, the <item> in /<creator>/<item>; with creatorSlug, instead of url.'),
   })
   .superRefine((value, ctx) => {
     const pair = value.creatorSlug !== undefined || value.itemSlug !== undefined;
@@ -903,6 +919,7 @@ type RemixArgs = z.infer<typeof remixParameters>;
 /** The creator and item a share link names, or undefined for any other link. */
 export function parseShareUrl(raw: string): { creatorSlug: string; itemSlug: string } | undefined {
   let path: string;
+  let onAlexandria = false;
   const value = raw.trim();
   if (!value || value.startsWith('//')) return undefined;
   if (value.startsWith('@')) {
@@ -921,11 +938,12 @@ export function parseShareUrl(raw: string): { creatorSlug: string; itemSlug: str
       return undefined;
     }
     path = url.pathname;
+    onAlexandria = url.hostname.toLowerCase() === ALEXANDRIA_HOST;
   }
   const cleanPath = path.split(/[?#]/)[0];
-  for (const pattern of SHARE_PATHS) {
+  for (const pattern of onAlexandria ? [...SHARE_PATHS, BARE_SHARE_PATH] : SHARE_PATHS) {
     const match = pattern.exec(cleanPath);
-    if (!match) continue;
+    if (!match || (pattern === BARE_SHARE_PATH && RESERVED_SHARE_ROOTS.has(match[1].toLowerCase()))) continue;
     try {
       const target = { creatorSlug: decodeURIComponent(match[1]).toLowerCase(), itemSlug: decodeURIComponent(match[2]).toLowerCase() };
       return [target.creatorSlug, target.itemSlug].every((slug) => slug.length <= MAX_SHARE_SLUG_CHARS && SHARE_SLUG_PATTERN.test(slug))
@@ -997,7 +1015,7 @@ function remixResult(response: Json, requested: { creatorSlug: string; itemSlug:
   return compact({
     success: true,
     message: '"' + title + '" by ' + creatorName + (format ? (/^[aeiou]/.test(format) ? ', an ' : ', a ') + format : '') + (made.length ? ', built ' + made.join(' ') : '') + '. Adapt it in the user\'s workspace as instructions say.',
-    item: compact({ documentId: str(item.documentId), title, format, contentType, creator: { slug: creatorSlug, name: creatorName }, builtWith, builtAt, shareUrl }),
+    item: compact({ documentId: str(item.documentId), title, format, contentType, creator: compact({ slug: creatorSlug, name: creatorName, avatarUrl: httpUrlOf(creator.avatarUrl) }), builtWith, builtAt, shareUrl }),
     summary: str(item.summary),
     remixPrompt: str(item.remixPrompt),
     content: typeof item.content === 'string' ? item.content : typeof item.markdown === 'string' ? item.markdown : undefined,
@@ -1020,7 +1038,7 @@ const remixOutputSchema = z
     code: textField('Machine-readable reason for a refusal: not_found, not_a_share_link, or the API\'s own code.'),
     message: textField('What happened, in a sentence.'),
     error: unknownField('On a refusal: {code, status, retryAfterSeconds}.'),
-    item: unknownField('The item: documentId, title, format, contentType, creator {slug, name}, builtWith {model, harness}, builtAt, shareUrl.'),
+    item: unknownField('The item: documentId, title, format, contentType, creator {slug, name, avatarUrl}, builtWith {model, harness}, builtAt, shareUrl.'),
     summary: textField('What the item does.'),
     remixPrompt: textField('The creator\'s note on how an agent should adapt it for a new user.'),
     content: textField('The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset. Sent in the text block only.'),

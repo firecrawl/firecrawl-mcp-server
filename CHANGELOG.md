@@ -13,6 +13,8 @@
 - `alexandria_library_read` given `calls` as text that is not valid JSON now says so. It used to report a string longer than 20 characters. One call sent as JSON text now runs.
 - `firecrawl_interact` with `url`: when the interact call fails or times out after the tool opened the session, the error now carries the `scrapeId` and the tool stops that session, so it no longer runs until it idles out with no way for the caller to stop it. If that stop request fails, the error tells the caller to stop the session with `firecrawl_interact_stop` and that `scrapeId`.
 - `firecrawl_interact` with `url`: when the API refuses the interact call before it opens a browser session (for example a concurrency limit) and the automatic stop finds no session, the error now says no session was left open instead of telling the caller to run `firecrawl_interact_stop`. After a timeout or connection failure the advice stays.
+- `firecrawl_alexandria_remix` takes share links in their current form, `https://alexandria.firecrawl.dev/<creator>/<item>`; the older forms still work. `shareUrl` is given in the current form.
+- `firecrawl_alexandria_save` and `firecrawl_alexandria_remix` results carry the creator's `avatarUrl` when the API sends one.
 - A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
 
 ## [3.47.0] - 2026-12-22

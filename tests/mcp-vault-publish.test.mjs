@@ -115,6 +115,15 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
 });
 
+test('a save names the picture of the space it went to, when there is one', async (t) => {
+  const avatarUrl = 'https://cdn.example.com/ada.png';
+  const { call } = await start(t, { vaults: [{ ...SAMPLE_VAULT, avatarUrl }] });
+  const draft = saved(await call(SAVE, PIECE));
+  assert.deepEqual(draft.vault, { slug: 'ada-example', name: 'Ada Example', avatarUrl });
+  const published = saved(await call(SAVE, { documentId: draft.documentId, publish: true }));
+  assert.equal(published.vault.avatarUrl, avatarUrl);
+});
+
 test('a save is a draft: nothing is published until a separate call says so', async (t) => {
   const { api, call } = await start(t);
   const draft = saved(await call(SAVE, { ...PIECE, format: 'notes', tags: ['onboarding'], summary: 'Patterns in onboarding emails.' }));

@@ -52,7 +52,7 @@ const bodyHash = (markdown) => createHash('sha256').update(markdown.replace(/\s+
 
 export async function startFakeVaultApi(options = {}) {
   const publishing = options.publishing !== false;
-  const shareBase = 'https://' + (options.shareHost ?? 'alexandria.firecrawl.dev') + '/@';
+  const shareBase = options.shareHost ? 'https://' + options.shareHost + '/@' : 'https://alexandria.firecrawl.dev/';
   const vaults = (options.vaults ?? [SAMPLE_VAULT]).map((vault) => ({
     // Fields the API returns that no tool result may repeat.
     id: 'internal-' + vault.slug,
