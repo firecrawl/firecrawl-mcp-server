@@ -169,6 +169,21 @@ export const libraryOutputSchema = z
   })
   .describe('The output of one shell command over the Alexandria library.');
 
+export const batchFsOutputSchema = z
+  .object({
+    stdout: str("The command's standard output, cut at the output limit."),
+    stderr: str("The command's standard error, including a notice when stdout was cut."),
+    exitCode: num("The command's exit code; grep exits 1 when nothing matched."),
+    truncated: bool('True when stdout or stderr was cut; narrow the command or write it to a file and read that in parts.'),
+    workspaceId: str('Pass back to keep files written in this workspace; it expires after 5 idle minutes.'),
+    expiresAt: str('When the workspace expires unless used again.'),
+    success,
+    error,
+    requestId: alexandriaEnvelope.requestId,
+    message: alexandriaEnvelope.message,
+  })
+  .describe("The output of one shell command over a batch's results.");
+
 export const mapOutputSchema = z
   .object({
     links: unknown('URLs discovered under the website.'),
