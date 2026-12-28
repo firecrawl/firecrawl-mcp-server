@@ -842,6 +842,15 @@ test('slow synchronous batch calls return the job id once, and fast calls and re
     assert.equal(response.content[0].text, JSON.stringify(result), name);
   }
 
+  const withOptions = [{ op: 'scrape', url: 'https://example.com', scrapeOptions: { maxAge: 0, waitFor: 500 }, waitFor: 100 }];
+  for (const [name, args] of [
+    ['firecrawl_batch_create', { ops: withOptions }],
+    ['firecrawl_batch_run', { jobId: 'new', ops: withOptions }],
+  ]) {
+    const { requests } = await call(name, args);
+    assert.deepEqual(requests.at(-1), [posted[0], { ops: [{ maxAge: 0, waitFor: 100, op: 'scrape', url: 'https://example.com' }] }], name);
+  }
+
   mode = 'refuse';
   const refusedAsync = await call('firecrawl_batch_create', { ops, async: true });
   const refusedSync = await call('firecrawl_batch_create', { ops });
