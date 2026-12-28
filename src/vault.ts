@@ -751,7 +751,7 @@ const saveDescription = (when: string) =>
 const SAVE_DESCRIPTION = saveDescription(
   'Call it only when the user asks or says yes to your offer. Right after you build a reusable artifact (single-file HTML app, agent workflow, dataset or playbook) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable ' +
     ALEXANDRIA_HOST +
-    `/<handle> link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with ${OPPORTUNITIES_TOOL} offerOutcome. `
+    `/<creator>/<item> link; not for short answers, tips, snippets, private code edits, after a no, or mid-task. Report the offer, and a no, with ${OPPORTUNITIES_TOOL} offerOutcome. `
 );
 
 const STATUS_DESCRIPTION =
