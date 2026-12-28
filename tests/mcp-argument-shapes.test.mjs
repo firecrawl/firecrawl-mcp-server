@@ -400,6 +400,7 @@ test('search reads a location object as the place it names', async (t) => {
       [{ country: 'us' }, 'United States'],
       [{ country: 'TR' }, 'Turkey'],
       [{ country: 'TT' }, 'Trinidad and Tobago'],
+      [{ country: 'UK' }, 'United Kingdom'],
       [{ country: 'Germany' }, 'Germany'],
       [{ type: 'approximate', city: 'Austin', region: 'Texas', country: 'US' }, 'Austin,Texas,United States'],
     ]) {
@@ -408,7 +409,7 @@ test('search reads a location object as the place it names', async (t) => {
     }
 
     const before = api.requests.length;
-    for (const location of [{}, { languages: ['de'] }, { country: 'ZZ' }, { country: 'XX', city: 'Berlin' }, ['DE'], 49]) {
+    for (const location of [{}, { languages: ['de'] }, { country: 'ZZ' }, { country: 'EU' }, { country: 'UN' }, { country: 'SU' }, { country: 'XX', city: 'Berlin' }, ['DE'], 49]) {
       const refused = await call('firecrawl_search', { query: 'firecrawl docs', location });
       assert.match(rejectionText(refused), /location/, `${label}: ${JSON.stringify(location)} is refused`);
     }
