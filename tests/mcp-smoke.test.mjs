@@ -3774,11 +3774,8 @@ test('every listed tool declares an output schema and returns structured content
       sourceURL: 'https://example.com/',
     },
   };
-  // Two-space pretty-printing: what `asText` produced.
-  assert.equal(
-    scrape.content[0].text,
-    JSON.stringify(expectedScrapePayload, null, 2)
-  );
+  // Compact: indentation would cost the model tokens and carry no data.
+  assert.equal(scrape.content[0].text, JSON.stringify(expectedScrapePayload));
   assert.deepEqual(scrape.structuredContent, expectedScrapePayload);
 
   // Codex reads structuredContent in place of the text block, so fields a later

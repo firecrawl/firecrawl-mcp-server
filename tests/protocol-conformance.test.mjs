@@ -124,7 +124,7 @@ function assertInitializeResult(result, revision, contract) {
 function assertScrapeResult(result) {
   assert.notEqual(result.isError, true, JSON.stringify(result));
   assert.deepEqual(result.content, [
-    { type: 'text', text: JSON.stringify(EXPECTED_SCRAPE, null, 2) },
+    { type: 'text', text: JSON.stringify(EXPECTED_SCRAPE) },
   ]);
   assert.deepEqual(result.structuredContent, EXPECTED_SCRAPE);
 }

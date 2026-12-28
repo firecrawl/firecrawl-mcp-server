@@ -20,7 +20,7 @@ import {
   jobRunOutputSchema,
   jobStatusOutputSchema,
   structuredCompact,
-  structuredText,
+  withStructured,
   withBatchNotice,
 } from './tool-output';
 import { CoreHttpError } from './core-http-error.js';
@@ -305,6 +305,11 @@ async function jobsRequest(
 // Bound the model-facing payload before producing either MCP representation.
 const MAX_INLINE_BYTES = 100_000;
 
+/** Jobs keeps its original pretty-printed text for existing callers. */
+function jobResult(value: unknown): ContentResult {
+  return withStructured(JSON.stringify(value, null, 2), value);
+}
+
 function batchResult(value: unknown): ContentResult {
   if (!isPlainRecord(value)) return structuredCompact(value);
   const result = { ...value };
@@ -355,7 +360,7 @@ export function registerJobRunTools(
   const noun = isBatch ? 'batch' : 'job';
   const inlineLimit = isBatch ? 'the 100 KB response limit' : '2 MB';
   const exportOptionsSchema = jobExportOptionsSchema(inlineLimit);
-  const resultForClient = isBatch ? batchResult : structuredText;
+  const resultForClient = isBatch ? batchResult : jobResult;
 
   function opsTimeoutMs(opCount: number, asyncMode: boolean | undefined): number | undefined {
     // Jobs-only embedders historically let synchronous operations finish without a client deadline.

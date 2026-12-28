@@ -44,15 +44,13 @@ export function withStructured(text: string, data: unknown): ContentResult {
     : { content: [{ type: 'text', text }] };
 }
 
-/** Pretty-printed JSON text — the shape `asText` has always returned — plus structured content. */
+/** Compact JSON text, without indentation the model would pay tokens for, plus structured content. */
 export function structuredText(data: unknown): ContentResult {
-  return withStructured(JSON.stringify(data, null, 2), data);
-}
-
-/** Compact JSON text — the shape `compactText` has always returned — plus structured content. */
-export function structuredCompact(data: unknown): ContentResult {
   return withStructured(JSON.stringify(data), data);
 }
+
+/** The same as `structuredText`, kept under the name embedders import. */
+export const structuredCompact = structuredText;
 
 /** For a payload the caller already serialized: reuse the JSON as structured content. */
 export function structuredJsonText(text: string): ContentResult {
