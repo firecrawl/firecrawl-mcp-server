@@ -197,7 +197,10 @@ test('job run tools are listed for authenticated sessions within description bud
   for (const suffix of ['run', 'status', 'export', 'cancel']) {
     assert.match(tools.find(tool => tool.name === 'firecrawl_job_' + suffix).description, /Deprecated/);
   }
-  assert.ok(!tools.find(tool => tool.name === 'firecrawl_batch_create')._meta?.['anthropic/alwaysLoad']);
+  // Only firecrawl_batch_create is always-load: the other Batch tools need its job.id first.
+  for (const tool of tools.filter(tool => /^firecrawl_(batch|job)_/.test(tool.name))) {
+    assert.equal(tool._meta?.['anthropic/alwaysLoad'], tool.name === 'firecrawl_batch_create' ? true : undefined, tool.name);
+  }
   const expectedTools = [
     'firecrawl_batch_create',
     'firecrawl_batch_run',
@@ -980,7 +983,7 @@ test('both families preserve the Jobs contract while clients approve Batch', asy
       const name = 'firecrawl_' + family + '_' + action;
       const listed = tools.filter(tool => tool.name === name);
       assert.equal(listed.length, 1, name);
-      assert.ok(!listed[0]._meta?.['anthropic/alwaysLoad'], name);
+      assert.equal(listed[0]._meta?.['anthropic/alwaysLoad'], name === 'firecrawl_batch_create' ? true : undefined, name);
       const result = await client.callTool({ name, arguments: args });
       assert.notEqual(result.isError, true, name);
       assert.equal(api.seen.at(-1).url, path + suffix, name);

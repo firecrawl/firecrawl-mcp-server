@@ -808,7 +808,11 @@ export function registerJobRunTools(
         description: `Deprecated. Use ${replacement} when available. ${ids}${results} ${tool.description}`,
       };
     }
-    server.addTool({ ...tool, name: tools[action] });
+    // Clients that defer MCP tools behind a tool search, such as Claude Code, list
+    // firecrawl_batch_create in full from the first turn, so the hints that name it
+    // can be followed without a search. The other Batch tools need its job.id first.
+    const alwaysLoad = isBatch && action === 'create' ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
+    server.addTool({ ...tool, ...alwaysLoad, name: tools[action] });
     if (!isBatch || !api.legacyAliases) return;
     const create = action === 'create';
     const run = action === 'run';
