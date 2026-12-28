@@ -815,9 +815,13 @@ test('slow synchronous batch calls return the job id once, and fast calls and re
   }
 
   mode = 'slow';
-  const withExport = await call('firecrawl_batch_create', { ops, export: { format: 'markdown' } });
+  const exportOptions = { format: 'csv', tag: 'news', status: 'all', columns: ['url', 'title'], inline: false };
+  const withExport = await call('firecrawl_batch_create', { ops, export: exportOptions });
   assert.equal(withExport.response.isError, undefined);
-  assert.match(withExport.response.structuredContent.notice, new RegExp(`call firecrawl_batch_export with jobId "${jobId}"`));
+  assert.ok(
+    withExport.response.structuredContent.notice.includes(`call firecrawl_batch_export with ${JSON.stringify({ jobId, ...exportOptions })}.`),
+    withExport.response.structuredContent.notice
+  );
   assert.deepEqual(withExport.requests.map(([url]) => url), ['/v2/batches', posted[0]]);
 
   mode = 'fast';

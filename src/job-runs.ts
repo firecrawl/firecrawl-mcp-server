@@ -391,8 +391,10 @@ export function registerJobRunTools(
     return jobId;
   }
 
-  function stillRunning(jobId: string, exportRequested: boolean): ContentResult {
-    const exportStep = exportRequested ? ` Once it settles, call ${tools.export} with jobId "${jobId}".` : '';
+  function stillRunning(jobId: string, exportOptions: JobExportOptions | undefined): ContentResult {
+    const exportStep = exportOptions
+      ? ` Once it settles, call ${tools.export} with ${JSON.stringify({ jobId, ...exportOptions })}.`
+      : '';
     const notice = `The operations were submitted once and are still running in ${noun} ${jobId}. Do not resubmit them. Read the results with ${tools.status} (jobId: "${jobId}", wait: true, includeData: true).${exportStep}`;
     return resultForClient({ success: true, job: { id: jobId, status: 'running' }, notice });
   }
@@ -414,7 +416,7 @@ export function registerJobRunTools(
         timeoutMs: SYNC_OPS_WAIT_MS,
       });
     } catch (error) {
-      if (error instanceof UserError && error.extras?.code === 'timeout') return stillRunning(jobId, exportOptions !== undefined);
+      if (error instanceof UserError && error.extras?.code === 'timeout') return stillRunning(jobId, exportOptions);
       if (error instanceof UserError || error instanceof CoreHttpError) throw error;
       const detail = error instanceof Error ? error.message : String(error);
       throw new UserError(
