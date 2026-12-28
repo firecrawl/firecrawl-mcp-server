@@ -83,7 +83,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt/);
   assert.match(save.description, /Never publish as part of another request/);
   // The treatment cohort's description carries the offer too, for clients that cut server instructions short; a call only on a yes.
-  assert.match(save.description, /Call it only when the user asks or says yes to your offer\. Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task\. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome\./);
+  assert.match(save.description, /Call it only when the user asks or says yes to your offer\. Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/<handle> link; not for short answers, tips, snippets, private code edits, after a no, or mid-task\. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome\./);
   // Honest provenance, and what must never go in.
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
   assert.match(save.description, /Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure/);
@@ -109,7 +109,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
   const vault = init.instructions.slice(init.instructions.indexOf(' Right after you build'));
   assert.ok(init.instructions.endsWith(vault) && vault.length < 700, init.instructions.slice(-700));
-  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_alexandria_save as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_alexandria_save as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/<handle> link/);
   assert.match(vault, /Not for short answers, tips, snippets, private code edits, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Save only on a yes; publish only when told\./);
   assert.match(vault, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\. If opted in to bounties, after substantial work you may call it once with a summary as context\.$/);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
