@@ -372,11 +372,12 @@ interface BatchResultContext {
 
 const BATCH_FS = 'firecrawl_batch_fs';
 
-/** The firecrawl_batch_fs call that reads the start of one op's result, or that searches them all. */
-function fsCall(jobId: string | undefined, index?: unknown, document = false): string {
-  const command = typeof index === 'number'
-    ? `head -c 20000 batch/ops/${String(index).padStart(5, '0')}/${document ? 'document.md' : 'response.json'}`
-    : 'cat batch/README.md';
+/** The op's folder in firecrawl_batch_fs. */
+const fsOpDir = (index: number) => `batch/ops/${String(index).padStart(5, '0')}`;
+
+/** The firecrawl_batch_fs call that reads the start of one op's full result, or that searches them all. */
+function fsCall(jobId: string | undefined, index?: unknown): string {
+  const command = typeof index === 'number' ? `head -c 20000 ${fsOpDir(index)}/response.json` : 'cat batch/README.md';
   return nextCall(BATCH_FS, { jobId, command });
 }
 
@@ -595,7 +596,9 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     // Only an op with an index names a file to read; a result without one points to the export alone.
     const fullResult =
       (context.fs && jobId !== undefined && typeof firstOp?.index === 'number'
-        ? `Read the full result in place, a slice at a time, with ${fsCall(jobId, firstOp?.index, document)}, or call `
+        ? `Read the full result in place, a slice at a time, with ${fsCall(jobId, firstOp?.index)}` +
+          (document ? ` (the page text alone is in ${fsOpDir(firstOp.index as number)}/document.md)` : '') +
+          ', or call '
         : 'For the full result, call ') +
       nextCall(BATCH_TOOLS.export, { jobId, ...tagged, format: 'markdown', inline: false }) +
       ' and download it from export.downloadUrl.';

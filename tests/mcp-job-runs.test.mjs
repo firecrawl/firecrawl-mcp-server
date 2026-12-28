@@ -1214,7 +1214,7 @@ test('Batch status returns whole results that fit and shortens a single oversize
   );
   assert.match(
     single.structuredContent.notice,
-    new RegExp(`Read the full result in place, a slice at a time, with firecrawl_batch_fs \\{"jobId":"${PAGED_JOB}","command":"head -c 20000 batch/ops/00000/(document\\.md|response\\.json)"\\}, or call firecrawl_batch_export`)
+    new RegExp(`Read the full result in place, a slice at a time, with firecrawl_batch_fs \\{"jobId":"${PAGED_JOB}","command":"head -c 20000 batch/ops/00000/response\\.json"\\}( \\(the page text alone is in batch/ops/00000/document\\.md\\))?, or call firecrawl_batch_export`)
   );
 });
 
