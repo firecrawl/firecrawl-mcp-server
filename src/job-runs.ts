@@ -36,6 +36,8 @@ export interface JobRunsApiConfig {
   tools: typeof JOB_TOOLS | typeof BATCH_TOOLS;
   legacyAliases: boolean;
   batchToolAvailable?: (name: string) => boolean;
+  /** Whether firecrawl_batch_fs is served beside the Batch tools, so notices can point to it. */
+  batchFsAvailable?: boolean;
   apiUrl?: string;
   resolveOutbound(session?: SessionData): {
     credential?: string;
@@ -364,6 +366,18 @@ interface BatchResultContext {
   includeData?: boolean;
   /** The offset the status call asked for. With a tag it counts within that tag's ops. */
   offset?: number;
+  /** firecrawl_batch_fs is served, so a cut result can be read in place. */
+  fs?: boolean;
+}
+
+const BATCH_FS = 'firecrawl_batch_fs';
+
+/** The firecrawl_batch_fs call that reads the start of one op's result, or that searches them all. */
+function fsCall(jobId: string | undefined, index?: unknown, document = false): string {
+  const command = typeof index === 'number'
+    ? `head -c 20000 batch/ops/${String(index).padStart(5, '0')}/${document ? 'document.md' : 'response.json'}`
+    : 'cat batch/README.md';
+  return nextCall(BATCH_FS, { jobId, command });
 }
 
 function jsonBytes(value: unknown): number {
@@ -549,7 +563,8 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
             ...(withData ? { includeData: true } : {}),
             offset: pagination.offset + kept,
             limit: Math.max(1, kept),
-          }) + '.'
+          }) + '.' +
+          (context.fs && jobId !== undefined ? ` To search every result at once, use ${fsCall(jobId)}.` : '')
       );
     }
   } else if (cut) {
@@ -566,7 +581,8 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
           ...(withData ? { includeData: true } : {}),
           offset,
           limit: Math.max(1, kept),
-        }) + '.'
+        }) + '.' +
+        (context.fs && jobId !== undefined ? ` To search every result at once, use ${fsCall(jobId)}.` : '')
     );
   }
   if (truncatedOp) {
@@ -574,8 +590,12 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     const opName = typeof id === 'string' ? `Op ${id}` : 'The first op';
     // The op matched the status call's tag, so an export with that tag still holds it.
     const tagged = context.tag ? { tag: context.tag } : {};
+    const firstOp = isPlainRecord(ops?.[0]) ? ops[0] : undefined;
+    const document = firstOp?.op === 'scrape' || firstOp?.op === 'pipe';
     const fullResult =
-      'For the full result, call ' +
+      (context.fs && jobId !== undefined
+        ? `Read the full result in place, a slice at a time, with ${fsCall(jobId, firstOp?.index, document)}, or call `
+        : 'For the full result, call ') +
       nextCall(BATCH_TOOLS.export, { jobId, ...tagged, format: 'markdown', inline: false }) +
       ' and download it from export.downloadUrl.';
     if (!marked) {
@@ -753,7 +773,7 @@ export function registerJobRunTools(
   const inlineLimit = isBatch ? 'the 100 KB response limit' : '2 MB';
   const exportOptionsSchema = jobExportOptionsSchema(inlineLimit);
   const resultForClient = (data: unknown, context: BatchResultContext = {}): ContentResult =>
-    isBatch ? batchResult(data, context) : structuredText(data);
+    isBatch ? batchResult(data, { ...context, fs: api.batchFsAvailable === true }) : structuredText(data);
   const opSchema = isBatch ? batchJobOpSchema : jobOpSchema;
 
   function opsTimeoutMs(opCount: number, asyncMode: boolean | undefined): number | undefined {
