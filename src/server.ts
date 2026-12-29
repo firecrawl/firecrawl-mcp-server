@@ -88,6 +88,7 @@ import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
 import { BATCH_TOOLS, CLOUD_JOB_ID_PATTERN, JOB_TOOLS, OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
+import { BATCH_FS_TOOL, registerBatchFsTool } from './batch-fs.js';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
@@ -2740,7 +2741,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
     const requestId = suppliedRequestId ?? randomUUID();
     // The library and skill tools take no request ID, so a refusal cannot ask for it to be
     // sent again.
-    const resendsRequestId = ![ALEXANDRIA_LIBRARY_TOOL, 'firecrawl_save_skill'].includes(tool);
+    const resendsRequestId = ![ALEXANDRIA_LIBRARY_TOOL, 'firecrawl_save_skill', BATCH_FS_TOOL].includes(tool);
     try {
       const response = await relayExchangeError(
         (attempt) => {
@@ -3064,6 +3065,18 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
             }
             input.calls = call;
           }
+        }
+        // A JSON array sent as text is already parsed. One call sent as text is
+        // read here; other text is refused by name, because the schema's array
+        // limit would report it as a string over 20 characters.
+        if (typeof input.calls === 'string') {
+          let parsed: unknown;
+          try { parsed = JSON.parse(input.calls); } catch { /* refused below */ }
+          if (typeof parsed !== 'object' || parsed === null) {
+            const message = `${ALEXANDRIA_READ_TOOL} takes \`calls\` as an array of 1-${EXCHANGE_MAX_CALLS} {provider, capability, options} objects. This call sent text that is not a complete JSON array, so nothing ran. Send \`calls\` as an array, not as a string.`;
+            throw new UserError(message, { success: false, message });
+          }
+          input.calls = parsed;
         }
         const calls = input.calls;
         if (typeof calls === 'object' && calls !== null && !Array.isArray(calls)) input.calls = [calls];
@@ -4215,17 +4228,25 @@ The session runs in an isolated Firecrawl-hosted browser that never receives the
         if (!openedFromUrl) throw error;
         // The caller never received this scrapeId, so stop the session this call
         // opened instead of leaving it billed until it idles out.
-        const stopped = await stopInteractSession(client, activeScrapeId, origin).then(
-          () => true,
-          () => false
+        const stop = await stopInteractSession(client, activeScrapeId, origin).then(
+          () => 'stopped' as const,
+          (stopError: any) => (stopError?.response?.status === 404 ? ('not_found' as const) : ('failed' as const))
         );
-        const detail = apiErrorDetails(error) ??
+        const apiDetail = apiErrorDetails(error);
+        const detail = apiDetail ??
           networkErrorDetails(error) ?? { message: error instanceof Error ? error.message : String(error) };
-        const message = `${detail.message} The session was opened for scrapeId ${activeScrapeId}. ${
-          stopped
-            ? 'Its browser session has been stopped.'
-            : 'If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId.'
-        }`;
+        // An API answer means the request has finished, so a 404 from the stop
+        // proves no session is stored. After a timeout the session can still be
+        // stored moments later, so a 404 there proves nothing.
+        const answered = apiDetail !== undefined && apiDetail.status !== 408 && apiDetail.status !== 504;
+        const message =
+          stop === 'not_found' && answered
+            ? `${detail.message} The call used scrapeId ${activeScrapeId}. No browser session was left open for it, so there is nothing to stop.`
+            : `${detail.message} The session was opened for scrapeId ${activeScrapeId}. ${
+                stop === 'stopped'
+                  ? 'Its browser session has been stopped.'
+                  : 'If its browser session is still open, stop it with firecrawl_interact_stop and this scrapeId.'
+              }`;
         throw new UserError(message, { success: false, error: { ...detail, message }, scrapeId: activeScrapeId });
       }
       if (!res || typeof res !== 'object' || Array.isArray(res)) {
@@ -4381,8 +4402,12 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   });
   // In both mode addTool applies the host filter to each name independently.
   const serveBoth = options.batchTools === 'both';
+  // Reads a batch through Alexandria's firecrawl/bash, so it needs the credential Alexandria does.
+  const batchFsAvailable = (serveBoth || jobTools === BATCH_TOOLS) && !isLocalKeylessStartup() &&
+    (hooks.toolFilter?.(BATCH_FS_TOOL) ?? true);
   const jobsApi = {
     jobIdPattern,
+    batchFsAvailable,
     apiUrl: config.apiUrl,
     resolveOutbound,
     hasCredential,
@@ -4392,6 +4417,23 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   registerJobRunTools(server, { ...jobsApi, tools: jobTools, legacyAliases: useBatchAliases });
   if (serveBoth) {
     registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
+  }
+  if (batchFsAvailable) {
+    registerBatchFsTool(server, {
+      canList: hasCredential,
+      jobIdPattern,
+      runBash: (bashOptions, { session, client: mcpClient }) =>
+        executeExchangeCalls(
+          session,
+          { provider: 'firecrawl', capability: 'bash', options: bashOptions },
+          undefined,
+          undefined,
+          requestOrigin(mcpClient, session),
+          false,
+          undefined,
+          BATCH_FS_TOOL
+        ),
+    });
   }
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);
