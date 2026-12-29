@@ -673,6 +673,45 @@ function fitWarnings(warnings: unknown, used: number): unknown {
   ];
 }
 
+/**
+ * Says in words when completed scrapes got the site's error page, so an agent
+ * does not read a 404 page as the content. Pages fetched again with maxAge 0
+ * are fetched fresh, so the codes that often clear up get a retry hint.
+ */
+function httpErrorNotice(result: Record<string, unknown>): string | undefined {
+  const job = isPlainRecord(result.job) ? result.job : undefined;
+  const counts = isPlainRecord(job?.counts) ? job.counts : undefined;
+  const total = typeof counts?.httpErrors === 'number' ? counts.httpErrors : 0;
+  if (total <= 0) return undefined;
+  const byStatus = new Map<number, number>();
+  let shown = 0;
+  let withoutCode = 0;
+  if (Array.isArray(result.ops)) {
+    for (const op of result.ops) {
+      if (!isPlainRecord(op) || op.httpError !== true) continue;
+      shown += 1;
+      if (typeof op.statusCode === 'number') {
+        byStatus.set(op.statusCode, (byStatus.get(op.statusCode) ?? 0) + 1);
+      } else {
+        withoutCode += 1;
+      }
+    }
+  }
+  const codes = [...byStatus.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([code, count]) => (count > 1 ? `${code} x${count}` : String(code)));
+  // Older API builds flag error ops without their status code.
+  if (codes.length > 0 && withoutCode > 0) codes.push(`${withoutCode} without a code`);
+  const breakdown =
+    codes.length === 0 ? '' : ` (${codes.join(', ')}${shown < total ? ' among the ops shown' : ''})`;
+  const pages = total === 1 ? '1 completed page' : `${total} completed pages`;
+  return (
+    `${pages} answered an HTTP error${breakdown}, so the result is the site's error page, not its content; ` +
+    'those ops are marked httpError: true. 404 and 410 mean the page does not exist, and 401 or 403 that the site refused access. ' +
+    '429 and 5xx pages often load on a retry: run those ops again in this batch with maxAge: 0 to fetch them fresh.'
+  );
+}
+
 function batchResult(value: unknown, context: BatchResultContext = {}): ContentResult {
   if (!isPlainRecord(value)) return structuredCompact(value);
   const result = { ...value };
@@ -684,6 +723,10 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
     isDeepStrictEqual(result.data, result.ops.map(op => isPlainRecord(op) ? op.data : undefined))
   ) {
     delete result.data;
+  }
+  const httpNotice = httpErrorNotice(result);
+  if (httpNotice !== undefined) {
+    result.notice = typeof result.notice === 'string' ? `${result.notice} ${httpNotice}` : httpNotice;
   }
   if (jsonBytes(result) <= MAX_INLINE_BYTES) return structuredCompact(result);
 
@@ -761,7 +804,9 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
           ...(includesData(result, context) ? { includeData: true } : {}),
           offset,
           limit: 10,
-        }) + '.'),
+        }) + '.') +
+      // An agent should still learn that pages it cannot see here hold error pages.
+      (httpNotice === undefined ? '' : ' ' + httpNotice),
   };
   return structuredCompact({ ...minimal, warnings: fitWarnings(result.warnings, jsonBytes(minimal)) });
 }

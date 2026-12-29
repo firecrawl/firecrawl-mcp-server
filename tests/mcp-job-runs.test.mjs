@@ -1477,6 +1477,58 @@ test('Batch search and pipe ops send a place-name location, country and lang', a
   assert.ok(opFields.lang);
 });
 
+test('Batch results say in words when completed pages answered an HTTP error', async t => {
+  // An op without a status code stands for an error op from an older API build.
+  const op = (id, statusCode) => ({
+    id,
+    op: 'scrape',
+    status: 'completed',
+    ...(statusCode === undefined ? { httpError: true } : { statusCode }),
+    ...(statusCode >= 400 ? { httpError: true } : {}),
+  });
+  let counts = { total: 5, completed: 5, failed: 0, httpErrors: 4 };
+  let ops = [op('op_1', 404), op('op_2', 404), op('op_3', 503), op('op_4', 200)];
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed', counts },
+    ops,
+  }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const status = async () =>
+    (await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } })).structuredContent;
+
+  const notice = (await status()).notice;
+  assert.match(notice, /^4 completed pages answered an HTTP error \(404 x2, 503 among the ops shown\), so the result is the site's error page/);
+  assert.match(notice, /run those ops again in this batch with maxAge: 0/);
+
+  // Without status codes on the ops, the notice gives the count alone.
+  ops = [op('op_1'), op('op_2'), op('op_4', 200)];
+  counts = { total: 3, completed: 3, failed: 0, httpErrors: 2 };
+  assert.match((await status()).notice, /^2 completed pages answered an HTTP error, so the result/);
+
+  // Ops flagged without a code are named, and all errors here are shown.
+  ops = [op('op_1', 404), op('op_2')];
+  counts = { total: 2, completed: 2, failed: 0, httpErrors: 2 };
+  assert.match((await status()).notice, /^2 completed pages answered an HTTP error \(404, 1 without a code\), so/);
+
+  counts = { total: 5, completed: 5, failed: 0, httpErrors: 0 };
+  assert.equal((await status()).notice, undefined);
+});
+
+test('Batch keeps the HTTP error notice when a response is cut down to the batch ID', async t => {
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed', counts: { total: 1, completed: 1, httpErrors: 1 }, pricing: { note: 'x'.repeat(120_000) } },
+    ops: [{ id: 'op_1', op: 'scrape', status: 'completed', statusCode: 404, httpError: true }],
+    pagination: { offset: 0, note: 'y'.repeat(120_000) },
+  }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const { structuredContent } = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } });
+  assert.deepEqual(structuredContent.job, { id: PAGED_JOB });
+  assert.match(structuredContent.notice, /cut down to the batch ID/);
+  assert.match(structuredContent.notice, /1 completed page answered an HTTP error \(404\)/);
+});
+
 test('Batch status pages default to 100 ops with or without data; listing and Jobs keep API defaults', async t => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url, undefined, { batchTools: 'both' });
