@@ -1477,6 +1477,32 @@ test('Batch search and pipe ops send a place-name location, country and lang', a
   assert.ok(opFields.lang);
 });
 
+test('Batch results say in words when completed pages answered an HTTP error', async t => {
+  const op = (id, statusCode) => ({
+    id,
+    op: 'scrape',
+    status: 'completed',
+    statusCode,
+    ...(statusCode >= 400 ? { httpError: true } : {}),
+  });
+  let counts = { total: 5, completed: 5, failed: 0, httpErrors: 4 };
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed', counts },
+    ops: [op('op_1', 404), op('op_2', 404), op('op_3', 503), op('op_4', 200)],
+  }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const status = async () =>
+    (await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } })).structuredContent;
+
+  const notice = (await status()).notice;
+  assert.match(notice, /^4 completed pages answered an HTTP error \(404 x2, 503 among the ops shown\), so the result is the site's error page/);
+  assert.match(notice, /run those ops again in this batch with maxAge: 0/);
+
+  counts = { total: 5, completed: 5, failed: 0, httpErrors: 0 };
+  assert.equal((await status()).notice, undefined);
+});
+
 test('Batch status pages default to 100 ops with or without data; listing and Jobs keep API defaults', async t => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url, undefined, { batchTools: 'both' });
