@@ -791,7 +791,20 @@ test('slow synchronous batch calls return the job id once, and fast calls and re
     globalThis.fetch = originalFetch;
   });
 
-  const client = await connect(t, apiUrl);
+  // The hosted layer logs a failed call's batch from the error it sees through wrapTool.
+  const thrown = [];
+  const wrapTool = (tool) => ({
+    ...tool,
+    execute: async (args, context) => {
+      try {
+        return await tool.execute(args, context);
+      } catch (error) {
+        thrown.push(error);
+        throw error;
+      }
+    },
+  });
+  const client = await connect(t, apiUrl, undefined, { batchTools: true, unstable_hooks: { wrapTool } });
   const ops = [{ op: 'scrape', url: 'https://example.com' }];
   const call = async (name, args) => {
     seen.length = 0;
@@ -861,12 +874,18 @@ test('slow synchronous batch calls return the job id once, and fast calls and re
   assert.equal(refusedSync.response.isError, true);
   assert.match(refusedSync.response.content[0].text, /Insufficient credits to run these operations/);
   assert.deepEqual(refusedSync.response.content, refusedAsync.response.content);
+  assert.deepEqual(refusedSync.response.structuredContent, refusedAsync.response.structuredContent);
+  assert.equal(thrown.at(-1).jobId, jobId);
+  assert.equal(thrown.at(-1).status, 402);
   assert.equal(refusedSync.requests.filter(([url]) => url.endsWith('/ops')).length, 1);
 
   mode = 'reset';
   const reset = await call('firecrawl_batch_run', { jobId, ops });
   assert.equal(reset.response.isError, true);
   assert.match(reset.response.content[0].text, new RegExp(`${jobId}.*not known whether the operations ran.*firecrawl_batch_status`));
+  assert.equal(reset.response.structuredContent, undefined);
+  assert.deepEqual(thrown.at(-1).extras, { jobId });
+  assert.match(thrown.at(-1).cause.code, /^(?:UND_ERR_SOCKET|ECONNRESET|EPIPE)$/);
   assert.equal(reset.requests.length, 1);
 });
 

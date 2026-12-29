@@ -885,11 +885,17 @@ export function registerJobRunTools(
       });
     } catch (error) {
       if (error instanceof UserError && error.extras?.code === 'timeout') return stillRunning(jobId, exportOptions);
-      if (error instanceof UserError || error instanceof CoreHttpError) throw error;
+      // Name the batch for call logs without changing what the agent receives.
+      if (error instanceof CoreHttpError) throw Object.assign(error, { jobId });
+      if (error instanceof UserError) throw error;
       const detail = error instanceof Error ? error.message : String(error);
-      throw new UserError(
-        `The request for ${noun} ${jobId} failed before an answer arrived (${detail}), so it is not known whether the operations ran. Check ${tools.status} with jobId "${jobId}" before submitting them again.`
+      const failed = new UserError(
+        `The request for ${noun} ${jobId} failed before an answer arrived (${detail}), so it is not known whether the operations ran. Check ${tools.status} with jobId "${jobId}" before submitting them again.`,
+        { jobId }
       );
+      // Keep the transport code where call logs classify a failed fetch.
+      failed.cause = (error as { cause?: unknown } | undefined)?.cause ?? error;
+      throw failed;
     }
     return withInlineExport(session, origin, data, jobId, exportOptions);
   }
