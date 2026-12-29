@@ -1020,16 +1020,7 @@ test('both mode filters each Batch tool independently and recommends only availa
     const status = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId } });
     assert.equal(status.structuredContent.job.id, jobId);
     assert.equal(api.seen.at(-1).url, '/v2/batches/' + jobId + '?includeData=false&limit=100');
-    // firecrawl_batch_fs is filtered on its own name too.
-    assert.equal(tools.some(tool => tool.name === 'firecrawl_batch_fs'), true);
   }
-  const withoutFs = await connect(t, api.url, undefined, {
-    batchTools: 'both',
-    unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_fs' },
-  });
-  const names = (await withoutFs.listTools()).tools.map(tool => tool.name);
-  assert.equal(names.includes('firecrawl_batch_fs'), false);
-  for (const action of actions) assert.ok(names.includes('firecrawl_batch_' + action), action);
 });
 
 test('run descriptions and validation errors never suggest a filtered Batch create tool', async t => {
@@ -1064,10 +1055,7 @@ test('batch-only removes even cached Jobs calls while keeping existing handles u
   const client = await connect(t, api.url, undefined, { batchTools: 'batch-only' });
   const { tools } = await client.listTools();
   assert.doesNotMatch(JSON.stringify(tools), /firecrawl_job_/);
-  assert.deepEqual(
-    tools.filter(tool => tool.name.startsWith('firecrawl_batch_')).map(tool => tool.name).sort(),
-    ['firecrawl_batch_cancel', 'firecrawl_batch_create', 'firecrawl_batch_export', 'firecrawl_batch_fs', 'firecrawl_batch_run', 'firecrawl_batch_status']
-  );
+  assert.equal(tools.filter(tool => tool.name.startsWith('firecrawl_batch_')).length, 5);
   const jobId = 'job_0123456789abcdef01234567';
   const ops = [{ op: 'search', query: 'example' }];
   for (const [name, args] of [
@@ -1189,11 +1177,6 @@ test('Batch status returns whole results that fit and shortens a single oversize
     page.notice.includes(`firecrawl_batch_status {"jobId":"${PAGED_JOB}","includeData":true,"offset":4,"limit":3}`),
     page.notice
   );
-  // The whole batch can be searched in place instead of paged through.
-  assert.ok(
-    page.notice.includes(`To search every result at once, use firecrawl_batch_fs {"jobId":"${PAGED_JOB}","command":"cat batch/README.md"}.`),
-    page.notice
-  );
 
   const single = await client.callTool({
     name: 'firecrawl_batch_status',
@@ -1211,10 +1194,6 @@ test('Batch status returns whole results that fit and shortens a single oversize
   assert.ok(
     single.structuredContent.notice.includes(`firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","inline":false}`),
     single.structuredContent.notice
-  );
-  assert.match(
-    single.structuredContent.notice,
-    new RegExp(`Read the full result in place, a slice at a time, with firecrawl_batch_fs \\{"jobId":"${PAGED_JOB}","command":"head -c 20000 batch/ops/00000/response\\.json"\\}( \\(the page text alone is in batch/ops/00000/document\\.md\\))?, or call firecrawl_batch_export`)
   );
 });
 

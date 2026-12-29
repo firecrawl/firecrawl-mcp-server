@@ -120,8 +120,6 @@ async function startFakeExchangeApi(options = {}) {
         return json(200, { success: true, data: { alexandria: [{ provider: 'firecrawl', capability: termsCall.capability, creditsCost: 0, data }] } });
       }
 
-      if (options.bash && parsedBody.alexandria?.provider === 'firecrawl' && parsedBody.alexandria?.capability === 'bash')
-        return json(200, { success: true, data: { creditsCost: 0, alexandria: [options.bash(parsedBody.alexandria.options)] } });
       if (options.bashRecovery && termsCall?.capability === 'bash') {
         if (options.bashRecovery === 'missing') return json(200, { success: true, data: { alexandria: [{ error: { code: 'result_unavailable' } }] } });
         const identities = options.bashRecovery === 'partial' ? [] : options.largeResult.data.alexandria.map(item => [item.provider, item.capability]);
