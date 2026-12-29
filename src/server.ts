@@ -88,6 +88,7 @@ import { registerGovTools } from './gov';
 import { registerEnrichTools } from './enrich';
 import { registerJobsTools } from './jobs';
 import { BATCH_TOOLS, CLOUD_JOB_ID_PATTERN, JOB_TOOLS, OPAQUE_JOB_ID_PATTERN, registerJobRunTools } from './job-runs';
+import { BATCH_FS_TOOL, registerBatchFsTool } from './batch-fs.js';
 import { registerShoppingTools } from './shopping';
 import { registerMonitorTools } from './monitor';
 import { ALEXANDRIA_HOST, type CreatorCohort, creatorRollout, creatorSearchHint, OPPORTUNITIES_TOOL, registerVaultTools, REMIX_TOOL, VAULT_SAVE_TOOL, VAULT_STATUS_TOOL } from './vault';
@@ -2689,7 +2690,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
     const requestId = suppliedRequestId ?? randomUUID();
     // The library and skill tools take no request ID, so a refusal cannot ask for it to be
     // sent again.
-    const resendsRequestId = ![ALEXANDRIA_LIBRARY_TOOL, 'firecrawl_save_skill'].includes(tool);
+    const resendsRequestId = ![ALEXANDRIA_LIBRARY_TOOL, 'firecrawl_save_skill', BATCH_FS_TOOL].includes(tool);
     try {
       const response = await relayExchangeError(
         (attempt) => {
@@ -4351,8 +4352,12 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   });
   // In both mode addTool applies the host filter to each name independently.
   const serveBoth = options.batchTools === 'both';
+  // Reads a batch through Alexandria's firecrawl/bash, so it needs the credential Alexandria does.
+  const batchFsAvailable = (serveBoth || jobTools === BATCH_TOOLS) && !isLocalKeylessStartup() &&
+    (hooks.toolFilter?.(BATCH_FS_TOOL) ?? true);
   const jobsApi = {
     jobIdPattern,
+    batchFsAvailable,
     apiUrl: config.apiUrl,
     resolveOutbound,
     hasCredential,
@@ -4362,6 +4367,23 @@ Set \`redactPII\` to request redaction of personally identifiable information in
   registerJobRunTools(server, { ...jobsApi, tools: jobTools, legacyAliases: useBatchAliases });
   if (serveBoth) {
     registerJobRunTools(server, { ...jobsApi, tools: BATCH_TOOLS, legacyAliases: false });
+  }
+  if (batchFsAvailable) {
+    registerBatchFsTool(server, {
+      canList: hasCredential,
+      jobIdPattern,
+      runBash: (bashOptions, { session, client: mcpClient }) =>
+        executeExchangeCalls(
+          session,
+          { provider: 'firecrawl', capability: 'bash', options: bashOptions },
+          undefined,
+          undefined,
+          requestOrigin(mcpClient, session),
+          false,
+          undefined,
+          BATCH_FS_TOOL
+        ),
+    });
   }
   registerResearchTools(server, getClient);
   registerDeveloperTools(server, getClient);

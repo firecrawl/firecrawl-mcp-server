@@ -36,6 +36,8 @@ export interface JobRunsApiConfig {
   tools: typeof JOB_TOOLS | typeof BATCH_TOOLS;
   legacyAliases: boolean;
   batchToolAvailable?: (name: string) => boolean;
+  /** Whether firecrawl_batch_fs is served beside the Batch tools, so notices can point to it. */
+  batchFsAvailable?: boolean;
   apiUrl?: string;
   resolveOutbound(session?: SessionData): {
     credential?: string;
@@ -187,9 +189,23 @@ const batchJobOpSchema = jobOpSchema.extend({
   includeTags: z.array(z.string()).optional().describe('"scrape": keep only these tags or CSS selectors.'),
   excludeTags: z.array(z.string()).optional().describe('"scrape": remove these tags or CSS selectors.'),
   location: z
-    .record(z.string(), z.unknown())
+    .union([z.string().min(1).max(128), z.record(z.string(), z.unknown())])
     .optional()
-    .describe('"scrape": proxy location, e.g. {"country":"US"}.'),
+    .describe(
+      '"search" or "pipe": a place name, e.g. "Austin,Texas,United States". "scrape": proxy location, e.g. {"country":"US"}.'
+    ),
+  country: z
+    .string()
+    .min(1)
+    .max(16)
+    .optional()
+    .describe('"search" or "pipe": country code for results, e.g. "US".'),
+  lang: z
+    .string()
+    .min(1)
+    .max(16)
+    .optional()
+    .describe('"search" or "pipe": language code for results, e.g. "en".'),
   skipTlsVerification: z.boolean().optional().describe('"scrape": skip TLS certificate verification.'),
 });
 
@@ -367,6 +383,19 @@ interface BatchResultContext {
   includeData?: boolean;
   /** The offset the status call asked for. With a tag it counts within that tag's ops. */
   offset?: number;
+  /** firecrawl_batch_fs is served, so a cut result can be read in place. */
+  fs?: boolean;
+}
+
+const BATCH_FS = 'firecrawl_batch_fs';
+
+/** The op's folder in firecrawl_batch_fs. */
+const fsOpDir = (index: number) => `batch/ops/${String(index).padStart(5, '0')}`;
+
+/** The firecrawl_batch_fs call that reads the start of one op's full result, or that searches them all. */
+function fsCall(jobId: string | undefined, index?: unknown): string {
+  const command = typeof index === 'number' ? `head -c 20000 ${fsOpDir(index)}/response.json` : 'cat batch/README.md';
+  return nextCall(BATCH_FS, { jobId, command });
 }
 
 function jsonBytes(value: unknown): number {
@@ -552,7 +581,8 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
             ...(withData ? { includeData: true } : {}),
             offset: pagination.offset + kept,
             limit: Math.max(1, kept),
-          }) + '.'
+          }) + '.' +
+          (context.fs && jobId !== undefined ? ` To search every result at once, use ${fsCall(jobId)}.` : '')
       );
     }
   } else if (cut) {
@@ -569,7 +599,8 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
           ...(withData ? { includeData: true } : {}),
           offset,
           limit: Math.max(1, kept),
-        }) + '.'
+        }) + '.' +
+        (context.fs && jobId !== undefined ? ` To search every result at once, use ${fsCall(jobId)}.` : '')
     );
   }
   if (truncatedOp) {
@@ -577,8 +608,15 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     const opName = typeof id === 'string' ? `Op ${id}` : 'The first op';
     // The op matched the status call's tag, so an export with that tag still holds it.
     const tagged = context.tag ? { tag: context.tag } : {};
+    const firstOp = isPlainRecord(ops?.[0]) ? ops[0] : undefined;
+    const document = firstOp?.op === 'scrape' || firstOp?.op === 'pipe';
+    // Only an op with an index names a file to read; a result without one points to the export alone.
     const fullResult =
-      'For the full result, call ' +
+      (context.fs && jobId !== undefined && typeof firstOp?.index === 'number'
+        ? `Read the full result in place, a slice at a time, with ${fsCall(jobId, firstOp?.index)}` +
+          (document ? ` (the page text alone is in ${fsOpDir(firstOp.index as number)}/document.md)` : '') +
+          ', or call '
+        : 'For the full result, call ') +
       nextCall(BATCH_TOOLS.export, { jobId, ...tagged, format: 'markdown', inline: false }) +
       ' and download it from export.downloadUrl.';
     if (!marked) {
@@ -652,6 +690,45 @@ function fitWarnings(warnings: unknown, used: number): unknown {
   ];
 }
 
+/**
+ * Says in words when completed scrapes got the site's error page, so an agent
+ * does not read a 404 page as the content. Pages fetched again with maxAge 0
+ * are fetched fresh, so the codes that often clear up get a retry hint.
+ */
+function httpErrorNotice(result: Record<string, unknown>): string | undefined {
+  const job = isPlainRecord(result.job) ? result.job : undefined;
+  const counts = isPlainRecord(job?.counts) ? job.counts : undefined;
+  const total = typeof counts?.httpErrors === 'number' ? counts.httpErrors : 0;
+  if (total <= 0) return undefined;
+  const byStatus = new Map<number, number>();
+  let shown = 0;
+  let withoutCode = 0;
+  if (Array.isArray(result.ops)) {
+    for (const op of result.ops) {
+      if (!isPlainRecord(op) || op.httpError !== true) continue;
+      shown += 1;
+      if (typeof op.statusCode === 'number') {
+        byStatus.set(op.statusCode, (byStatus.get(op.statusCode) ?? 0) + 1);
+      } else {
+        withoutCode += 1;
+      }
+    }
+  }
+  const codes = [...byStatus.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([code, count]) => (count > 1 ? `${code} x${count}` : String(code)));
+  // Older API builds flag error ops without their status code.
+  if (codes.length > 0 && withoutCode > 0) codes.push(`${withoutCode} without a code`);
+  const breakdown =
+    codes.length === 0 ? '' : ` (${codes.join(', ')}${shown < total ? ' among the ops shown' : ''})`;
+  const pages = total === 1 ? '1 completed page' : `${total} completed pages`;
+  return (
+    `${pages} answered an HTTP error${breakdown}, so the result is the site's error page, not its content; ` +
+    'those ops are marked httpError: true. 404 and 410 mean the page does not exist, and 401 or 403 that the site refused access. ' +
+    '429 and 5xx pages often load on a retry: run those ops again in this batch with maxAge: 0 to fetch them fresh.'
+  );
+}
+
 function batchResult(value: unknown, context: BatchResultContext = {}): ContentResult {
   if (!isPlainRecord(value)) return structuredCompact(value);
   const result = { ...value };
@@ -663,6 +740,10 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
     isDeepStrictEqual(result.data, result.ops.map(op => isPlainRecord(op) ? op.data : undefined))
   ) {
     delete result.data;
+  }
+  const httpNotice = httpErrorNotice(result);
+  if (httpNotice !== undefined) {
+    result.notice = typeof result.notice === 'string' ? `${result.notice} ${httpNotice}` : httpNotice;
   }
   if (jsonBytes(result) <= MAX_INLINE_BYTES) return structuredCompact(result);
 
@@ -740,7 +821,9 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
           ...(includesData(result, context) ? { includeData: true } : {}),
           offset,
           limit: 10,
-        }) + '.'),
+        }) + '.') +
+      // An agent should still learn that pages it cannot see here hold error pages.
+      (httpNotice === undefined ? '' : ' ' + httpNotice),
   };
   return structuredCompact({ ...minimal, warnings: fitWarnings(result.warnings, jsonBytes(minimal)) });
 }
@@ -756,7 +839,7 @@ export function registerJobRunTools(
   const inlineLimit = isBatch ? 'the 100 KB response limit' : '2 MB';
   const exportOptionsSchema = jobExportOptionsSchema(inlineLimit);
   const resultForClient = (data: unknown, context: BatchResultContext = {}): ContentResult =>
-    isBatch ? batchResult(data, context) : structuredText(data);
+    isBatch ? batchResult(data, { ...context, fs: api.batchFsAvailable === true }) : structuredText(data);
   const opSchema = isBatch ? batchJobOpSchema : jobOpSchema;
 
   async function createEmptyJob(
@@ -851,7 +934,12 @@ export function registerJobRunTools(
         description: `Deprecated. Use ${replacement} when available. ${ids}${results} ${tool.description}`,
       };
     }
-    server.addTool({ ...tool, name: tools[action] });
+    // Clients that defer MCP tools behind a tool search, such as Claude Code, list
+    // firecrawl_batch_create in full from the first turn, so the hints that name it
+    // can be followed without a search. The rest stay deferred: status, export and cancel need an
+    // existing job.id, and run can also start a job (jobId "new"), but one entry point is enough.
+    const alwaysLoad = isBatch && action === 'create' ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
+    server.addTool({ ...tool, ...alwaysLoad, name: tools[action] });
     if (!isBatch || !api.legacyAliases) return;
     const create = action === 'create';
     const run = action === 'run';

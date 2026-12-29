@@ -209,7 +209,10 @@ test('job run tools are listed for authenticated sessions within description bud
   for (const suffix of ['run', 'status', 'export', 'cancel']) {
     assert.match(tools.find(tool => tool.name === 'firecrawl_job_' + suffix).description, /Deprecated/);
   }
-  assert.ok(!tools.find(tool => tool.name === 'firecrawl_batch_create')._meta?.['anthropic/alwaysLoad']);
+  // Only firecrawl_batch_create, the tool the hints name, is always-load; the other Batch tools stay deferred.
+  for (const tool of tools.filter(tool => /^firecrawl_(batch|job)_/.test(tool.name))) {
+    assert.equal(tool._meta?.['anthropic/alwaysLoad'], tool.name === 'firecrawl_batch_create' ? true : undefined, tool.name);
+  }
   const expectedTools = [
     'firecrawl_batch_create',
     'firecrawl_batch_run',
@@ -1134,7 +1137,7 @@ test('both families preserve the Jobs contract while clients approve Batch', asy
       const name = 'firecrawl_' + family + '_' + action;
       const listed = tools.filter(tool => tool.name === name);
       assert.equal(listed.length, 1, name);
-      assert.ok(!listed[0]._meta?.['anthropic/alwaysLoad'], name);
+      assert.equal(listed[0]._meta?.['anthropic/alwaysLoad'], name === 'firecrawl_batch_create' ? true : undefined, name);
       const result = await client.callTool({ name, arguments: args });
       assert.notEqual(result.isError, true, name);
       assert.equal(api.seen.at(-1).url, path + suffix, name);
@@ -1174,7 +1177,16 @@ test('both mode filters each Batch tool independently and recommends only availa
     const status = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId } });
     assert.equal(status.structuredContent.job.id, jobId);
     assert.equal(api.seen.at(-1).url, '/v2/batches/' + jobId + '?includeData=false&limit=100');
+    // firecrawl_batch_fs is filtered on its own name too.
+    assert.equal(tools.some(tool => tool.name === 'firecrawl_batch_fs'), true);
   }
+  const withoutFs = await connect(t, api.url, undefined, {
+    batchTools: 'both',
+    unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_fs' },
+  });
+  const names = (await withoutFs.listTools()).tools.map(tool => tool.name);
+  assert.equal(names.includes('firecrawl_batch_fs'), false);
+  for (const action of actions) assert.ok(names.includes('firecrawl_batch_' + action), action);
 });
 
 test('run descriptions and validation errors never suggest a filtered Batch create tool', async t => {
@@ -1209,7 +1221,10 @@ test('batch-only removes even cached Jobs calls while keeping existing handles u
   const client = await connect(t, api.url, undefined, { batchTools: 'batch-only' });
   const { tools } = await client.listTools();
   assert.doesNotMatch(JSON.stringify(tools), /firecrawl_job_/);
-  assert.equal(tools.filter(tool => tool.name.startsWith('firecrawl_batch_')).length, 5);
+  assert.deepEqual(
+    tools.filter(tool => tool.name.startsWith('firecrawl_batch_')).map(tool => tool.name).sort(),
+    ['firecrawl_batch_cancel', 'firecrawl_batch_create', 'firecrawl_batch_export', 'firecrawl_batch_fs', 'firecrawl_batch_run', 'firecrawl_batch_status']
+  );
   const jobId = 'job_0123456789abcdef01234567';
   const ops = [{ op: 'search', query: 'example' }];
   for (const [name, args] of [
@@ -1331,6 +1346,11 @@ test('Batch status returns whole results that fit and shortens a single oversize
     page.notice.includes(`firecrawl_batch_status {"jobId":"${PAGED_JOB}","includeData":true,"offset":4,"limit":3}`),
     page.notice
   );
+  // The whole batch can be searched in place instead of paged through.
+  assert.ok(
+    page.notice.includes(`To search every result at once, use firecrawl_batch_fs {"jobId":"${PAGED_JOB}","command":"cat batch/README.md"}.`),
+    page.notice
+  );
 
   const single = await client.callTool({
     name: 'firecrawl_batch_status',
@@ -1348,6 +1368,10 @@ test('Batch status returns whole results that fit and shortens a single oversize
   assert.ok(
     single.structuredContent.notice.includes(`firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","inline":false}`),
     single.structuredContent.notice
+  );
+  assert.match(
+    single.structuredContent.notice,
+    new RegExp(`Read the full result in place, a slice at a time, with firecrawl_batch_fs \\{"jobId":"${PAGED_JOB}","command":"head -c 20000 batch/ops/00000/response\\.json"\\}( \\(the page text alone is in batch/ops/00000/document\\.md\\))?, or call firecrawl_batch_export`)
   );
 });
 
@@ -1593,6 +1617,78 @@ test('Batch scrape ops forward scrape settings and leave scrapeOptions for the A
       assert.deepEqual(api.seen.at(-1).body.ops, [{ op: 'scrape', url: 'https://example.com/c', scrapeOptions: { maxAge: 0 } }]);
     }
   }
+});
+
+test('Batch search and pipe ops send a place-name location, country and lang', async t => {
+  const api = await startScriptedJobsApi(t, () => ({ success: true, job: { id: PAGED_JOB, status: 'running' }, ops: [] }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const ops = [
+    { op: 'search', query: 'bbq', location: 'Austin,Texas,United States' },
+    { op: 'search', query: 'cafes', country: 'DE', lang: 'de' },
+    { op: 'pipe', query: 'museums', location: 'Paris,France', country: 'FR' },
+    { op: 'scrape', url: 'https://example.com/a', location: { country: 'US' } },
+  ];
+  const result = await client.callTool({ name: 'firecrawl_batch_run', arguments: { jobId: 'new', async: true, ops } });
+  assert.notEqual(result.isError, true);
+  assert.deepEqual(api.seen.at(-1).body.ops, ops);
+
+  const { tools } = await client.listTools();
+  const opFields = tools.find(tool => tool.name === 'firecrawl_batch_run').inputSchema.properties.ops.items.properties;
+  assert.match(opFields.location.description, /a place name/);
+  assert.ok(opFields.country);
+  assert.ok(opFields.lang);
+});
+
+test('Batch results say in words when completed pages answered an HTTP error', async t => {
+  // An op without a status code stands for an error op from an older API build.
+  const op = (id, statusCode) => ({
+    id,
+    op: 'scrape',
+    status: 'completed',
+    ...(statusCode === undefined ? { httpError: true } : { statusCode }),
+    ...(statusCode >= 400 ? { httpError: true } : {}),
+  });
+  let counts = { total: 5, completed: 5, failed: 0, httpErrors: 4 };
+  let ops = [op('op_1', 404), op('op_2', 404), op('op_3', 503), op('op_4', 200)];
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed', counts },
+    ops,
+  }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const status = async () =>
+    (await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } })).structuredContent;
+
+  const notice = (await status()).notice;
+  assert.match(notice, /^4 completed pages answered an HTTP error \(404 x2, 503 among the ops shown\), so the result is the site's error page/);
+  assert.match(notice, /run those ops again in this batch with maxAge: 0/);
+
+  // Without status codes on the ops, the notice gives the count alone.
+  ops = [op('op_1'), op('op_2'), op('op_4', 200)];
+  counts = { total: 3, completed: 3, failed: 0, httpErrors: 2 };
+  assert.match((await status()).notice, /^2 completed pages answered an HTTP error, so the result/);
+
+  // Ops flagged without a code are named, and all errors here are shown.
+  ops = [op('op_1', 404), op('op_2')];
+  counts = { total: 2, completed: 2, failed: 0, httpErrors: 2 };
+  assert.match((await status()).notice, /^2 completed pages answered an HTTP error \(404, 1 without a code\), so/);
+
+  counts = { total: 5, completed: 5, failed: 0, httpErrors: 0 };
+  assert.equal((await status()).notice, undefined);
+});
+
+test('Batch keeps the HTTP error notice when a response is cut down to the batch ID', async t => {
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed', counts: { total: 1, completed: 1, httpErrors: 1 }, pricing: { note: 'x'.repeat(120_000) } },
+    ops: [{ id: 'op_1', op: 'scrape', status: 'completed', statusCode: 404, httpError: true }],
+    pagination: { offset: 0, note: 'y'.repeat(120_000) },
+  }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const { structuredContent } = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } });
+  assert.deepEqual(structuredContent.job, { id: PAGED_JOB });
+  assert.match(structuredContent.notice, /cut down to the batch ID/);
+  assert.match(structuredContent.notice, /1 completed page answered an HTTP error \(404\)/);
 });
 
 test('Batch status pages default to 100 ops with or without data; listing and Jobs keep API defaults', async t => {
