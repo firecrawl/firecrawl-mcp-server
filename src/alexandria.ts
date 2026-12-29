@@ -1,12 +1,21 @@
 import { z } from 'zod';
 import { httpUrl } from './tool-arguments.js';
 
-const catalogueTypes = ['alexandria', 'exchange'] as const;
+// Enums whose types reach the published server.d.ts are built from objects, not arrays:
+// the declaration emitter prints an array enum's members in the order the compiler first
+// met each string, which varies between builds and breaks the service's byte-identical
+// core tarball check. An object's keys print in the order written here.
+const searchSources = {
+  web: 'web',
+  images: 'images',
+  news: 'news',
+  alexandria: 'alexandria',
+  exchange: 'exchange',
+} as const;
+const catalogueTypes = [searchSources.alexandria, searchSources.exchange] as const;
 export const searchSourceSchema = z.union([
-  z.enum(['web', 'images', 'news', ...catalogueTypes]),
-  z
-    .object({ type: z.enum(['web', 'images', 'news', ...catalogueTypes]) })
-    .strict(),
+  z.enum(searchSources),
+  z.object({ type: z.enum(searchSources) }).strict(),
 ]);
 export function hasAlexandria(sources: unknown): boolean {
   return (
