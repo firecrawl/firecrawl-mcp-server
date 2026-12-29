@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@5ee22c408837": {
+  "firecrawl_batch_create@7d1bc2516c7f": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1354,12 +1354,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -1801,7 +1822,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@74022eef3a15": {
+  "firecrawl_batch_run@2bed27de6ccb": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1963,12 +1984,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -2089,7 +2131,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@d2f28bd1a632": {
+  "firecrawl_batch_run@4c8156d6c57b": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -2251,12 +2293,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -5332,7 +5395,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@d08d08ad5620": {
+  "firecrawl_job_run@27bbde479108": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5493,12 +5556,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -5619,7 +5703,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@fcd33819f1c1": {
+  "firecrawl_job_run@45dc2d21f43b": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5780,12 +5864,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",

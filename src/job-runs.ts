@@ -188,9 +188,23 @@ const batchJobOpSchema = jobOpSchema.extend({
   includeTags: z.array(z.string()).optional().describe('"scrape": keep only these tags or CSS selectors.'),
   excludeTags: z.array(z.string()).optional().describe('"scrape": remove these tags or CSS selectors.'),
   location: z
-    .record(z.string(), z.unknown())
+    .union([z.string().min(1).max(128), z.record(z.string(), z.unknown())])
     .optional()
-    .describe('"scrape": proxy location, e.g. {"country":"US"}.'),
+    .describe(
+      '"search" or "pipe": a place name, e.g. "Austin,Texas,United States". "scrape": proxy location, e.g. {"country":"US"}.'
+    ),
+  country: z
+    .string()
+    .min(1)
+    .max(16)
+    .optional()
+    .describe('"search" or "pipe": country code for results, e.g. "US".'),
+  lang: z
+    .string()
+    .min(1)
+    .max(16)
+    .optional()
+    .describe('"search" or "pipe": language code for results, e.g. "en".'),
   skipTlsVerification: z.boolean().optional().describe('"scrape": skip TLS certificate verification.'),
 });
 

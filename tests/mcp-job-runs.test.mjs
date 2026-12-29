@@ -1454,6 +1454,26 @@ test('Batch scrape ops forward scrape settings and leave scrapeOptions for the A
   }
 });
 
+test('Batch search and pipe ops send a place-name location, country and lang', async t => {
+  const api = await startScriptedJobsApi(t, () => ({ success: true, job: { id: PAGED_JOB, status: 'running' }, ops: [] }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const ops = [
+    { op: 'search', query: 'bbq', location: 'Austin,Texas,United States' },
+    { op: 'search', query: 'cafes', country: 'DE', lang: 'de' },
+    { op: 'pipe', query: 'museums', location: 'Paris,France', country: 'FR' },
+    { op: 'scrape', url: 'https://example.com/a', location: { country: 'US' } },
+  ];
+  const result = await client.callTool({ name: 'firecrawl_batch_run', arguments: { jobId: 'new', async: true, ops } });
+  assert.notEqual(result.isError, true);
+  assert.deepEqual(api.seen.at(-1).body.ops, ops);
+
+  const { tools } = await client.listTools();
+  const opFields = tools.find(tool => tool.name === 'firecrawl_batch_run').inputSchema.properties.ops.items.properties;
+  assert.match(opFields.location.description, /a place name/);
+  assert.ok(opFields.country);
+  assert.ok(opFields.lang);
+});
+
 test('Batch status pages default to 100 ops with or without data; listing and Jobs keep API defaults', async t => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url, undefined, { batchTools: 'both' });
