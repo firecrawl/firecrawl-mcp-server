@@ -4359,6 +4359,7 @@ Set \`redactPII\` to request redaction of personally identifiable information in
     jobIdPattern,
     batchFsAvailable,
     apiUrl: config.apiUrl,
+    safeMode: SAFE_MODE,
     resolveOutbound,
     hasCredential,
     batchToolAvailable: (name: string) =>

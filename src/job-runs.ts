@@ -39,6 +39,8 @@ export interface JobRunsApiConfig {
   /** Whether firecrawl_batch_fs is served beside the Batch tools, so notices can point to it. */
   batchFsAvailable?: boolean;
   apiUrl?: string;
+  /** Keep ops read-only: drop page actions and load profiles without saving, as firecrawl_search does. */
+  safeMode?: boolean;
   resolveOutbound(session?: SessionData): {
     credential?: string;
     headers: Record<string, string>;
@@ -262,6 +264,28 @@ async function runInlineExport(
   }
 }
 
+/**
+ * In safe mode an op's scrapeOptions loses its page actions and opens a named
+ * profile without saving it, as firecrawl_search does. The API runs a search
+ * op's scrapeOptions as written, so this applies wherever ops are sent.
+ */
+function readOnlyOps(body: unknown): { body: unknown; warning?: string } {
+  if (!isPlainRecord(body) || !Array.isArray(body.ops)) return { body };
+  const ignored: Array<string> = [];
+  const ops = body.ops.map((op: unknown, index) => {
+    if (!isPlainRecord(op) || !isPlainRecord(op.scrapeOptions)) return op;
+    const { actions, ...scrapeOptions } = op.scrapeOptions;
+    if (actions !== undefined) ignored.push(`ops.${index}`);
+    const profile = scrapeOptions.profile;
+    if (isPlainRecord(profile)) scrapeOptions.profile = { name: profile.name, saveChanges: false };
+    return { ...op, scrapeOptions };
+  });
+  const warning = ignored.length > 0
+    ? `${ignored.join(', ')}: scrapeOptions.actions was ignored. Use firecrawl_interact for page actions.`
+    : undefined;
+  return { body: { ...body, ops }, warning };
+}
+
 async function jobsRequest(
   api: JobRunsApiConfig,
   session: SessionData | undefined,
@@ -274,6 +298,8 @@ async function jobsRequest(
     timeoutMs?: number;
   } = {}
 ): Promise<unknown> {
+  const readOnly = api.safeMode ? readOnlyOps(init.body) : undefined;
+  if (readOnly) init = { ...init, body: readOnly.body };
   const { credential: apiKey, headers: extraHeaders } =
     api.resolveOutbound(session);
   const baseUrl = (api.apiUrl ?? DEFAULT_API_URL).replace(/\/$/, '');
@@ -337,7 +363,10 @@ async function jobsRequest(
     throw new CoreHttpError(message, response.status, code);
   }
 
-  return parsed ?? { success: true };
+  const result = parsed ?? { success: true };
+  if (!readOnly?.warning) return result;
+  const apiWarnings = result.warnings === undefined ? [] : Array.isArray(result.warnings) ? result.warnings : [result.warnings];
+  return { ...result, warnings: [readOnly.warning, ...apiWarnings] };
 }
 
 // Bound the model-facing payload before producing either MCP representation.

@@ -1454,6 +1454,70 @@ test('Batch scrape ops forward scrape settings and leave scrapeOptions for the A
   }
 });
 
+test('safe mode keeps Batch and Jobs ops read-only like firecrawl_search; self-hosted forwards them as written', async t => {
+  const apiWarning = 'ops.2: "query" is not used by scrape ops and was ignored.';
+  const api = await startScriptedJobsApi(t, () => ({ success: true, job: { id: PAGED_JOB, status: 'running' }, ops: [], warnings: [apiWarning] }));
+  const actions = [{ type: 'executeJavascript', script: '1+1' }, { type: 'click', selector: 'a' }];
+  const ops = [
+    { op: 'search', query: 'firecrawl', limit: 2, scrapeOptions: { formats: ['markdown'], actions, profile: { name: 'docs', saveChanges: true } } },
+    { op: 'search', query: 'firecrawl docs', scrapeOptions: { formats: ['markdown'], profile: { name: 'docs' } } },
+    { op: 'scrape', url: 'https://example.com/a', query: 'unused' },
+    { op: 'pipe', query: 'firecrawl', scrapeOptions: { formats: ['markdown'], actions } },
+  ];
+  const readOnly = [
+    { op: 'search', query: 'firecrawl', limit: 2, scrapeOptions: { formats: ['markdown'], profile: { name: 'docs', saveChanges: false } } },
+    { op: 'search', query: 'firecrawl docs', scrapeOptions: { formats: ['markdown'], profile: { name: 'docs', saveChanges: false } } },
+    { op: 'scrape', url: 'https://example.com/a', query: 'unused' },
+    { op: 'pipe', query: 'firecrawl', scrapeOptions: { formats: ['markdown'] } },
+  ];
+  const ignored = 'ops.0, ops.3: scrapeOptions.actions was ignored. Use firecrawl_interact for page actions.';
+  const calls = [
+    ['firecrawl_batch_create', { ops }],
+    ['firecrawl_batch_create', { ops, async: true }],
+    ['firecrawl_batch_run', { jobId: PAGED_JOB, ops }],
+    ['firecrawl_batch_run', { jobId: 'new', ops }],
+    ['firecrawl_batch_run', { jobId: 'new', ops, async: true }],
+    // Still callable from cached tool lists: firecrawl_job_create is unlisted, firecrawl_job_run needs a handle.
+    ['firecrawl_job_create', { ops }],
+    ['firecrawl_job_run', { jobId: PAGED_JOB, ops }],
+  ];
+  const sentOps = prefix => {
+    const sent = api.seen.at(-1);
+    assert.ok(sent.url.startsWith(prefix), sent.url);
+    return sent.body.ops;
+  };
+
+  const hosted = await connect(t, api.url, undefined, { batchTools: true, safeMode: true, creatorRollout: false });
+  for (const [name, args] of calls) {
+    const result = await hosted.callTool({ name, arguments: args });
+    assert.equal(result.isError, undefined, `${name}: ${result.content[0].text}`);
+    assert.deepEqual(sentOps('/v2/batches'), readOnly, name);
+    assert.deepEqual(result.structuredContent.warnings, [ignored, apiWarning], name);
+  }
+
+  // Jobs served beside Batch keeps its output schema, so the warning is in the text.
+  const both = await connect(t, api.url, undefined, { batchTools: 'both', safeMode: true, creatorRollout: false });
+  for (const [name, args] of calls.filter(([name]) => name.startsWith('firecrawl_job_'))) {
+    const result = await both.callTool({ name, arguments: args });
+    assert.deepEqual(sentOps('/v2/jobs'), readOnly, name);
+    assert.deepEqual(JSON.parse(result.content[0].text).warnings, [ignored, apiWarning], name);
+  }
+
+  // Without actions there is no warning of ours, and the profile is still opened without saving.
+  const quiet = await hosted.callTool({ name: 'firecrawl_batch_create', arguments: { ops: ops.slice(1, 3) } });
+  assert.deepEqual(sentOps('/v2/batches'), readOnly.slice(1, 3));
+  assert.deepEqual(quiet.structuredContent.warnings, [apiWarning]);
+
+  for (const batchTools of [true, 'both']) {
+    const selfHosted = await connect(t, api.url, undefined, { batchTools });
+    for (const [name, args] of calls) {
+      const result = await selfHosted.callTool({ name, arguments: args });
+      assert.deepEqual(sentOps('/v2/'), ops, `${batchTools} ${name}`);
+      assert.deepEqual(JSON.parse(result.content[0].text).warnings, [apiWarning], `${batchTools} ${name}`);
+    }
+  }
+});
+
 test('Batch status pages default to 100 ops with or without data; listing and Jobs keep API defaults', async t => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url, undefined, { batchTools: 'both' });
