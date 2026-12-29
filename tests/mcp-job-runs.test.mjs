@@ -197,7 +197,7 @@ test('job run tools are listed for authenticated sessions within description bud
   for (const suffix of ['run', 'status', 'export', 'cancel']) {
     assert.match(tools.find(tool => tool.name === 'firecrawl_job_' + suffix).description, /Deprecated/);
   }
-  // Only firecrawl_batch_create is always-load: the other Batch tools need its job.id first.
+  // Only firecrawl_batch_create, the tool the hints name, is always-load; the other Batch tools stay deferred.
   for (const tool of tools.filter(tool => /^firecrawl_(batch|job)_/.test(tool.name))) {
     assert.equal(tool._meta?.['anthropic/alwaysLoad'], tool.name === 'firecrawl_batch_create' ? true : undefined, tool.name);
   }

@@ -810,7 +810,8 @@ export function registerJobRunTools(
     }
     // Clients that defer MCP tools behind a tool search, such as Claude Code, list
     // firecrawl_batch_create in full from the first turn, so the hints that name it
-    // can be followed without a search. The other Batch tools need its job.id first.
+    // can be followed without a search. The rest stay deferred: status, export and cancel need an
+    // existing job.id, and run can also start a job (jobId "new"), but one entry point is enough.
     const alwaysLoad = isBatch && action === 'create' ? { _meta: { 'anthropic/alwaysLoad': true } } : {};
     server.addTool({ ...tool, ...alwaysLoad, name: tools[action] });
     if (!isBatch || !api.legacyAliases) return;
