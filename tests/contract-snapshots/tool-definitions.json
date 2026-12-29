@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@7d1bc2516c7f": {
+  "firecrawl_batch_create@661916821fc5": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1494,6 +1494,9 @@
       },
       "description": "Created Firecrawl job handle and optional initial operation results.",
       "additionalProperties": false
+    },
+    "_meta": {
+      "anthropic/alwaysLoad": true
     }
   },
   "firecrawl_batch_export@e31282865255": {
