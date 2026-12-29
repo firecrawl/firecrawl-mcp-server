@@ -3,6 +3,7 @@ import { CoreHttpError } from './core-http-error.js';
 import { z } from 'zod';
 import { searchSourceSchema, hasAlexandria, ALEXANDRIA_READ_TOOL, ALEXANDRIA_LIBRARY_TOOL, ALEXANDRIA_SOURCES_ALWAYS_ON, executeToolCall, type AlexandriaTools } from './alexandria';
 import { MCP_CONNECTION_GUIDE_URL } from './recovery.js';
+import { placeName } from './tool-arguments.js';
 
 export function removeEmptyTopLevel<T extends Record<string, any>>(
   obj: T
@@ -52,8 +53,13 @@ const searchDomainSchema = z
 // adds `scrapeOptions` on top; the search surface uses these as-is (strict, no
 // scrapeOptions). Defining the field set once keeps the two surfaces from
 // drifting when a source type, category, or filter changes.
+// Objects, not arrays, so server.d.ts prints these enums the same on every build (see alexandria.ts).
+const toolDetails = { compact: 'compact', summary: 'summary', full: 'full' } as const;
+const searchCategories = { research: 'research', pdf: 'pdf', developer: 'developer', gov: 'gov' } as const;
+const enterpriseModes = { default: 'default', anon: 'anon', zdr: 'zdr' } as const;
+
 export const searchToolBaseFields = {
-  toolDetail: z.enum(['compact', 'summary', 'full']).optional().describe('Compact by default. Compact returns only provider, capability and description; full includes contracts. Inspect selected compact tools with firecrawl_find_tools providers and capabilities.'),
+  toolDetail: z.enum(toolDetails).optional().describe('Compact by default. Compact returns only provider, capability and description; full includes contracts. Inspect selected compact tools with firecrawl_find_tools providers and capabilities.'),
   query: z
     .string()
     .min(1)
@@ -73,7 +79,7 @@ export const searchToolBaseFields = {
   limit: z.number().int().min(1).max(100).optional(),
   tbs: z.string().optional(),
   filter: z.string().optional(),
-  location: z.string().optional(),
+  location: placeName().optional(),
   includeDomains: z.array(searchDomainSchema).optional().describe('Hostnames to restrict results to. Mutually exclusive with excludeDomains.'),
   excludeDomains: z.array(searchDomainSchema).optional().describe('Hostnames to leave out of results. Mutually exclusive with includeDomains.'),
   sources: z
@@ -81,18 +87,18 @@ export const searchToolBaseFields = {
     .optional()
     .describe('Search sources; authenticated sessions default to web + alexandria, keyless sessions to web only. ' + ALEXANDRIA_SOURCES_ALWAYS_ON + ' enterprise zdr or anon searches do not add it. Use ["alexandria"] alone for provider discovery without web results.'),
   categories: z
-    .array(z.enum(['research', 'pdf', 'developer', 'gov']))
+    .array(z.enum(searchCategories))
     .optional()
     .describe(
       'Limit results to specific source types. `research` restricts ordinary web results to research-affiliated websites and returns page snippets, which is separate from the `firecrawl_research_*` tools that search paper abstracts and full text across biomedical (PubMed, bioRxiv, medRxiv) and arXiv literature; `pdf` searches PDF results; `developer` searches an index built for coding agents over public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation; `gov` searches the Government Index of US federal, state, and local legal and regulatory sources, the index behind firecrawl_gov_search, and cannot be combined with other categories; gov hits can include historical versions, bill text, agency guidance, and third-party reproductions, so verify the issuer, jurisdiction, enacted/effective status, and version before citing current governing law, clarify a missing jurisdiction or ambiguous as-of date, and use general search for non-US questions or missing coverage (no hits does not establish that no applicable law exists). `developer` and `gov` return hits in `data.web` with `category` set to their name; the other categories also filter `data.web`.'
     ),
-  enterprise: z.array(z.enum(['default', 'anon', 'zdr'])).optional(),
+  enterprise: z.array(z.enum(enterpriseModes)).optional(),
 };
 
 /** The same fields where Alexandria has its own tools: the two descriptions that name the catalogue tool. */
 export const dedicatedSearchToolFields = {
   ...searchToolBaseFields,
-  toolDetail: z.enum(['compact', 'summary', 'full']).optional().describe('Compact by default. Compact returns only provider, capability and description; full includes contracts. Read a selected tool\'s contract with ' + ALEXANDRIA_LIBRARY_TOOL + '.'),
+  toolDetail: z.enum(toolDetails).optional().describe('Compact by default. Compact returns only provider, capability and description; full includes contracts. Read a selected tool\'s contract with ' + ALEXANDRIA_LIBRARY_TOOL + '.'),
   query: z
     .string()
     .min(1)

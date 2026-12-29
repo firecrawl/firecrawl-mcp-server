@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- `firecrawl_batch_fs` runs a shell command over a batch's results, read where they are stored, so an agent can search a batch of any size without loading it into context. It goes through Alexandria's `firecrawl/bash` workspace, which mounts the batch read-only under `batch/`: `README.md`, `index.jsonl` (one line per op), `ops/<index>/response.json` and `document.md`, and `pages/NNN.jsonl` of 100 ops each. Results load a page at a time as a command reads them, up to 100 pages and 32 MiB per command. Pass the returned `workspaceId` to keep files written in the workspace. Output over 40,000 characters is cut and says so. Free. It is listed wherever the Batch tools are, on authenticated sessions, and is not always loaded. When `firecrawl_batch_status` cuts a page or a result at 100 KB, its notice now names the `firecrawl_batch_fs` call that reads it in place. Needs the matching Exchange change (`batchId` on `firecrawl/bash`).
+
 ### Changed
+
+- `firecrawl_batch_create` is marked always-load (`_meta["anthropic/alwaysLoad"]`). Clients that put MCP tools behind a tool search, such as Claude Code, now show it with the agent's other tools from the first turn. The search, scrape and Alexandria hints that name it can be followed without a tool search first. The other Batch tools stay deferred. The hints name create, and `firecrawl_batch_status`, `firecrawl_batch_export` and `firecrawl_batch_cancel` need an existing `job.id`. `firecrawl_batch_run` can also start a job with `jobId: "new"`, but one always-load entry point is enough, and the hints point to create. The Jobs tools are unchanged.
 
 - Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
 - MCP tasks are served by the MCP SDK's `TasksExtension`. Task ids, states, credentials and hooks are unchanged. A completed task's `result` now carries `resultType: "complete"`, and a `tasks/update` without `inputResponses` is `-32602`. When a tool answers with a task but the client did not declare the extension, the task is now cancelled as well as refused.
@@ -10,7 +16,10 @@
 ### Fixed
 
 - The research, developer and government search tools say that a self-hosted API doesn't have their index, instead of failing with a bare 404.
+- `firecrawl_search` accepts `location` as an object, the form `firecrawl_scrape` takes. `{"country": "DE"}` is searched as `Germany`, and `city` and `region` are kept (`Berlin,Germany`). `languages` has no search equivalent and is ignored. An object that names no place, or an unknown country code, is still refused. The listed schema is unchanged.
+- `alexandria_library_read` given `calls` as text that is not valid JSON now says so. It used to report a string longer than 20 characters. One call sent as JSON text now runs.
 - `firecrawl_interact` with `url`: when the interact call fails or times out after the tool opened the session, the error now carries the `scrapeId` and the tool stops that session, so it no longer runs until it idles out with no way for the caller to stop it. If that stop request fails, the error tells the caller to stop the session with `firecrawl_interact_stop` and that `scrapeId`.
+- `firecrawl_interact` with `url`: when the API refuses the interact call before it opens a browser session (for example a concurrency limit) and the automatic stop finds no session, the error now says no session was left open instead of telling the caller to run `firecrawl_interact_stop`. After a timeout or connection failure the advice stays.
 - A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
 
 ## [3.47.0] - 2026-12-22
