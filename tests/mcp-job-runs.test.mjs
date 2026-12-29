@@ -1503,6 +1503,20 @@ test('Batch results say in words when completed pages answered an HTTP error', a
   assert.equal((await status()).notice, undefined);
 });
 
+test('Batch keeps the HTTP error notice when a response is cut down to the batch ID', async t => {
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true,
+    job: { id: PAGED_JOB, status: 'completed', counts: { total: 1, completed: 1, httpErrors: 1 }, pricing: { note: 'x'.repeat(120_000) } },
+    ops: [{ id: 'op_1', op: 'scrape', status: 'completed', statusCode: 404, httpError: true }],
+    pagination: { offset: 0, note: 'y'.repeat(120_000) },
+  }));
+  const client = await connect(t, api.url, undefined, { batchTools: true });
+  const { structuredContent } = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } });
+  assert.deepEqual(structuredContent.job, { id: PAGED_JOB });
+  assert.match(structuredContent.notice, /cut down to the batch ID/);
+  assert.match(structuredContent.notice, /1 completed page answered an HTTP error \(404\)/);
+});
+
 test('Batch status pages default to 100 ops with or without data; listing and Jobs keep API defaults', async t => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url, undefined, { batchTools: 'both' });

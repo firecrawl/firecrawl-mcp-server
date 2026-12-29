@@ -796,7 +796,9 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
           ...(includesData(result, context) ? { includeData: true } : {}),
           offset,
           limit: 10,
-        }) + '.'),
+        }) + '.') +
+      // An agent should still learn that pages it cannot see here hold error pages.
+      (httpNotice === undefined ? '' : ' ' + httpNotice),
   };
   return structuredCompact({ ...minimal, warnings: fitWarnings(result.warnings, jsonBytes(minimal)) });
 }
