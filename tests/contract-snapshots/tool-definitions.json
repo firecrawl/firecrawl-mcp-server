@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@5ee22c408837": {
+  "firecrawl_batch_create@7d1bc2516c7f": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1354,12 +1354,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -1575,7 +1596,233 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@74022eef3a15": {
+  "firecrawl_batch_fs@2574ed1e493e": {
+    "annotations": {
+      "title": "Read Firecrawl batch results",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    },
+    "title": "Read Firecrawl batch results",
+    "description": "Read a batch's results with shell commands over a read-only filesystem, without loading them into context. Free. Works on any batch up to 10,000 ops, while it runs or after. The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. Results load as a command reads them, up to 100 pages and 32 MiB per command. For more, work a range per call (batch/ops/000*/, then 001*) and append what you find to your own file outside batch/, then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. Output over 40,000 characters is cut: narrow with head, grep or jq. For a downloadable file use firecrawl_batch_export.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "pattern": "^job_[a-zA-Z0-9_-]+$",
+          "description": "Batch job_... ID returned by firecrawl_batch_create."
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "description": "Shell command run in the workspace, e.g. `jq -c 'select(.status==\"failed\")' batch/index.jsonl` or `grep -il \"pricing\" batch/ops/*/document.md`."
+        },
+        "workspaceId": {
+          "description": "workspaceId from an earlier call, to keep the files you wrote there. Omit to start a new workspace.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "required": [
+        "jobId",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_batch_fs",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "stdout": {
+          "description": "The command's standard output, cut at the output limit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stderr": {
+          "description": "The command's standard error, including a notice when stdout was cut.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exitCode": {
+          "description": "The command's exit code; grep exits 1 when nothing matched.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "truncated": {
+          "description": "True when stdout or stderr was cut; narrow the command or write it to a file and read that in parts.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "workspaceId": {
+          "description": "Pass back to keep files written in this workspace; it expires after 5 idle minutes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expiresAt": {
+          "description": "When the workspace expires unless used again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "requestId": {
+          "description": "Identifier of this Alexandria execution.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "Guidance that accompanies the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "The output of one shell command over a batch's results.",
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_batch_fs@d9e1d4c7da02": {
+    "annotations": {
+      "title": "Read Firecrawl batch results",
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false
+    },
+    "title": "Read Firecrawl batch results",
+    "description": "Read a batch's results with shell commands over a read-only filesystem, without loading them into context. Free. Works on any batch up to 10,000 ops, while it runs or after. The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. Results load as a command reads them, up to 100 pages and 32 MiB per command. For more, work a range per call (batch/ops/000*/, then 001*) and append what you find to your own file outside batch/, then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. Output over 40,000 characters is cut: narrow with head, grep or jq. For a downloadable file use firecrawl_batch_export.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "jobId": {
+          "type": "string",
+          "pattern": "^job_[0-9a-f]{16,32}$",
+          "description": "Batch job_... ID returned by firecrawl_batch_create."
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192,
+          "description": "Shell command run in the workspace, e.g. `jq -c 'select(.status==\"failed\")' batch/index.jsonl` or `grep -il \"pricing\" batch/ops/*/document.md`."
+        },
+        "workspaceId": {
+          "description": "workspaceId from an earlier call, to keep the files you wrote there. Omit to start a new workspace.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        }
+      },
+      "required": [
+        "jobId",
+        "command"
+      ],
+      "additionalProperties": false
+    },
+    "name": "firecrawl_batch_fs",
+    "outputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "stdout": {
+          "description": "The command's standard output, cut at the output limit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stderr": {
+          "description": "The command's standard error, including a notice when stdout was cut.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exitCode": {
+          "description": "The command's exit code; grep exits 1 when nothing matched.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "truncated": {
+          "description": "True when stdout or stderr was cut; narrow the command or write it to a file and read that in parts.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "workspaceId": {
+          "description": "Pass back to keep files written in this workspace; it expires after 5 idle minutes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expiresAt": {
+          "description": "When the workspace expires unless used again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "success": {
+          "description": "Whether the API call succeeded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error message or error object when the call did not succeed."
+        },
+        "requestId": {
+          "description": "Identifier of this Alexandria execution.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "Guidance that accompanies the result.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "description": "The output of one shell command over a batch's results.",
+      "additionalProperties": false
+    }
+  },
+  "firecrawl_batch_run@2bed27de6ccb": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1737,12 +1984,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -1863,7 +2131,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@d2f28bd1a632": {
+  "firecrawl_batch_run@4c8156d6c57b": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -2025,12 +2293,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -5106,7 +5395,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@d08d08ad5620": {
+  "firecrawl_job_run@27bbde479108": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5267,12 +5556,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",
@@ -5393,7 +5703,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_run@fcd33819f1c1": {
+  "firecrawl_job_run@45dc2d21f43b": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -5554,12 +5864,33 @@
                 }
               },
               "location": {
-                "description": "\"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": true
+                "description": "\"search\" or \"pipe\": a place name, e.g. \"Austin,Texas,United States\". \"scrape\": proxy location, e.g. {\"country\":\"US\"}.",
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "additionalProperties": true
+                  }
+                ]
+              },
+              "country": {
+                "description": "\"search\" or \"pipe\": country code for results, e.g. \"US\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
+              },
+              "lang": {
+                "description": "\"search\" or \"pipe\": language code for results, e.g. \"en\".",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 16
               },
               "skipTlsVerification": {
                 "description": "\"scrape\": skip TLS certificate verification.",

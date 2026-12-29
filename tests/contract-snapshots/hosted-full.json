@@ -3,9 +3,9 @@
     "apiKey": {
       "initialize": {
         "capabilities": {
-          "tools": {},
           "logging": {},
-          "completions": {}
+          "completions": {},
+          "tools": {}
         },
         "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.",
         "protocolVersion": "2025-06-18",
@@ -35,15 +35,16 @@
         "firecrawl_monitor_run@a83d4aa3c22d",
         "firecrawl_monitor_checks@95a80831d1a1",
         "firecrawl_monitor_check@b604d5efe0ea",
-        "firecrawl_batch_create@5ee22c408837",
-        "firecrawl_batch_run@74022eef3a15",
-        "firecrawl_job_run@d08d08ad5620",
+        "firecrawl_batch_create@7d1bc2516c7f",
+        "firecrawl_batch_run@2bed27de6ccb",
+        "firecrawl_job_run@27bbde479108",
         "firecrawl_batch_status@dd23936f6d84",
         "firecrawl_job_status@c990b2b143e5",
         "firecrawl_batch_export@e31282865255",
         "firecrawl_job_export@fd84c49fe7f1",
         "firecrawl_batch_cancel@8e1c39263ffc",
         "firecrawl_job_cancel@fe82ea9c158f",
+        "firecrawl_batch_fs@d9e1d4c7da02",
         "firecrawl_research_search_papers@a8002448b154",
         "firecrawl_research_inspect_paper@fd92f04c5c95",
         "firecrawl_research_related_papers@035d0773873c",
@@ -61,9 +62,9 @@
     "invalidCredential": {
       "initialize": {
         "capabilities": {
-          "tools": {},
           "logging": {},
-          "completions": {}
+          "completions": {},
+          "tools": {}
         },
         "instructions": "If Firecrawl reports that credits ran out or the daily limit without an account was reached, end your final answer with the line it provides, link included. Hosted keyless sessions expose firecrawl_search, firecrawl_scrape, and firecrawl_parse with usage limits. Alexandria provider calls require a Firecrawl API key and are not included in the hosted keyless tier. firecrawl_search searches the web. For programming questions, firecrawl_search with categories: [\"developer\"] searches indexed public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation. For legal or regulatory questions, firecrawl_search with categories: [\"gov\"] searches US government legal and regulatory sources and cannot be combined with other categories. For biomedical, life-science, clinical, or arXiv literature, firecrawl_search with categories: [\"research\"] filters ordinary web results to research-affiliated websites. firecrawl_scrape retrieves one supplied page. firecrawl_parse processes supported local files through its two-phase upload flow. An Authorization bearer API key can provide higher usage limits and expose additional tools, subject to plan, deployment, and team policy, including firecrawl_map for site URL discovery, firecrawl_research_* for papers and proteins, firecrawl_developer_search for Developer Index searches of public repositories, GitHub issues, merged pull requests, repository READMEs, and code documentation, and alexandria_library_search and alexandria_library_read for exploring and running catalogued Alexandria data providers, alongside the Alexandria results of firecrawl_search.",
         "protocolVersion": "2025-06-18",

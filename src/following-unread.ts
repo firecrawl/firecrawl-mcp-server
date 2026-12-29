@@ -65,11 +65,14 @@ export const followingUnreadItemSchema = z.object({
   url: z.string().optional(),
 });
 
+// An object, not an array, so server.d.ts prints it the same on every build (see alexandria.ts).
+const digestStatuses = { ok: 'ok', unauthenticated: 'unauthenticated', unavailable: 'unavailable' } as const;
+
 export const followingUnreadDigestSchema = z.object({
   unreadCount: z.number().int().min(0),
   latest: z.array(followingUnreadItemSchema),
   checkedAt: z.string(),
-  status: z.enum(['ok', 'unauthenticated', 'unavailable']),
+  status: z.enum(digestStatuses),
 });
 
 const creatorAlertsOutputSchema = z.object({
@@ -79,7 +82,7 @@ const creatorAlertsOutputSchema = z.object({
   unreadCount: z.number().int().min(0).optional(),
   latest: z.array(followingUnreadItemSchema).optional(),
   checkedAt: z.string().optional(),
-  status: z.enum(['ok', 'unauthenticated', 'unavailable']).optional(),
+  status: z.enum(digestStatuses).optional(),
 });
 
 export type FollowingUnreadItem = z.infer<typeof followingUnreadItemSchema>;
