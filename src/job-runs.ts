@@ -684,16 +684,24 @@ function httpErrorNotice(result: Record<string, unknown>): string | undefined {
   const total = typeof counts?.httpErrors === 'number' ? counts.httpErrors : 0;
   if (total <= 0) return undefined;
   const byStatus = new Map<number, number>();
+  let shown = 0;
+  let withoutCode = 0;
   if (Array.isArray(result.ops)) {
     for (const op of result.ops) {
-      if (!isPlainRecord(op) || op.httpError !== true || typeof op.statusCode !== 'number') continue;
-      byStatus.set(op.statusCode, (byStatus.get(op.statusCode) ?? 0) + 1);
+      if (!isPlainRecord(op) || op.httpError !== true) continue;
+      shown += 1;
+      if (typeof op.statusCode === 'number') {
+        byStatus.set(op.statusCode, (byStatus.get(op.statusCode) ?? 0) + 1);
+      } else {
+        withoutCode += 1;
+      }
     }
   }
   const codes = [...byStatus.entries()]
     .sort(([a], [b]) => a - b)
     .map(([code, count]) => (count > 1 ? `${code} x${count}` : String(code)));
-  const shown = [...byStatus.values()].reduce((sum, count) => sum + count, 0);
+  // Older API builds flag error ops without their status code.
+  if (codes.length > 0 && withoutCode > 0) codes.push(`${withoutCode} without a code`);
   const breakdown =
     codes.length === 0 ? '' : ` (${codes.join(', ')}${shown < total ? ' among the ops shown' : ''})`;
   const pages = total === 1 ? '1 completed page' : `${total} completed pages`;
