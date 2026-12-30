@@ -347,7 +347,7 @@ test('vault status shows agent opens and remixes apart from search impressions, 
       { documentId: 'doc-1', title: 'Pomodoro timer', agentOpens: 2, remixes: 0, searchImpressions: 30 },
     ],
   });
-  assert.match(status.message, /agents read it 12 times in the last 30 days; agents opened its items 9 times and remixed them 1 time in the last 30 days, beside 40 search impressions\.$/);
+  assert.match(status.message, /agents read it 12 times in the last 30 days; agents opened its items 9 times\. In the last 30 days: 1 remix signal \(source breakdown unavailable\) and 40 search impressions\.$/);
 
   // An API without insights, or one that cannot read them, leaves engagement out and still answers.
   const older = await start(t);
@@ -366,6 +366,33 @@ test('vault status shows agent opens and remixes apart from search impressions, 
   const fallback501 = ok(await notImplemented.call('firecrawl_alexandria_status'));
   assert.equal(fallback501.engagement, undefined);
   assert.deepEqual(fallback501.usage, { days: 30, reads: 5, teams: 2 });
+});
+
+test('status separates recorded MCP fetches and web intents within the total and each top item', async (t) => {
+  const { call } = await start(t, {
+    insights: {
+      engagement: {
+        status: 'available',
+        agentOpens: 0,
+        remixes: 4,
+        mcpRemixFetches: 1,
+        webRemixIntents: 2,
+        items: [
+          { documentId: 'doc-1', remixes: 2, mcpRemixFetches: 1, webRemixIntents: 1 },
+          { documentId: 'doc-2', remixes: 1, mcpRemixFetches: 0, webRemixIntents: 1 },
+        ],
+      },
+    },
+  });
+  const status = ok(await call('firecrawl_alexandria_status'));
+  assert.equal(status.engagement.remixes, 4);
+  assert.equal(status.engagement.mcpRemixFetches, 1);
+  assert.equal(status.engagement.webRemixIntents, 2);
+  assert.deepEqual(status.engagement.topItems, [
+    { documentId: 'doc-1', agentOpens: 0, remixes: 2, mcpRemixFetches: 1, webRemixIntents: 1, searchImpressions: 0 },
+    { documentId: 'doc-2', agentOpens: 0, remixes: 1, mcpRemixFetches: 0, webRemixIntents: 1, searchImpressions: 0 },
+  ]);
+  assert.match(status.message, /4 remix signals \(including MCP fetches: 1, web intents: 2; not evidence of completed edits\)/);
 });
 
 test('firecrawl_alexandria_remix preserves specific HTTP 404 reasons while keeping fallback wording for generic not-found responses', async (t) => {
