@@ -62,6 +62,10 @@ const options: FirecrawlMcpServerOptions = {
   logging: transport === 'httpStream',
   safeMode: hosted,
   fileAccess: hosted ? 'upload' : 'local',
+  parseAllowedDirs: (process.env.FIRECRAWL_PARSE_ALLOWED_DIRS || '')
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean),
   requireCredential: hosted,
   creatorRollout: process.env.FIRECRAWL_CREATOR_ROLLOUT === 'true' ? true : process.env.FIRECRAWL_CREATOR_ROLLOUT === 'false' ? false : undefined,
   creatorAlerts:
