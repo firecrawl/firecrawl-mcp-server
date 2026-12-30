@@ -908,11 +908,13 @@ const RESERVED_SHARE_SEGMENTS = new Set([
   'directory',
   'discover',
   'docs',
+  'earnings-eligibility',
   'edit',
   'exchange',
   'fantasy',
   'fire',
   'firecrawl',
+  'following',
   'formats',
   'founding',
   'free-tools',
@@ -924,7 +926,9 @@ const RESERVED_SHARE_SEGMENTS = new Set([
   'items',
   'listings',
   'login',
+  'marketing',
   'marketplace',
+  'me',
   'metrics',
   'new',
   'onboarding',
@@ -933,6 +937,7 @@ const RESERVED_SHARE_SEGMENTS = new Set([
   'platform',
   'pricing',
   'profile',
+  'prompts',
   'providers',
   'public',
   'purchases',
@@ -945,6 +950,7 @@ const RESERVED_SHARE_SEGMENTS = new Set([
   'scrolls',
   'search',
   'search-boost',
+  'search-routed',
   'sellers',
   'selling',
   'settings',
@@ -1103,6 +1109,28 @@ function remixResult(response: Json, requested: { creatorSlug: string; itemSlug:
   });
 }
 
+const MAX_STRUCTURED_REMIX_BYTES = 64 * 1024;
+
+/**
+ * Some clients show the model structuredContent and not the text block, so it carries the content too.
+ * A larger item is not sent twice: its structured result says how to read the content in pages.
+ */
+function remixStructured(result: ReturnType<typeof remixResult>) {
+  const { content, ...structured } = result;
+  if (typeof content !== 'string') return structured;
+  const bytes = Buffer.byteLength(content, 'utf8');
+  if (bytes <= MAX_STRUCTURED_REMIX_BYTES) return { ...result, contentInText: true };
+  const call = { provider: 'firecrawl', capability: 'creator/remix', options: { url: result.item.shareUrl } };
+  return {
+    ...structured,
+    contentInText: true,
+    instructions: [
+      'content (' + Math.ceil(bytes / 1024) + ' KB) is too large for this structured result. If you cannot see it in the text block, never guess it: where alexandria_library_read is available, send calls: [' + JSON.stringify(call) + '], then run each answer\'s next until it is null, joining the pages in order.',
+      ...result.instructions,
+    ],
+  };
+}
+
 const REMIX_DESCRIPTION =
   'Fetch an item someone published on Firecrawl (an interactive single-file app, an agent workflow, a dataset or a playbook built with an AI agent) to adapt it for the user in their workspace. ' +
   'Give url, its share link ' + SHARE_PATTERN + ' (from a firecrawl_search result with category "creator", or a link the user shared), or creatorSlug and itemSlug. ' +
@@ -1119,7 +1147,7 @@ const remixOutputSchema = z
     item: unknownField('The item: documentId, title, format, contentType, creator {slug, name}, builtWith {model, harness}, builtAt, shareUrl.'),
     summary: textField('What the item does.'),
     remixPrompt: textField('The creator\'s note on how an agent should adapt it for a new user.'),
-    content: textField('The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset. Sent in the text block only.'),
+    content: textField('The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset. In the text block, and here too up to 64 KB.'),
     contentInText: z.boolean().nullish().describe('true when content is in the text block, which carries the whole result.'),
     suggestedFile: textField('A file name to write content to.'),
     attribution: textField('The credit line to keep with the remix.'),
@@ -1712,10 +1740,8 @@ export function registerVaultTools(server: Pick<McpRuntime<SessionData>, 'addToo
         }
         throw refusal(error, { action: 'remix' });
       });
-      // The content goes in the text block only, so a large app is not sent twice.
       const result = remixResult(response, target);
-      const { content: _content, ...structured } = result;
-      return withStructured(JSON.stringify(result), compact({ ...structured, contentInText: result.content !== undefined ? true : undefined }));
+      return withStructured(JSON.stringify(result), remixStructured(result));
     },
   });
 

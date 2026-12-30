@@ -481,7 +481,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_alexandria_remix@f960d4b1ccfe": {
+  "firecrawl_alexandria_remix@f838b7d84e24": {
     "annotations": {
       "title": "Remix an Alexandria item",
       "readOnlyHint": true,
@@ -565,7 +565,7 @@
           ]
         },
         "content": {
-          "description": "The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset. Sent in the text block only.",
+          "description": "The item itself: one HTML document for an app, Markdown for a workflow or playbook, or the dataset. In the text block, and here too up to 64 KB.",
           "type": [
             "string",
             "null"

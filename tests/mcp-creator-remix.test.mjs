@@ -206,6 +206,31 @@ test('a Vault whose API does not take the format yet refuses it before sending',
   assert.equal(api.writes().length, 0);
 });
 
+test('firecrawl_alexandria_remix sends a large item once and says how to page it', async (t) => {
+  const { call } = await start(t);
+  const page = (bytes) => {
+    const [head, tail] = ['<!doctype html><html><body><p>', '</p></body></html>'];
+    return head + 'x'.repeat(bytes - head.length - tail.length) + tail;
+  };
+  const save = async (title, bytes) => ok(await call(SAVE, { ...APP, title, content: page(bytes), publish: true }));
+  await save('Edge Size', 64 * 1024);
+  await save('Large Size', 64 * 1024 + 1);
+
+  const edge = await call(REMIX, { creatorSlug: 'ada-example', itemSlug: 'edge-size' });
+  assert.equal(edge.structuredContent.content, page(64 * 1024));
+
+  const url = 'https://alexandria.firecrawl.dev/ada-example/large-size';
+  const large = await call(REMIX, { url });
+  const text = JSON.parse(large.content[0].text);
+  assert.equal(text.content, page(64 * 1024 + 1));
+  assert.equal(large.structuredContent.content, undefined);
+  assert.equal(large.structuredContent.contentInText, true);
+  const [first, ...rest] = large.structuredContent.instructions;
+  assert.match(first, /^content \(65 KB\) is too large for this structured result/);
+  assert.ok(first.includes(JSON.stringify({ provider: 'firecrawl', capability: 'creator/remix', options: { url } })));
+  assert.deepEqual(rest, text.instructions);
+});
+
 test('firecrawl_alexandria_remix fetches a published item by share link or slugs, with how to adapt it and the credit to keep', async (t) => {
   const { api, call, client } = await start(t);
   ok(await call(SAVE, { ...APP, publish: true }));
@@ -221,10 +246,10 @@ test('firecrawl_alexandria_remix fetches a published item by share link or slugs
     'https://www.firecrawl.dev/vault/ada-example/pomodoro-timer',
   ]) {
     const raw = await call(REMIX, { url });
-    assert.equal(raw.structuredContent.content, undefined, 'the content is sent once, in the text block');
+    assert.equal(raw.structuredContent.content, APP.content, 'clients that show only structured content get the source');
     assert.equal(raw.structuredContent.contentInText, true);
     const remix = JSON.parse(raw.content[0].text);
-    assert.deepEqual({ ...remix, content: undefined, contentInText: true }, { ...raw.structuredContent, content: undefined });
+    assert.deepEqual({ ...remix, contentInText: true }, raw.structuredContent);
     const request = api.requests.at(-1);
     assert.equal(request.method, 'POST');
     assert.equal(request.path, BASE + '/ada-example/content/pomodoro-timer/remix');
@@ -487,6 +512,8 @@ test('parseShareUrl handles percent-encoded @ and /creators/ paths while rejecti
     '/vault/ada-example',
     '/discover/apps',
     '/providers/github',
+    'https://alexandria.firecrawl.dev/marketing/seo',
+    'https://alexandria.firecrawl.dev/prompts/research',
     '/api/v1',
     'https://alexandria.firecrawl.dev/',
     'https://alexandria.firecrawl.dev/ada-example',
