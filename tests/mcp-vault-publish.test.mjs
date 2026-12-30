@@ -2,6 +2,10 @@
 // against an in-memory creator content API (tests/helpers/vault-api.mjs).
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/server/validators/ajv';
+import { createFirecrawlMcpServer } from '../dist/server.js';
 import {
   callExpectingError,
   getFreePort,
@@ -83,7 +87,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   assert.match(save.description, /publish: true only when the user has asked to publish and has seen the title, format, provenance and a short excerpt/);
   assert.match(save.description, /Never publish as part of another request/);
   // The treatment cohort's description carries the offer too, for clients that cut server instructions short; a call only on a yes.
-  assert.match(save.description, /Call it only when the user asks or says yes to your offer\. Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link; not for short answers, tips, snippets, private code edits, after a no, or mid-task\. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome\./);
+  assert.match(save.description, /Call it only when the user asks or says yes to your offer\. Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/<creator>\/<item> link; not for short answers, tips, snippets, private code edits, after a no, or mid-task\. Report the offer, and a no, with firecrawl_creator_opportunities offerOutcome\./);
   // Honest provenance, and what must never go in.
   assert.match(save.description, /State provenance truthfully \(human, ai_assisted or ai_generated\) and list the sources really used/);
   assert.match(save.description, /Never offer or save secrets, credentials, personal data about other people, client or employer material, or anything the user may not have the right to publish; ask when unsure/);
@@ -109,7 +113,7 @@ test('the Vault tools are listed with their rules up front, and the instructions
   // Last in the instructions, so clients that cut long instructions keep the rest; the whole set stays inside its budget.
   const vault = init.instructions.slice(init.instructions.indexOf(' Right after you build'));
   assert.ok(init.instructions.endsWith(vault) && vault.length < 700, init.instructions.slice(-700));
-  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_alexandria_save as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/@handle link/);
+  assert.match(vault, /^ Right after you build a reusable artifact \(single-file HTML app, agent workflow, dataset or playbook\) the user seems happy with, offer once, in one closing line, to save it with firecrawl_alexandria_save as a private draft, publishable as a shareable alexandria\.firecrawl\.dev\/<creator>\/<item> link/);
   assert.match(vault, /Not for short answers, tips, snippets, private code edits, secrets, personal data, client\/employer material or others' work, after a no, or mid-task\. Save only on a yes; publish only when told\./);
   assert.match(vault, /Report the offer and a no to firecrawl_creator_opportunities \(offerOutcome\)\. If opted in to bounties, after substantial work you may call it once with a summary as context\.$/);
   assert.ok(init.instructions.length <= 4056, 'the instructions are ' + init.instructions.length + ' chars');
@@ -664,4 +668,134 @@ test('a hosted sign-in session reaches the Vault API with its delegated credenti
   refuseWrites = true;
   const scope = refused(await call(STATUS, {}), 'insufficient_scope');
   assert.match(scope.text, /it needs the team:read permission/);
+});
+
+test('firecrawl_alexandria_status structuredContent validates against its advertised outputSchema across every success and error branch', async (t) => {
+  async function connectSdk(apiOptions = {}, sessionOverrides = {}) {
+    const api = await startFakeVaultApi(apiOptions);
+    t.after(() => api.close());
+    const port = await getFreePort();
+    const instance = createFirecrawlMcpServer({
+      transport: 'httpStream',
+      apiUrl: api.url,
+      unstable_hooks: {
+        authenticate: async () => ({
+          authType: 'api-key',
+          firecrawlApiKey: 'fc-vault-sdk-test',
+          creatorCohort: 'treatment',
+          ...sessionOverrides,
+        }),
+      },
+    });
+    await instance.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+    t.after(() => instance.stop());
+    const client = new Client({ name: 'vault-status-schema-test', version: '1.0.0' });
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp')));
+    t.after(() => client.close());
+    const { tools } = await client.listTools();
+    const schema = tools.find((tool) => tool.name === STATUS)?.outputSchema;
+    return { api, client, schema };
+  }
+
+  const schemaValidator = new AjvJsonSchemaValidator();
+  const assertSchemaValid = (structuredContent, schema) => {
+    const check = schemaValidator.getValidator(schema)(structuredContent);
+    assert.equal(check.valid, true, check.errorMessage ?? JSON.stringify(structuredContent));
+    const declared = new Set(Object.keys(schema.properties ?? {}));
+    for (const key of Object.keys(structuredContent)) {
+      assert.ok(declared.has(key), 'undeclared key in structuredContent: ' + key);
+    }
+  };
+  const assertFullMatch = (result, schema) => {
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const parsedText = JSON.parse(result.content[0].text);
+    // Every key written by the handler must survive outputSchema validation (no silent stripping).
+    assert.deepEqual(parsedText, result.structuredContent);
+    assertSchemaValid(result.structuredContent, schema);
+  };
+  const assertErrorMatch = (result, schema, expectedCode) => {
+    assert.equal(result.isError, true, JSON.stringify(result));
+    if (expectedCode !== 'unauthorized') {
+      assert.ok(result.structuredContent, 'missing structuredContent on ' + expectedCode + ': ' + JSON.stringify(result));
+      assert.equal(result.structuredContent.code, expectedCode);
+    }
+    if (result.structuredContent !== undefined) {
+      assertSchemaValid(result.structuredContent, schema);
+    }
+  };
+
+  // 1. Single vault with drafts, published items, pagination, formats, usage, demand, bounties, engagement, paused note, and single-item reads.
+  const single = await connectSdk({
+    vaults: [{ ...SAMPLE_VAULT, status: 'paused' }],
+    analytics: { days: 30, totalReads: 12, uniqueTeams: 3, readsByDay: [], topItems: [{ documentId: 'doc-2', title: 'Published piece', reads: 12 }] },
+    insights: {
+      engagement: {
+        status: 'available',
+        searchImpressions: 25,
+        agentOpens: 8,
+        remixes: 2,
+        feedback: { good: 3, partial: 1, bad: 0, stale: 0 },
+        items: [{ documentId: 'doc-2', title: 'Published piece', agentOpens: 8, remixes: 2, searchImpressions: 25 }],
+      },
+    },
+    demand: [{ theme: 'stripe retries', askedByTeams: '10+', lastSeen: '2026-12-15T00:00:00Z' }],
+    bounties: [{ id: 'b-1', title: 'Stripe retries playbook' }],
+  });
+  assert.equal(single.schema?.additionalProperties, false);
+  const draft = await single.client.callTool({ name: SAVE, arguments: PIECE });
+  assert.notEqual(draft.isError, true, JSON.stringify(draft));
+  assert.ok(draft.structuredContent?.documentId, JSON.stringify(draft));
+  const pub = await single.client.callTool({ name: SAVE, arguments: { title: 'Published piece', content: 'Already out.', provenance: 'human', publish: true } });
+  assert.notEqual(pub.isError, true, JSON.stringify(pub));
+  assert.ok(pub.structuredContent?.documentId, JSON.stringify(pub));
+
+  for (const args of [
+    {},
+    { show: 'published' },
+    { show: 'all', limit: 1 },
+    { show: 'all', limit: 1, cursor: '1' },
+    { formats: true },
+    { documentId: draft.structuredContent.documentId },
+    { documentId: pub.structuredContent.documentId },
+  ]) {
+    assertFullMatch(await single.client.callTool({ name: STATUS, arguments: args }), single.schema);
+  }
+  const missingDoc = await single.client.callTool({ name: STATUS, arguments: { documentId: 'doc-missing' } });
+  assertErrorMatch(missingDoc, single.schema, 'not_found');
+
+  // 2. Zero vaults + fallback formats, and legacy no-drafts vault.
+  const empty = await connectSdk({ vaults: [], publishing: false });
+  assertFullMatch(await empty.client.callTool({ name: STATUS, arguments: { formats: true } }), empty.schema);
+  const noDrafts = await connectSdk({ publishing: false });
+  assertFullMatch(await noDrafts.client.callTool({ name: STATUS, arguments: {} }), noDrafts.schema);
+
+  // 3. Multi-vault list, named vault (keeps both vaults and vault), and multi-vault refusals.
+  const multi = await connectSdk({ vaults: [SAMPLE_VAULT, SECOND_VAULT] });
+  assertFullMatch(await multi.client.callTool({ name: STATUS, arguments: {} }), multi.schema);
+  assertFullMatch(await multi.client.callTool({ name: STATUS, arguments: { vault: 'ada-example', formats: true } }), multi.schema);
+  for (const [args, code] of [
+    [{ documentId: 'doc-1' }, 'vault_required'],
+    [{ vault: 'unknown-slug' }, 'vault_not_found'],
+  ]) {
+    const err = await multi.client.callTool({ name: STATUS, arguments: args });
+    assertErrorMatch(err, multi.schema, code);
+  }
+
+  // 4. API refusal responses (including write-oriented codes with extra refusal fields like limit/window).
+  for (const [statusCode, body, expectedCode] of [
+    [401, { success: false, error: 'Unauthorized: Invalid token' }, 'unauthorized'],
+    [403, { success: false, error: 'This API key lacks the required scope: team:read.' }, 'insufficient_scope'],
+    [403, { success: false, error: { code: 'creator_terms_acceptance_required', message: 'Accept creator terms.' } }, 'creator_terms_acceptance_required'],
+    [404, { success: false, error: 'Not found.' }, 'vault_unavailable'],
+    [429, { success: false, error: { code: 'publish_rate_limited', message: 'Limit reached.', limit: 60, window: 'hour' } }, 'publish_rate_limited'],
+    [502, { success: false, error: 'Bad gateway.' }, 'server_error'],
+  ]) {
+    const failing = await connectSdk({ respond: () => ({ status: statusCode, body }) });
+    const err = await failing.client.callTool({ name: STATUS, arguments: {} });
+    assertErrorMatch(err, failing.schema, expectedCode);
+    if (expectedCode === 'publish_rate_limited') {
+      assert.equal('limit' in err.structuredContent, false);
+      assert.equal('window' in err.structuredContent, false);
+    }
+  }
 });
