@@ -94,10 +94,33 @@ async function monitorRequest(
     const message =
       payload?.error ||
       `HTTP ${response.status}: ${response.statusText || 'Request failed'}`;
-    throw new CoreHttpError(message, response.status, payload?.code);
+    throw new CoreHttpError(
+      withValidationDetails(message, payload?.details),
+      response.status,
+      payload?.code
+    );
   }
 
   return payload;
+}
+
+/**
+ * The API's rejection text followed by its validation messages, so a bare
+ * "Bad Request" says which field broke which rule (for example a list
+ * `limit` above the API's maximum).
+ */
+function withValidationDetails(message: string, details: unknown): string {
+  if (!Array.isArray(details)) return message;
+  const messages = [
+    ...new Set(
+      details.flatMap((issue: any) => {
+        if (typeof issue?.message !== 'string' || issue.message === '') return [];
+        const path = Array.isArray(issue.path) ? issue.path.join('.') : '';
+        return [path ? `${path}: ${issue.message}` : issue.message];
+      })
+    ),
+  ].slice(0, 5);
+  return messages.length > 0 ? `${message}: ${messages.join('; ')}` : message;
 }
 
 const pageStatusSchema = z.enum(['same', 'new', 'changed', 'removed', 'error']);
