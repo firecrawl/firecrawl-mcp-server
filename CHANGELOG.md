@@ -20,6 +20,7 @@
 - `firecrawl_interact` with `url`: when the interact call fails or times out after the tool opened the session, the error now carries the `scrapeId` and the tool stops that session, so it no longer runs until it idles out with no way for the caller to stop it. If that stop request fails, the error tells the caller to stop the session with `firecrawl_interact_stop` and that `scrapeId`.
 - `firecrawl_interact` with `url`: when the API refuses the interact call before it opens a browser session (for example a concurrency limit) and the automatic stop finds no session, the error now says no session was left open instead of telling the caller to run `firecrawl_interact_stop`. After a timeout or connection failure the advice stays.
 - A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
+- `firecrawl_check_crawl_status` (and the polling inside `firecrawl_crawl`) now reports the API's own error message, for example `Job not found`, instead of `Request failed with status code 404`. A results page that the API cannot return now fails the call instead of returning the pages read so far as a finished crawl.
 
 ## [3.47.0] - 2026-12-22
 
