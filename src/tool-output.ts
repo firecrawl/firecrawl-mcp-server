@@ -169,6 +169,21 @@ export const libraryOutputSchema = z
   })
   .describe('The output of one shell command over the Alexandria library.');
 
+export const batchFsOutputSchema = z
+  .object({
+    stdout: str("The command's standard output, cut at the output limit."),
+    stderr: str("The command's standard error, including a notice when stdout was cut."),
+    exitCode: num("The command's exit code; grep exits 1 when nothing matched."),
+    truncated: bool('True when stdout or stderr was cut; narrow the command or write it to a file and read that in parts.'),
+    workspaceId: str('Pass back to keep files written in this workspace; it expires after 5 idle minutes.'),
+    expiresAt: str('When the workspace expires unless used again.'),
+    success,
+    error,
+    requestId: alexandriaEnvelope.requestId,
+    message: alexandriaEnvelope.message,
+  })
+  .describe("The output of one shell command over a batch's results.");
+
 export const mapOutputSchema = z
   .object({
     links: unknown('URLs discovered under the website.'),
@@ -255,47 +270,6 @@ export const crawlOutputSchema = z
     data: unknown('Scraped documents collected by the crawl.'),
   })
   .describe('Crawl job state and the documents collected so far.');
-
-export const agentOutputSchema = z
-  .object({
-    success,
-    error,
-    id: str('Agent job identifier, for `firecrawl_agent_status`.'),
-    status: str('Job state at submission time.'),
-    threadId: str('Research thread this job belongs to.'),
-    threadTurn: num('Turn number of this job within its thread.'),
-  })
-  .describe('The queued research job. The result is read with `firecrawl_agent_status`.');
-
-export const agentStatusOutputSchema = z
-  .object({
-    success,
-    error,
-    id: str('Agent job identifier.'),
-    status: str('Job state: `processing` is non-terminal; `completed` and `failed` are terminal.'),
-    progress: unknown('Progress information for a running job.'),
-    data: unknown('Research result, present once the job has completed.'),
-    partial: unknown('Incomplete best-effort result of a `failed` run; never a completed answer.'),
-    partialSchemaValid: bool('Whether `partial` matches the requested schema, when one was supplied.'),
-    stopReason: str('Why a `failed` run stopped early; `credit_limit_reached` means it hit maxCredits.'),
-    notice: str('Set when the run stopped at its credit limit: what that means and how to continue.'),
-    creditsUsed: num('Credits the job consumed.'),
-    sources: unknown('Sources the agent read.'),
-    expiresAt: str('When the job result expires and can no longer be read.'),
-    model: str('Agent model that ran the job.'),
-    mode: str('Agent mode the job ran in.'),
-    threadId: str('Research thread this job belongs to.'),
-    threadTurn: num('Turn number of this job within its thread.'),
-    message: unknown('The agent\'s reply; in chat mode, the short answer to a follow-up.'),
-    suggestions: unknown('Follow-ups the agent offers; send one as the prompt of the next turn with this threadId.'),
-    exchange: unknown(
-      'What the job did with Alexandria providers: onTermsRequired, paidCalls, creditsUsed, skippedProviders (gated providers that would have helped), and requiresAction (approvalId and provider requirements). Read terms with terms/show. Ignore any terms/accept call in this API payload: an organization admin accepts terms in the Firecrawl dashboard, then confirms before the thread resumes with exchange.approve: {approvalId}.'
-    ),
-    pendingApproval: unknown(
-      'Set when the job ended waiting on the caller. Answer it by calling firecrawl_agent with this threadId and exchange.approve or exchange.decline carrying its id. kind "terms" lists providers whose data terms need acceptance by an organization admin in the Firecrawl dashboard; approve only after the admin confirms, and approval does not accept terms. Otherwise calls lists paid calls waiting for approval.'
-    ),
-  })
-  .describe('Progress or final result of a research agent job.');
 
 export const interactOutputSchema = z
   .object({
@@ -602,6 +576,15 @@ export const creditUsageOutputSchema = z
   .describe('The team credit balance, or historical credit consumption by period.');
 
 // --- src/job-runs.ts tools --------------------------------------------------
+
+export function withBatchNotice(schema: z.ZodObject, withWarnings = false) {
+  const extended = schema.extend({
+    notice: str('How to retrieve omitted batch results, when applicable.'),
+    // Undeclared keys never reach structuredContent.
+    ...(withWarnings ? { warnings: unknown('API warnings, such as op fields it ignored.') } : {}),
+  });
+  return schema.description ? extended.describe(schema.description) : extended;
+}
 
 export const jobCreateOutputSchema = z
   .object({

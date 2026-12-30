@@ -311,7 +311,6 @@ test('scheme-less URLs are read as https URLs', async (t) => {
     ['firecrawl_map', { url: 'example.com/page' }],
     ['firecrawl_crawl', { url: 'example.com/page', limit: 1 }],
     ['firecrawl_interact', { url: 'example.com/page', prompt: 'read the title' }],
-    ['firecrawl_agent', { prompt: 'find the title', urls: ['example.com/page'] }],
     ['firecrawl_find_tools', { urls: ['example.com/page'] }],
   ];
   for (const [name, args] of calls) {
@@ -342,7 +341,6 @@ test('a URL whose host the client redacted asks for the URL without a scheme', a
     ['firecrawl_scrape', { url: 'https://<scrubbed-url-domain>/page' }],
     ['firecrawl_crawl', { url: 'https://<scrubbed-url-domain>', limit: 1 }],
     ['firecrawl_map', { url: 'https://<scrubbed-url-domain>/' }],
-    ['firecrawl_agent', { prompt: 'find the title', urls: ['https://<scrubbed-url-domain>/page'] }],
   ]) {
     const message = await full(name, args);
     assert.equal(message.result?.isError, true, name);
@@ -390,4 +388,34 @@ test('feedback tools keep their own URL validation for a redacted host', async (
     assert.doesNotMatch(text, /without "https:\/\/"/, name);
   }
   assert.equal(api.requests.length, before, 'redacted URLs never reach the API');
+});
+
+test('search reads a location object as the place it names', async (t) => {
+  const { api, full, search } = await startHosted(t);
+
+  for (const [label, call] of [['full', full], ['search surface', search]]) {
+    for (const [location, sent] of [
+      ['Berlin,Germany', 'Berlin,Germany'],
+      [{ country: 'DE', languages: ['de'] }, 'Germany'],
+      [{ country: 'us' }, 'United States'],
+      [{ country: 'TR' }, 'Turkey'],
+      [{ country: 'TT' }, 'Trinidad and Tobago'],
+      [{ country: 'UK' }, 'United Kingdom'],
+      [{ country: 'Germany' }, 'Germany'],
+      [{ type: 'approximate', city: 'Austin', region: 'Texas', country: 'US' }, 'Austin,Texas,United States'],
+    ]) {
+      assertAccepted(await call('firecrawl_search', { query: 'firecrawl docs', location }), `${label}: ${JSON.stringify(location)}`);
+      assert.equal(lastBody(api, '/v2/search').location, sent, label);
+    }
+
+    const before = api.requests.length;
+    for (const location of [{}, { languages: ['de'] }, { country: 'ZZ' }, { country: 'EU' }, { country: 'UN' }, { country: 'SU' }, { country: 'XX', city: 'Berlin' }, ['DE'], 49]) {
+      const refused = await call('firecrawl_search', { query: 'firecrawl docs', location });
+      assert.match(rejectionText(refused), /location/, `${label}: ${JSON.stringify(location)} is refused`);
+    }
+    assert.equal(api.requests.length, before, label);
+  }
+
+  assertAccepted(await full('firecrawl_scrape', { url: 'https://example.com', location: { country: 'DE', languages: ['de'] } }), 'scrape');
+  assert.deepEqual(lastBody(api, '/v2/scrape').location, { country: 'DE', languages: ['de'] }, 'scrape keeps the object');
 });

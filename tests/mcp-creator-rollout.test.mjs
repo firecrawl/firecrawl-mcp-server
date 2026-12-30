@@ -214,3 +214,50 @@ test('a caller whose credential changes per request is looked up once, keyed on 
   await perCredential();
   assert.equal(api.rolloutLookups.length - before, 2, 'without an identity, each new credential is its own caller');
 });
+
+test('session_seen is sent once per UTC day across rollout TTL refreshes, and again on the next UTC day', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 20, 10, 0, 0) });
+  const { createFirecrawlMcpServer } = await import('../dist/server.js');
+  const { getFreePort } = await import('./helpers/exchange-mcp.mjs');
+  const api = await startFakeVaultApi({});
+  t.after(() => api.close());
+
+  const port = await getFreePort();
+  const instance = createFirecrawlMcpServer({
+    transport: 'httpStream',
+    apiUrl: api.url,
+    creatorRollout: true,
+    unstable_hooks: {
+      outboundRequest: () => ({ credential: 'fc-dedupe-key', identity: 'team-dedupe:user-1' }),
+    },
+  });
+  await instance.start({ transportType: 'httpStream', httpStream: { port, host: '127.0.0.1', endpoint: '/mcp', stateless: true } });
+  t.after(() => instance.stop());
+
+  const listTools = async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: 'POST',
+      headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      body: JSON.stringify({ id: 1, jsonrpc: '2.0', method: 'tools/list', params: {} }),
+    });
+    const text = await response.text();
+    return JSON.parse(text.split('\n').find((line) => line.startsWith('data: ')).slice(6)).result.tools.map((tool) => tool.name);
+  };
+
+  assert.ok((await listTools()).includes(SAVE));
+  assert.equal(api.rolloutLookups.length, 1);
+  assert.deepEqual(await eventsOf(api, 1), ['session_seen']);
+
+  // Advance past the 15-minute rollout TTL within the same UTC day.
+  t.mock.timers.tick(16 * 60_000);
+  assert.ok((await listTools()).includes(SAVE));
+  assert.equal(api.rolloutLookups.length, 2, 'cohort refreshes after TTL');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(api.events.map((event) => event.kind), ['session_seen'], 'session_seen is not re-sent on the same UTC day');
+
+  // Roll over to the next UTC day: session_seen is emitted once more.
+  t.mock.timers.setTime(Date.UTC(2026, 11, 21, 0, 5, 0));
+  assert.ok((await listTools()).includes(SAVE));
+  assert.equal(api.rolloutLookups.length, 3);
+  assert.deepEqual(await eventsOf(api, 2), ['session_seen', 'session_seen']);
+});

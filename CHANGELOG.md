@@ -2,9 +2,56 @@
 
 ## [Unreleased]
 
+### Added
+
+- `firecrawl_batch_fs` runs a shell command over a batch's results, read where they are stored, so an agent can search a batch of any size without loading it into context. It goes through Alexandria's `firecrawl/bash` workspace, which mounts the batch read-only under `batch/`: `README.md`, `index.jsonl` (one line per op), `ops/<index>/response.json` and `document.md`, and `pages/NNN.jsonl` of 100 ops each. Results load a page at a time as a command reads them, up to 100 pages and 32 MiB per command. Pass the returned `workspaceId` to keep files written in the workspace. Output over 40,000 characters is cut and says so. Free. It is listed wherever the Batch tools are, on authenticated sessions, and is not always loaded. When `firecrawl_batch_status` cuts a page or a result at 100 KB, its notice now names the `firecrawl_batch_fs` call that reads it in place. Needs the matching Exchange change (`batchId` on `firecrawl/bash`).
+
 ### Changed
 
-- `firecrawl_vault_save` now accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+- `firecrawl_batch_create` is marked always-load (`_meta["anthropic/alwaysLoad"]`). Clients that put MCP tools behind a tool search, such as Claude Code, now show it with the agent's other tools from the first turn. The search, scrape and Alexandria hints that name it can be followed without a tool search first. The other Batch tools stay deferred. The hints name create, and `firecrawl_batch_status`, `firecrawl_batch_export` and `firecrawl_batch_cancel` need an existing `job.id`. `firecrawl_batch_run` can also start a job with `jobId: "new"`, but one always-load entry point is enough, and the hints point to create. The Jobs tools are unchanged.
+
+- Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
+- MCP tasks are served by the MCP SDK's `TasksExtension`. Task ids, states, credentials and hooks are unchanged. A completed task's `result` now carries `resultType: "complete"`, and a `tasks/update` without `inputResponses` is `-32602`. When a tool answers with a task but the client did not declare the extension, the task is now cancelled as well as refused.
+
+### Fixed
+
+- `firecrawl_search` accepts `location` as an object, the form `firecrawl_scrape` takes. `{"country": "DE"}` is searched as `Germany`, and `city` and `region` are kept (`Berlin,Germany`). `languages` has no search equivalent and is ignored. An object that names no place, or an unknown country code, is still refused. The listed schema is unchanged.
+- `alexandria_library_read` given `calls` as text that is not valid JSON now says so. It used to report a string longer than 20 characters. One call sent as JSON text now runs.
+- `firecrawl_interact` with `url`: when the interact call fails or times out after the tool opened the session, the error now carries the `scrapeId` and the tool stops that session, so it no longer runs until it idles out with no way for the caller to stop it. If that stop request fails, the error tells the caller to stop the session with `firecrawl_interact_stop` and that `scrapeId`.
+- `firecrawl_interact` with `url`: when the API refuses the interact call before it opens a browser session (for example a concurrency limit) and the automatic stop finds no session, the error now says no session was left open instead of telling the caller to run `firecrawl_interact_stop`. After a timeout or connection failure the advice stays.
+- A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
+
+## [3.47.0] - 2026-12-22
+
+### Removed
+
+- `firecrawl_agent` and `firecrawl_agent_status` are no longer registered, and a call to either is refused as an unknown tool. Use `firecrawl_search` and `firecrawl_scrape` for multi-source research. The `/v2/agent` API endpoint is unchanged. With `modernProtocol`, only `firecrawl_crawl` runs as an MCP task.
+
+### Changed
+
+- The server instructions and the deprecated `firecrawl_extract` tool point multi-source research at `firecrawl_search` and `firecrawl_scrape`.
+- Embedders: the creator cohort and opt-in caches hold up to 50,000 callers (previously 1,000) and evict the least recently used, and the `session_seen` creator event is sent at most once per caller per UTC day from each server process.
+- The README and `docs/search-profile.md` list the current tool counts: 41 on the full profile and 13 on the search-only endpoint.
+
+### Fixed
+
+- When an Alexandria result is too large to return inline, each call's preview now keeps the `warnings` the API returned for that call.
+
+## [3.46.0] - 2026-12-18
+
+### Added
+
+- The CLI exposes five on-demand tools for authenticated sessions. Use `firecrawl_batch_create` to start a batch, then `firecrawl_batch_run`, `firecrawl_batch_status`, `firecrawl_batch_export` or `firecrawl_batch_cancel` with the same `jobId`. Existing `job_` handles work. Embedders opt in with `batchTools: true` once their API supports `/v2/batches`.
+- Set `FIRECRAWL_CREATOR_ALERTS_ENABLED=true` to enable the `firecrawl://following/unread` resource and `firecrawl_creator_alerts` tool.
+
+### Changed
+
+- With Batch enabled, `firecrawl_job_create` is hidden from discovery but still accepts cached calls. The other four Jobs tools remain available for existing handles and are deprecated. Batch status omits operation data by default. Use `includeData: true` with pagination or export for larger results. Inline output is limited to 100 KB per representation.
+- The Vault save, status and remix tools now use the `firecrawl_alexandria_` prefix. `firecrawl_alexandria_save` accepts single-file HTML `app` documents up to 1 MB (previously 256 KB).
+
+### Fixed
+
+- `firecrawl_gov_search` accepts `limit` as an alias for `k` and removes session fields before validating input.
 
 ## [3.45.0] - 2026-12-17
 

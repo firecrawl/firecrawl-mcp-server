@@ -80,6 +80,16 @@ function previewItem(item: any, maxBytes: number) {
     capability: item.capability,
     type: Array.isArray(data) ? 'array' : data === null ? 'null' : typeof data,
   };
+  const warned = Array.isArray(item.warnings) && item.warnings.length > 0;
+  const warnings = (limits: Limits) => {
+    if (!warned) return {};
+    const kept = item.warnings.slice(0, limits.rows).map((warning: unknown) =>
+      isObject(warning) ? Object.fromEntries(Object.entries(warning).map(([key, value]) => [key, clip(value, limits, 6)])) : warning
+    );
+    const omitted = item.warnings.length - kept.length;
+    return { warnings: kept, ...(omitted > 0 ? { warningsOmitted: omitted } : {}) };
+  };
+  const tightest = HEAD_LIMITS[HEAD_LIMITS.length - 1]!;
   const shape = {
     ...base,
     ...(isObject(data) ? { fields: Object.keys(data).slice(0, 60) } : {}),
@@ -87,13 +97,14 @@ function previewItem(item: any, maxBytes: number) {
   };
   const fits = (preview: unknown) => Buffer.byteLength(JSON.stringify(preview), 'utf8') <= maxBytes;
   for (const limits of HEAD_LIMITS) {
-    const preview = { ...shape, head: clip(data, limits) };
+    const preview = { ...shape, ...warnings(limits), head: clip(data, limits) };
     if (fits(preview)) return { preview, found, rows: limits.rows };
   }
   // No head fits: keep as much of the shape as fits, and mark the head as left out.
   const fallbacks = [
-    { ...shape, head: '…' },
-    { ...base, lists: found.map(({ path, count }) => ({ path, count })), head: '…' },
+    { ...shape, ...warnings(tightest), head: '…' },
+    { ...base, ...warnings(tightest), lists: found.map(({ path, count }) => ({ path, count })), head: '…' },
+    { ...base, ...warnings(tightest), head: '…' },
     { ...base, head: '…' },
   ];
   return { preview: fallbacks.find(fits) ?? fallbacks.at(-1)!, found, rows: 0 };

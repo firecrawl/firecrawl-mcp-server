@@ -104,6 +104,24 @@ test('alexandria_library_read reads the shapes it does not list as calls and ref
   assert.equal(api.requests.length, sent);
 });
 
+test('alexandria_library_read reads calls sent as JSON text and says when the text is not JSON', async (t) => {
+  const { api, client } = await startStdioWithApi(t);
+
+  for (const calls of [JSON.stringify([EXCHANGE_CALL]), JSON.stringify(EXCHANGE_CALL)]) {
+    assert.equal(toolText(await call(client, 'alexandria_library_read', { calls })).success, true);
+    assert.deepEqual(api.requests.at(-1).body.alexandria, [EXCHANGE_CALL]);
+  }
+  const sent = api.requests.length;
+
+  for (const calls of [JSON.stringify([EXCHANGE_CALL]).slice(0, -1), 'fred/series', '42', '']) {
+    const result = await call(client, 'alexandria_library_read', { calls });
+    assert.equal(result.isError, true, calls);
+    assert.match(result.content[0].text, /array of 1-20 .* not a complete JSON array, so nothing ran/, calls);
+    assert.doesNotMatch(result.content[0].text, /characters/, calls);
+  }
+  assert.equal(api.requests.length, sent);
+});
+
 test('alexandria_library_search runs a command in firecrawl/library and returns its output as text', async (t) => {
   const { api, client } = await startStdioWithApi(t);
 

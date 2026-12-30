@@ -47,6 +47,7 @@ const EXCLUDED_TOOLS = [
   'firecrawl_check_crawl_status',
   'firecrawl_extract',
   'firecrawl_agent',
+  'firecrawl_agent_status',
   'firecrawl_interact',
   'firecrawl_parse',
   'firecrawl_monitor_create',

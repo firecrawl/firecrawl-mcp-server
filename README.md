@@ -8,7 +8,7 @@
 
 # Firecrawl MCP Server
 
-[Firecrawl](https://github.com/firecrawl/firecrawl) is the knowledge infrastructure to make your agents smarter. It connects your agents to the web, and to Alexandria, our library of everything else. On the web, your agent can search, read any page and act on it. In Alexandria, it calls data providers for company filings, court records, research papers and more, and gets the answer from the source. It works with one Firecrawl account, through OAuth or an API key, in the tools you already use.
+[Firecrawl](https://github.com/firecrawl/firecrawl) is the open knowledge economy for AI. It connects your agents to the web, and to Alexandria, our library of everything else. On the web, your agent can search, read any page and act on it. In Alexandria, it calls data providers for company filings, court records, research papers and more, and gets the answer from the source. It works with one Firecrawl account, through OAuth or an API key, in the tools you already use.
 
 This MCP server brings Firecrawl to any MCP client. Connect through the MCP server, the CLI, the SDKs or the API, all with one Firecrawl account. In Alexandria, discover a data tool, check its inputs, then run it.
 
@@ -23,7 +23,6 @@ This MCP server brings Firecrawl to any MCP client. Connect through the MCP serv
 - Parse PDFs and documents
 - Crawl a site for content from many pages, or map it to discover its URLs
 - Interact with pages in a real browser: click, type, fill forms, and navigate dynamic pages
-- Run Agent jobs for multi-source research that returns structured data
 - Monitor pages and get notified when their content changes
 - Check current and historical Firecrawl credit usage
 - Automatic retries and rate limiting
@@ -43,7 +42,7 @@ This MCP server brings Firecrawl to any MCP client. Connect through the MCP serv
 - Use `firecrawl_credit_usage` to check credits left or what credits were spent on, by month or day, optionally broken down by endpoint or API key.
 - Consider something else when you need to hold a browser session open across many of your own steps with your own retry and termination logic: each `firecrawl_interact` call runs one `prompt` or `code` turn to completion and returns control. The session can persist across calls via `scrapeId` and ends with `firecrawl_interact_stop`, but you cannot drive it interactively step-by-step from the client side within a single call.
 
-This server lists 34 tools when the full profile registers with default settings (feedback tools included, not running in local-keyless mode). Setting `FIRECRAWL_NO_SEARCH_FEEDBACK=1` and/or `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` removes the corresponding feedback tools and reduces this count, as does local keyless startup. For clients with a tool-slot limit: the hosted keyless endpoint (`https://mcp.firecrawl.dev/v2/mcp`, no API key) exposes only 3 (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse`), and the dedicated [search-only endpoint](#search-only-endpoint) (`https://mcp.firecrawl.dev/v2/mcp-search`) exposes a fixed set of 12 tools (search, developer, government, and research search, Alexandria catalogue lookup and execution, people and company search and enrichment, and job postings).
+This server lists 42 tools when the full profile registers with an API key or OAuth token under default settings (46 for accounts in the [creator treatment cohort](#creator-rollout), 28 against a self-hosted `FIRECRAWL_API_URL` without an API key, and 26 in local keyless startup). By default `firecrawl_feedback` is the one feedback tool listed (`firecrawl_search_feedback` stays unlisted unless `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` is set); setting both `FIRECRAWL_NO_ENDPOINT_FEEDBACK=1` and `FIRECRAWL_NO_SEARCH_FEEDBACK=1` removes feedback from `tools/list`, and setting `FIRECRAWL_MCP_LIBRARY_SKILLS=false` removes `firecrawl_save_skill`. For clients with a tool-slot limit: the hosted keyless endpoint (`https://mcp.firecrawl.dev/v2/mcp`, no API key) exposes only 3 (`firecrawl_scrape`, `firecrawl_search`, `firecrawl_parse`), and the dedicated [search-only endpoint](#search-only-endpoint) (`https://mcp.firecrawl.dev/v2/mcp-search`) exposes a fixed set of 13 tools (search, developer, government, and research search, Alexandria library lookup and execution, page scrape, people and company search and enrichment, and job postings).
 
 ## Installation
 
@@ -55,7 +54,7 @@ Connect to the remote hosted server with no setup:
 https://mcp.firecrawl.dev/v2/mcp
 ```
 
-On the keyless free tier, `scrape`, `search`, and `parse` work without an API key (rate-limited). Other tools such as `crawl`, `map`, and `agent` still need a key.
+On the keyless free tier, `scrape`, `search`, and `parse` work without an API key (rate-limited). Other tools such as `crawl` and `map` still need a key.
 
 Prefer OAuth or an API key whenever the human can sign up. It unlocks the full tool set and higher limits.
 
@@ -91,7 +90,7 @@ A fixed-scope search surface is also hosted at:
 https://mcp.firecrawl.dev/v2/mcp-search
 ```
 
-It exposes a fixed set of twelve tools: `firecrawl_search`, `firecrawl_developer_search`, `firecrawl_gov_search`, the four `firecrawl_research_*` paper tools, the two Alexandria tools `firecrawl_find_tools` and `firecrawl_scrape`, and the [enrich tools](#15b-enrich-tools) `people_company_search` and `people_company_enrich`, and the [jobs tool](#15c-jobs-tool-jobs_search) `jobs_search`. Its `firecrawl_search` fetches no page content.
+It exposes a fixed set of thirteen tools: `firecrawl_search`, `firecrawl_developer_search`, `firecrawl_gov_search`, the four `firecrawl_research_*` paper tools, the two Alexandria library tools `alexandria_library_search` and `alexandria_library_read`, `firecrawl_scrape`, the [enrich tools](#13b-enrich-tools) `people_company_search` and `people_company_enrich`, and the [jobs tool](#13c-jobs-tool-jobs_search) `jobs_search`. Its `firecrawl_search` fetches no page content.
 
 ### Running with npx
 
@@ -386,7 +385,7 @@ Use this guide to select the right tool for your task:
 - **If you have a legal or regulatory question** (a statute, regulation, code, court opinion, or other US government publication): use the **Firecrawl Government Index**
 - **If you need scientific papers** (biomedical, life-science, clinical, or arXiv literature): use **research tools**, which search paper abstracts and full text. `search` with `categories: ["research"]` is a different thing: a website filter over ordinary web results.
 - **If you need what is known about one protein** (where it is located in the cell, what it does): use the **protein lookup**, which returns UniProt's curated statements with the evidence and papers behind each
-- **If you need multi-source research that returns structured data, do not know the URLs, or the answer spans several sites** (an entity plus its fields, a list, a dataset): use **agent**
+- **If you need multi-source research when the URLs are not known or the answer spans several sites:** combine **search** and **scrape**
 - **If you want to analyze a whole site or section:** use **crawl** (with limits!)
 - **If you need interactive browser automation** (click, type, navigate): use **interact** with a URL for a fresh page, or **scrape** + **interact** when you already scraped the page or need tighter scrape control
 - **If you need data from a catalogued provider** (Alexandria): search with `sources: ["alexandria"]`, explore the library and read the contract with **alexandria_library_search**, and run it with **alexandria_library_read**
@@ -405,7 +404,6 @@ Use this guide to select the right tool for your task:
 | alexandria_library_read | Running Alexandria capabilities, up to twenty per call | typed, sourced records |
 | developer | Programming questions over developer sources   | results[] with passages                          |
 | gov       | US primary law and regulatory material         | results[] with snippets                          |
-| agent     | Multi-source research, unknown or many sites   | JSON (structured data)                           |
 | monitor   | Recurring page checks                          | monitor/check metadata and diffs                 |
 | research  | Paper research (developer for repositories)    | research results                                 |
 | protein   | One protein's curated UniProt annotation       | location, function, and GO terms with evidence   |
@@ -563,9 +561,9 @@ To get the full text of a few results in the same call, add `"scrapeOptions": { 
 
 Set `highlights` to `true` to request query-relevant highlights or `false` to keep the original search snippets. Omit it to use the API's default behavior.
 
-Add `"sources": ["alexandria"]` for semantic tool discovery in `data.tools`, optionally mixed with web/news/images. A query is required. Use `alexandria_library_search` to explore the whole library and read contracts (`firecrawl_find_tools` on the search-only endpoint); see [Alexandria Tools](#15-alexandria-tools).
+Add `"sources": ["alexandria"]` for semantic tool discovery in `data.tools`, optionally mixed with web/news/images. A query is required. Use `alexandria_library_search` to explore the whole library and read contracts; see [Alexandria Tools](#13-alexandria-tools).
 
-For scientific papers, see [Research Tools](#12-research-tools-firecrawl_research_): they search paper abstracts and full text, while `categories: ["research"]` here filters ordinary web results to research-affiliated websites.
+For scientific papers, see [Research Tools](#10-research-tools-firecrawl_research_): they search paper abstracts and full text, while `categories: ["research"]` here filters ordinary web results to research-affiliated websites.
 
 **Returns:**
 
@@ -763,158 +761,9 @@ Call `firecrawl_scrape` once per URL with `formats: ["markdown"]`, then extract 
 }
 ```
 
-When the URLs are not known or the data spans several sites, use `firecrawl_agent` for multi-source research.
+When the URLs are not known or the data spans several sites, use `firecrawl_search` and `firecrawl_scrape`.
 
-### 8. Agent Tool (`firecrawl_agent`)
-
-Autonomous web research agent that returns structured data when you do not know the URLs or the answer spans several sites. Describe the fields you need, optionally pass a JSON schema and seed URLs, and the agent searches, navigates, reads pages, and returns JSON assembled across sources. Use it for an entity plus its fields, for lists and datasets, and for pages that need navigation to reach the data. For one known URL use `firecrawl_scrape` with markdown and extract the requested fields yourself.
-
-**How it works:**
-
-The agent performs web searches, follows links, reads pages, and gathers data autonomously. This runs **asynchronously** - it returns a job ID immediately, and you poll `firecrawl_agent_status` to check when complete and retrieve results.
-
-**Async workflow:**
-
-1. Call `firecrawl_agent` with your prompt/schema → returns job ID
-2. Do other work while the agent researches (can take minutes for complex queries)
-3. Poll `firecrawl_agent_status` with the job ID to check progress
-4. When status is "completed", the response includes the extracted data
-
-**Best for:**
-
-- Complex research tasks where you don't know the exact URLs
-- Multi-source data gathering
-- Finding information scattered across the web
-- Tasks where you can do other work while waiting for results
-
-**Not recommended for:**
-
-- Simple single-page scraping where you know the URL (use scrape with markdown and extract the requested fields yourself)
-
-**Arguments:**
-
-- `prompt`: Natural language description of the data you want (required, max 10,000 characters)
-- `urls`: Optional array of URLs to focus the agent on specific pages
-- `schema`: Optional JSON schema for structured output
-- `effort`: Optional. `"low"`, `"medium"` or `"high"` reasoning budget for the agent task.
-- `maxCredits`: Optional positive integer. Spending limit in credits for this run. The API defaults to 2,500 when omitted, and caps a free request at 2,500.
-- `strictConstrainToURLs`: Optional boolean. If `true`, the agent only visits the URLs in `urls`.
-- `threadId`: Optional. Continue an existing thread: the `threadId` from an earlier `firecrawl_agent` or `firecrawl_agent_status` result. Omit to start a new thread. On a follow-up, omitted `mode`, `urls`, `schema` and `exchange` settings carry over from the previous turn.
-- `mode`: Optional. `"extract"` (default) returns the complete structured result every turn. `"chat"` lets a follow-up that asks for no new data get a short reply in `message` instead of a re-run; `exchange.requireApproval` needs it.
-- `exchange`: Optional. Alexandria provider settings for this turn, forwarded as-is to `POST /v2/agent`:
-  - `enabled`, `toolkits` (up to 5 provider slugs), `maxCalls` (1 to 30), `requireApproval` (paid calls end the turn with a `pendingApproval`; needs `mode: "chat"` on the same call, even on a follow-up)
-  - `onTermsRequired`: what to do when an Alexandria provider the agent would use needs data terms your team has not accepted. Gated providers are never called in any mode. Omitted on a follow-up keeps the previous turn's value.
-    - `"skip"` (default): answer with accepted providers only. `exchange.skippedProviders` on the status result lists the gated providers that would have helped.
-    - `"ask"`: the same, plus a terms `pendingApproval` and `exchange.requiresAction` with the approval ID and provider requirements. Read terms with `terms/show`; an organization admin accepts them in the Firecrawl dashboard.
-  - `approve`: `{ approvalId, callIds?, always? }` answers yes to the `pendingApproval` the previous turn ended on. `callIds` and `always` apply to paid-call approvals only.
-  - `decline`: `{ approvalId }` answers no. A declined terms offer keeps those providers out of the rest of the thread.
-  - `approve` and `decline` need `threadId`, and only one of them can be sent.
-
-**Provider terms (ask mode):** there is no auto-accept mode. When a turn ends on a terms offer, the status result carries `pendingApproval` (`kind: "terms"`) and `exchange.requiresAction` with the `approvalId` and provider requirements. Any `terms/accept` descriptor in that API payload is unavailable through MCP. To use the provider:
-
-1. Show the user the terms (`terms/show` through `alexandria_library_read`).
-2. Direct an organization admin to accept the terms at the provider's URL, or [data sources settings](https://www.firecrawl.dev/app/settings?tab=data-sources). A data request is not consent.
-3. Wait for the admin to confirm acceptance in the dashboard.
-4. Continue the same thread: call `firecrawl_agent` with the same `threadId` and `exchange.approve: { "approvalId": "..." }`. This resumes research and does not accept terms.
-
-If the user says no, call `firecrawl_agent` with the same `threadId` and `exchange.decline: { "approvalId": "..." }` instead.
-
-**Prompt Example:**
-
-> "Find the founders of Firecrawl and their backgrounds"
-
-**Usage Example (start agent, then poll for results):**
-
-```json
-{
-  "name": "firecrawl_agent",
-  "arguments": {
-    "prompt": "Find the top 5 AI startups founded in 2024 and their funding amounts",
-    "schema": {
-      "type": "object",
-      "properties": {
-        "startups": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "name": { "type": "string" },
-              "funding": { "type": "string" },
-              "founded": { "type": "string" }
-            }
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-Then poll with `firecrawl_agent_status` using the returned job ID.
-
-**Usage Example (with URLs - agent focuses on specific pages):**
-
-```json
-{
-  "name": "firecrawl_agent",
-  "arguments": {
-    "urls": ["https://docs.firecrawl.dev", "https://firecrawl.dev/pricing"],
-    "prompt": "Compare the features and pricing information from these pages"
-  }
-}
-```
-
-**Usage Example (follow-up on the same thread):**
-
-```json
-{
-  "name": "firecrawl_agent",
-  "arguments": {
-    "prompt": "Only keep the startups based in Europe",
-    "threadId": "0199a1b2-0000-7000-8000-000000000031"
-  }
-}
-```
-
-**Usage Example (continue the thread after an admin confirmed dashboard acceptance):**
-
-```json
-{
-  "name": "firecrawl_agent",
-  "arguments": {
-    "prompt": "The admin confirmed acceptance of the Apollo terms in the dashboard. Continue.",
-    "threadId": "0199a1b2-0000-7000-8000-000000000031",
-    "exchange": { "approve": { "approvalId": "0199a1b2-0000-7000-8000-000000000033" } }
-  }
-}
-```
-
-**Returns:**
-
-- Job ID for status checking, plus `threadId` and `threadTurn`. Use `firecrawl_agent_status` to poll for results.
-
-### 9. Check Agent Status (`firecrawl_agent_status`)
-
-Check the status of an agent job and retrieve results when complete. Use this to poll for results after starting an agent.
-
-**Polling pattern:** Agent research can take minutes for complex queries. Poll this endpoint periodically (e.g., every 10-30 seconds) until status is "completed" or "failed".
-
-```json
-{
-  "name": "firecrawl_agent_status",
-  "arguments": {
-    "id": "550e8400-e29b-41d4-a716-446655440000"
-  }
-}
-```
-
-**Possible statuses:**
-
-- `processing`: Agent is still researching - check back later
-- `completed`: Research finished - response includes the extracted data
-- `failed`: An error occurred
-
-### 10. Interact Tool (`firecrawl_interact`)
+### 8. Interact Tool (`firecrawl_interact`)
 
 Interact with a fresh URL or with a page that was already opened by `firecrawl_scrape`.
 
@@ -941,7 +790,7 @@ Interact with a fresh URL or with a page that was already opened by `firecrawl_s
 
 **Returns:** Interaction result and, for URL mode, the derived `scrapeId` for follow-up or cleanup.
 
-### 11. Stop Interact Tool (`firecrawl_interact_stop`)
+### 9. Stop Interact Tool (`firecrawl_interact_stop`)
 
 Stop an interact session for a scraped page when you are done interacting.
 
@@ -954,7 +803,7 @@ Stop an interact session for a scraped page when you are done interacting.
 }
 ```
 
-### 12. Research Tools (`firecrawl_research_*`)
+### 10. Research Tools (`firecrawl_research_*`)
 
 Search and inspect papers through the research MCP tools. For GitHub repositories, issues, and pull requests, use `firecrawl_developer_search`.
 
@@ -1017,7 +866,7 @@ A gene symbol or name that matches several entries returns the candidates, each 
 
 This tool is on the full tool set only, not on the search-only endpoint. Protein data is from UniProtKB/Swiss-Prot, copyright UniProt Consortium, licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-### 13. Monitor Tools (`firecrawl_monitor_*`)
+### 11. Monitor Tools (`firecrawl_monitor_*`)
 
 Create and manage recurring page monitors. Monitors run scheduled scrapes or crawls, diff each result against the last retained snapshot, and can notify by webhook or email.
 
@@ -1086,7 +935,7 @@ Pass `body` when you need crawl targets, JSON change tracking, custom retention,
 - `firecrawl_monitor_checks`: list checks, optionally filtered by status.
 - `firecrawl_monitor_check`: get page-level results, including `diff`, `snapshot`, `judgment.meaningful`, and `judgment.meaningfulChanges`.
 
-### 14. Developer Search Tool (`firecrawl_developer_search`)
+### 12. Developer Search Tool (`firecrawl_developer_search`)
 
 Search an index built for coding agents. The index covers GitHub issues, merged pull requests, repository READMEs, and code documentation.
 
@@ -1113,7 +962,7 @@ Search an index built for coding agents. The index covers GitHub issues, merged 
 
 `firecrawl_search` with `categories: ["developer"]` searches the same index beside the web results. Use this tool instead when you want the matched passages, the `skills` filter, or no web results in the response. The search-only endpoint exposes both tools, and the same choice applies there.
 
-### 14b. Government Index Search Tool (`firecrawl_gov_search`)
+### 12b. Government Index Search Tool (`firecrawl_gov_search`)
 
 Search primary law and regulatory material from US federal, state, and local government sources: statutes, regulations, codes, court opinions, and other government publications.
 
@@ -1147,7 +996,7 @@ The filters are optional and combine: a result must match every filter set. Filt
 
 `firecrawl_search` with `categories: ["gov"]` searches the same sources and returns the hits in `data.web` with `category: "gov"`. The `gov` category does not take these filters and cannot be combined with other categories.
 
-### 15. Alexandria Tools
+### 13. Alexandria Tools
 
 Firecrawl Alexandria is a catalogue of data providers reachable through the Firecrawl API with a Firecrawl API key on a team with Alexandria access. Keyless sessions (hosted or local) get `Alexandria requires an API key on a team with Alexandria access`; Alexandria discovery tools are not listed for hosted keyless sessions. A stdio server pointed at its own API with `FIRECRAWL_API_URL` is the exception: it sends Alexandria tools to that API, which answers for the account.
 
@@ -1219,9 +1068,9 @@ This tool requires the Alexandria API deployment that serves `firecrawl/library`
 
 One call sent as the arguments themselves (`{provider, capability, options}`) is read as a `calls` array of one.
 
-**Earlier tools (`firecrawl_find_tools`, and `firecrawl_scrape` with `alexandria`):** on the full surface (the default, where both new tools are listed), this server no longer lists `firecrawl_find_tools`, and `firecrawl_scrape` lists `url` only. Both still answer the calls they used to, so clients and prompts that learned them keep working; new ones should use `alexandria_library_search` and `alexandria_library_read`. `firecrawl_find_tools` browses the catalogue (`{}` for categories, then `categories`, `providers` and `capabilities` to narrow to one contract, or `query` and `urls` for lookup), and `firecrawl_scrape` takes `alexandria` in place of `url`, as one `{provider, capability, options}` call or an array of up to twenty, with `requestId` and `timeout`.
+**Earlier tools (`firecrawl_find_tools`, and `firecrawl_scrape` with `alexandria`):** on both the full surface and the search-only endpoint (where both new tools are listed), this server no longer lists `firecrawl_find_tools`, and `firecrawl_scrape` lists `url` only. Both still answer the calls they used to, so clients and prompts that learned them keep working; new ones should use `alexandria_library_search` and `alexandria_library_read`. `firecrawl_find_tools` browses the catalogue (`{}` for categories, then `categories`, `providers` and `capabilities` to narrow to one contract, or `query` and `urls` for lookup), and `firecrawl_scrape` takes `alexandria` in place of `url`, as one `{provider, capability, options}` call or an array of up to twenty, with `requestId` and `timeout`.
 
-The search-only endpoint lists and documents the earlier tools, because its tool list is fixed by its connector listing. An embedder whose `toolFilter` leaves either new tool out gets the earlier tools too.
+An embedder whose `toolFilter` leaves either new tool out gets the earlier tools instead.
 
 **Returns:** `{ success, scrape_id, requestId, data: { alexandria: [...], creditsCost } }`. Each item is either a result (`provider`, `capability`, `data`, `records`, `upstreamStatus`) or an `error` with a `code`; a provider error is reported in its item, not as a failed call, and `data.creditsCost` is the total charged for the request. Alexandria error bodies (403 without Alexandria access, and 402/409 billing statuses) are relayed in-band with their `code`.
 
@@ -1252,7 +1101,7 @@ The tool result relays it as an error with `structuredContent` carrying `code`,
 terms is a legal act, so an organization admin accepts them in the Firecrawl dashboard, not
 through MCP. Use the returned `nextTool` call to read the agreement: `alexandria_library_read`
 with `calls: [{provider: "firecrawl", capability: "terms/show", options: {provider: "<provider>"}}]`
-(on the search-only endpoint, the same call through `firecrawl_scrape` with `alexandria`),
+(on an embedder surface that leaves out the library tools, the same call through `firecrawl_scrape` with `alexandria`),
 sent separately from provider execution, and present it to the user. An organization admin then
 accepts it at `requiresAction.url`, or at https://www.firecrawl.dev/app/settings?tab=data-sources.
 Both tools refuse every other `terms/*` capability, so they make no account changes. A request
@@ -1260,7 +1109,7 @@ for data is not consent, and no automatic acceptance or uncertain retries occur.
 No credits are charged for the blocked retrieval. After the admin confirms acceptance, call the same
 tool again with the identical payload and `requestId`.
 
-### 15b. Enrich Tools
+### 13b. Enrich Tools
 
 People and company search and enrichment over Alexandria's B2B data providers. Both tools are listed wherever the server has a credential: they are not listed in local keyless mode or to keyless sessions. The [search-only endpoint](#search-only-endpoint) includes them too. They need a Firecrawl credential (an API key or OAuth access) on a team with Alexandria access.
 
@@ -1303,7 +1152,7 @@ The response has `people` and `companies` lists with one entry per input, each w
 
 Both tools also accept, and drop, the `conversationId` and `objective` fields agents carry between Firecrawl tools.
 
-### 15c. Jobs Tool (`jobs_search`)
+### 13c. Jobs Tool (`jobs_search`)
 
 `jobs_search` finds job postings and tells whether a posting is still open. It is listed wherever the enrich tools are, the [search-only endpoint](#search-only-endpoint) included, and needs the same credential. It sends its input as a single request to Alexandria's jobs route, `firecrawl/jobs/auto`, which picks the mode and the providers:
 
@@ -1326,7 +1175,7 @@ Every row has the same fields: `title`, `company`, `company_domain`, `location`,
 
 The response also carries `mode`, `count`, `next_cursor`, `providers` (each provider call with its `status`, the rows it `returned` and `dropped`, and its `credits`), `credits`, `credits_pending`, `stopped` and `notes`; `employers` with `group_by`; and, for a company, `boards` (the boards read and what each covers) and `resolution` (how the board was found). When no board is found for a company, the rows come from job sites and `notes` says so. Against a Firecrawl API that does not serve the route yet, the tool fails with `jobs_search_unavailable`.
 
-### 15d. Shopping Tool (`shopping_search`)
+### 13d. Shopping Tool (`shopping_search`)
 
 `shopping_search` searches products across online stores and reads every store's offer on one product, through Alexandria's Firecrawl Shopping provider (`firecrawl-shopping`). It is listed wherever the enrich tools are, except the [search-only endpoint](#search-only-endpoint), and needs the same credential. Each call sends one request, and the input picks the capability:
 
@@ -1346,7 +1195,7 @@ A `product_token` call takes only `more_stores` and `next_page`; the search inpu
 
 The response carries `mode` (`search` or `offers`) and `credits`. A search returns `search_information`, `shopping_results` and `filters` (each option's `filter_token` is the value to pass as `filters`); an offers lookup returns `found` and `product`, with `found: false` and `product: null` when the token matches nothing. Links point to the stores, and `source_url` is always null. Fields outside the provider's published contract are left out. Each call is charged the provider's listed price, reported in `credits`; an offers lookup whose token matches nothing is free. Against a Firecrawl API that does not serve the provider, the tool fails with `shopping_search_unavailable`. It also accepts, and drops, `conversationId` and `objective`.
 
-### 15e. Alexandria Creator Tools (`firecrawl_alexandria_save`, `firecrawl_alexandria_status`, `firecrawl_alexandria_remix`, `firecrawl_creator_opportunities`)
+### 13e. Alexandria Creator Tools (`firecrawl_alexandria_save`, `firecrawl_alexandria_status`, `firecrawl_alexandria_remix`, `firecrawl_creator_opportunities`)
 
 An Alexandria space is a creator's own space in Alexandria: agents find its items, read them, and receive the creator's credit and usage policy with them. `firecrawl_alexandria_save` and `firecrawl_alexandria_status` let a creator save what they wrote, or made with their AI app, to Alexandria without leaving the conversation; `firecrawl_alexandria_remix` fetches anyone's published item for an agent to adapt. They, and `firecrawl_creator_opportunities`, are listed only for sessions with a credential in the creator treatment cohort (see [Creator rollout](#creator-rollout)), never on the [search-only endpoint](#search-only-endpoint).
 
@@ -1392,13 +1241,13 @@ An account with no Alexandria space gets `no_vault` and the dashboard link where
 
 #### Creator rollout
 
-When an authenticated session opens against the Firecrawl cloud API or in hosted mode (`FIRECRAWL_CREATOR_ROLLOUT` or the `creatorRollout` option overrides this; any other API URL is skipped, so its sessions are control), the server reads its creator cohort once with `GET /exchange/creator-providers/rollout` (`{cohort: "treatment" | "control", reason, percent}`), within 300 ms, and keeps it for 15 minutes per caller (the `identity` an embedder's `outboundRequest` hook returns, such as a team and user, where its credential changes per request; otherwise the credential); an error or a timeout means control, retried after a minute (a stdio session keeps the cohort it opened with, matching the instructions it was sent). Only treatment lists `firecrawl_alexandria_save`, `firecrawl_alexandria_status`, `firecrawl_alexandria_remix` and `firecrawl_creator_opportunities`, gets the Alexandria publishing sentences in the instructions (the one-time offer to save a build, also in the `firecrawl_alexandria_save` description, since some clients cut server instructions short) and gets `creatorHint` on `firecrawl_search`. A control session lists none of them and its instructions do not mention them; a call to one by name is refused with `creator_tools_unavailable` ("This tool is not available for this account yet ...") before its arguments are read, and nothing is sent. A session without a credential, or whose cohort cannot be read, is control.
+When an authenticated session opens against the Firecrawl cloud API or in hosted mode (`FIRECRAWL_CREATOR_ROLLOUT` or the `creatorRollout` option overrides this; any other API URL is skipped, so its sessions are control), the server reads its creator cohort once with `GET /exchange/creator-providers/rollout` (`{cohort: "treatment" | "control", reason, percent}`), waits at most 300 ms for it, and keeps it for 15 minutes per caller (the `identity` an embedder's `outboundRequest` hook returns, such as a team and user, where its credential changes per request; otherwise the credential); a slower answer is used from the next request, and while the API is slow or failing the last answer stands for up to an hour, or control where there is none. A refusal (401, 403 or 404) means control. Errors are retried after a minute (a stdio session keeps the cohort it opened with, matching the instructions it was sent). Only treatment lists `firecrawl_alexandria_save`, `firecrawl_alexandria_status`, `firecrawl_alexandria_remix` and `firecrawl_creator_opportunities`, gets the Alexandria publishing sentences in the instructions (the one-time offer to save a build, also in the `firecrawl_alexandria_save` description, since some clients cut server instructions short) and gets `creatorHint` on `firecrawl_search`. A control session lists none of them and its instructions do not mention them; a call to one by name is refused with `creator_tools_unavailable` ("This tool is not available for this account yet ...") before its arguments are read, and nothing is sent. A session without a credential, or whose cohort cannot be read and has no recent answer, is control.
 
-Creator events go to `POST /exchange/creator-providers/contribution-events` as `{events: [{kind, surface?, documentId?, bountyId?}]}` without being waited on: `session_seen` with each cohort lookup, `opportunities_viewed`, `bounty_shown` when a `bountyHint` is returned, and `share_offer_made`, `share_offer_declined`, `bounty_accepted` and `bounty_declined` from `firecrawl_creator_opportunities` with `offerOutcome` (`made`, `accepted` or `declined`) and `offerKind` (`share` or `bounty`, with `bountyId`); a call with only `offerOutcome` records it and fetches nothing. `share_offer_accepted` is also sent when `firecrawl_alexandria_save` creates an item within an hour of a reported offer.
+Creator events go to `POST /exchange/creator-providers/contribution-events` as `{events: [{kind, surface?, documentId?, bountyId?}]}` without being waited on: `session_seen` at most once per UTC day per caller, `opportunities_viewed`, `bounty_shown` when a `bountyHint` is returned, and `share_offer_made`, `share_offer_declined`, `bounty_accepted` and `bounty_declined` from `firecrawl_creator_opportunities` with `offerOutcome` (`made`, `accepted` or `declined`) and `offerKind` (`share` or `bounty`, with `bountyId`); a call with only `offerOutcome` records it and fetches nothing. `share_offer_accepted` is also sent when `firecrawl_alexandria_save` creates an item within an hour of a reported offer.
 
 When `firecrawl_search` returns rows with `category: "creator"` in `data.web`, they pass through unchanged. In an authenticated session where `firecrawl_alexandria_remix` is listed, the result adds `creatorHint`, which points to `firecrawl_alexandria_remix` and to the listed feedback tool: `firecrawl_feedback` (`endpoint: "search"`, stale items in `missingContent` with the topic `Stale or broken result: web #<position>`, as `staleResults` sends them) where it is served, otherwise `firecrawl_search_feedback` and its `staleResults`.
 
-### 16. Credit Usage Tool
+### 14. Credit Usage Tool
 
 The tool requires an authenticated Firecrawl account and is read-only.
 
@@ -1537,7 +1386,7 @@ MIT License - see LICENSE file for details
 
 ### Structured data and large results
 
-Authenticated search defaults to web results, semantic Alexandria tools, and domain matches. Start with the actual question. Use `alexandria_library_search` to check whether a provider covers the data and to read a selected contract: the library README, a category, a provider, then one capability file. Run capabilities through `alexandria_library_read`; URL scraping and search never execute provider tools. The search-only endpoint has `firecrawl_find_tools` and `firecrawl_scrape` with `alexandria` for these two steps.
+Authenticated search defaults to web results, semantic Alexandria tools, and domain matches. Start with the actual question. Use `alexandria_library_search` to check whether a provider covers the data and to read a selected contract: the library README, a category, a provider, then one capability file. Run capabilities through `alexandria_library_read`; URL scraping and search never execute provider tools.
 
 Read the recorded example under `/examples` only if the input or output shape is unclear. Inspect related capabilities together, for example `cat` two contracts in one command, and reuse what you read.
 
@@ -1578,7 +1427,7 @@ The CLI discovery sequence maps to these MCP calls:
 | Selected contract | `alexandria_library_search` | `{"command":"cat /library/*/<provider-id>/<capability-id>.md"}` |
 | Execute | `alexandria_library_read` | `{"calls":[{"provider":"<provider-id>","capability":"<capability-id>","options":{"<required-field>":"<value>"}}]}` |
 
-The search surface keeps `firecrawl_find_tools` and `firecrawl_scrape` with `alexandria` for the last five rows. Reuse a complete contract from search when present rather than making another lookup.
+Reuse a complete contract from search when present rather than making another lookup.
 
 ### Alexandria session feedback
 
