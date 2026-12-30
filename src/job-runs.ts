@@ -80,7 +80,7 @@ export const BATCH_TOOLS = {
 const jobsIncludeData = z.boolean().optional()
   .describe('Set false for compact status counts without op result payloads (default true).');
 const batchIncludeData = z.boolean().default(false)
-  .describe('Set true to fetch results. Defaults to false for compact progress checks.');
+  .describe('Set true to fetch results without past exports. Defaults to false for compact progress checks with export history.');
 
 // Only Batch status asks for a default page size; Jobs, and its alias, keep the API's default.
 const statusLimit = (description: string) => z.number().int().min(1).max(500).optional().describe(description);
@@ -270,9 +270,10 @@ async function runInlineExport(
     return isPlainRecord(exported) ? exported.export : undefined;
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
-    throw new UserError(
-      `Job ${jobId} operations completed, but inline export failed: ${detail}. Retry with ${api.tools.export} using jobId "${jobId}".`
-    );
+    const recovery = api.tools === BATCH_TOOLS && api.batchFsAvailable
+      ? `Read the existing results with ${fsCall(jobId)}. For a file, retry only ${api.tools.export} using jobId "${jobId}".`
+      : `Retry with ${api.tools.export} using jobId "${jobId}".`;
+    throw new UserError(`Job ${jobId} operations completed, but inline export failed: ${detail}. ${recovery}`);
   }
 }
 
@@ -366,18 +367,19 @@ interface BatchResultContext {
   includeData?: boolean;
   /** The offset the status call asked for. With a tag it counts within that tag's ops. */
   offset?: number;
-  /** firecrawl_batch_fs is served, so a cut result can be read in place. */
+  /** The host exposes firecrawl_batch_fs for this batch. */
   fs?: boolean;
 }
 
 const BATCH_FS = 'firecrawl_batch_fs';
+const BATCH_INDEX_COMMAND = 'head -n 10 batch/index.jsonl';
 
 /** The op's folder in firecrawl_batch_fs. */
 const fsOpDir = (index: number) => `batch/ops/${String(index).padStart(5, '0')}`;
 
-/** The firecrawl_batch_fs call that reads the start of one op's full result, or that searches them all. */
+/** Read the start of one result, or list the first few entries in the index. */
 function fsCall(jobId: string | undefined, index?: unknown): string {
-  const command = typeof index === 'number' ? `head -c 20000 ${fsOpDir(index)}/response.json` : 'cat batch/README.md';
+  const command = typeof index === 'number' ? `head -c 20000 ${fsOpDir(index)}/response.json` : BATCH_INDEX_COMMAND;
   return nextCall(BATCH_FS, { jobId, command });
 }
 
@@ -391,6 +393,48 @@ function formatKb(bytes: number): string {
 
 function nextCall(tool: string, args: Record<string, unknown>): string {
   return `${tool} ${JSON.stringify(args)}`;
+}
+
+function continueResult(jobId: string, tag: string | undefined, offset: number, resultOffset: number): string {
+  return nextCall(BATCH_TOOLS.status, { jobId, tag, offset, resultOffset });
+}
+
+// Page the original content before fitting ops. Offsets index JS strings, so
+// advance only at code point boundaries and measure the escaped JSON on the wire.
+function resultSlice(value: unknown, jobId: string, tag: string | undefined, offset: number, start: number): ContentResult {
+  const op = isPlainRecord(value) && Array.isArray(value.ops) ? value.ops[0] : undefined;
+  if (!isPlainRecord(op) || op.data == null) {
+    throw new UserError('No result at this offset. Check the op status, tag and offset before reading it.');
+  }
+  const markdown = isPlainRecord(op.data) && typeof op.data.markdown === 'string' ? op.data.markdown : undefined;
+  const text = markdown ?? JSON.stringify(op.data);
+  if (start > text.length || (start > 0 && /[\uDC00-\uDFFF]/.test(text.charAt(start)))) {
+    throw new UserError('Invalid resultOffset. Use 0 or the nextOffset from the previous resultPage.');
+  }
+  let low = start;
+  let high = Math.min(text.length, start + MAX_INLINE_BYTES);
+  while (low < high) {
+    const end = Math.ceil((low + high) / 2);
+    if (jsonBytes(text.slice(start, end)) <= MAX_INLINE_BYTES - FIT_RESERVE_BYTES) low = end;
+    else high = end - 1;
+  }
+  if (low < text.length && /[\uDC00-\uDFFF]/.test(text.charAt(low))) low--;
+  const hasMore = low < text.length;
+  const resultPage = {
+    format: markdown === undefined ? 'json' : 'markdown',
+    text: text.slice(start, low),
+    offset: start,
+    hasMore,
+    nextOffset: hasMore ? low : null,
+  };
+  const page = {
+    success: true,
+    job: { id: jobId },
+    ops: [{ id: op.id, index: op.index, op: op.op, status: op.status, resultPage }],
+    notice: hasMore ? 'Continue this result with ' + continueResult(jobId, tag, offset, low) + '.' : undefined,
+  };
+  if (jsonBytes(page) > MAX_INLINE_BYTES) throw new UserError('Result page metadata exceeds the response limit.');
+  return structuredCompact(page);
 }
 
 type JsonContainer = Record<string, unknown> | Array<unknown>;
@@ -565,7 +609,7 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
             offset: pagination.offset + kept,
             limit: Math.max(1, kept),
           }) + '.' +
-          (context.fs && jobId !== undefined ? ` To search every result at once, use ${fsCall(jobId)}.` : '')
+          (context.fs && jobId !== undefined ? ` To inspect the batch in place, start with ${fsCall(jobId)}.` : '')
       );
     }
   } else if (cut) {
@@ -583,7 +627,7 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
           offset,
           limit: Math.max(1, kept),
         }) + '.' +
-        (context.fs && jobId !== undefined ? ` To search every result at once, use ${fsCall(jobId)}.` : '')
+        (context.fs && jobId !== undefined ? ` To inspect the batch in place, start with ${fsCall(jobId)}.` : '')
     );
   }
   if (truncatedOp) {
@@ -592,26 +636,44 @@ function fitOps(result: Record<string, unknown>, context: BatchResultContext, jo
     // The op matched the status call's tag, so an export with that tag still holds it.
     const tagged = context.tag ? { tag: context.tag } : {};
     const firstOp = isPlainRecord(ops?.[0]) ? ops[0] : undefined;
+    // Op pagination can be exhausted even when a single page still has more text.
+    // A flattened JSON result starts at zero because its shortened object is not a prefix.
+    const shown = Array.isArray(result.ops) ? result.ops[0] : undefined;
+    if (context.includeData && jobId && firstOp?.data != null && isPlainRecord(shown)) {
+      const original = isPlainRecord(firstOp.data) ? firstOp.data.markdown : undefined;
+      const preview = isPlainRecord(shown.data) ? shown.data.markdown : undefined;
+      const markdown = typeof original === 'string';
+      const offset = context.offset ?? 0;
+      const nextOffset = markdown && typeof preview === 'string' && preview.endsWith(TRUNCATION_MARKER) && preview !== original
+        ? preview.length - TRUNCATION_MARKER.length : 0;
+      shown.resultPage = { format: markdown ? 'markdown' : 'json', hasMore: true, nextOffset };
+      notices.push(
+        (nextOffset ? 'Continue this result with ' : 'Read this result in chunks with ') +
+        continueResult(jobId, context.tag, offset, nextOffset) + '. pagination.hasMore only counts ops.'
+      );
+    }
     const document = firstOp?.op === 'scrape' || firstOp?.op === 'pipe';
-    // Only an op with an index names a file to read; a result without one points to the export alone.
-    const fullResult =
-      (context.fs && jobId !== undefined && typeof firstOp?.index === 'number'
-        ? `Read the full result in place, a slice at a time, with ${fsCall(jobId, firstOp?.index)}` +
-          (document ? ` (the page text alone is in ${fsOpDir(firstOp.index as number)}/document.md)` : '') +
-          ', or call '
-        : 'For the full result, call ') +
+    const index = firstOp?.index;
+    const readInPlace = context.fs && jobId !== undefined
+      ? `Read the result in place with ${fsCall(jobId, index)}.` +
+        (document && typeof index === 'number' ? ` For page text, read ${fsOpDir(index)}/document.md.` : '')
+      : undefined;
+    const fullResult = readInPlace ?? (
+      'For the full result, call ' +
       nextCall(BATCH_TOOLS.export, { jobId, ...tagged, format: 'markdown', inline: false }) +
-      ' and download it from export.downloadUrl.';
+      ' and download it from export.downloadUrl.'
+    );
     if (!marked) {
       notices.push(
         `The first result is ${formatKb(bytes)}, over the 100 KB response limit, so it was cut short at a visible marker. ${fullResult}`
       );
     } else if (how === 'fields') {
       // Exports hold only completed ops by default, and an op with a huge error has failed.
-      const fullOp =
+      const fullOp = readInPlace ?? (
         'For the full op, call ' +
         nextCall(BATCH_TOOLS.export, { jobId, ...tagged, format: 'markdown', status: 'all', inline: false }) +
-        ' and download it from export.downloadUrl.';
+        ' and download it from export.downloadUrl.'
+      );
       notices.push(
         bytes > 0
           ? `${opName} is over the 100 KB response limit even without its ${formatKb(bytes)} result, so the result was ` +
@@ -715,6 +777,9 @@ function httpErrorNotice(result: Record<string, unknown>): string | undefined {
 function batchResult(value: unknown, context: BatchResultContext = {}): ContentResult {
   if (!isPlainRecord(value)) return structuredCompact(value);
   const result = { ...value };
+  // Older backends may ignore includeExports=false. Never spend the data
+  // budget on a list of previously signed download URLs.
+  if (context.includeData) delete result.exports;
   // Some backends return receipts plus a separate result array. Only drop
   // that array when every result is also present on the corresponding op.
   if (
@@ -728,15 +793,28 @@ function batchResult(value: unknown, context: BatchResultContext = {}): ContentR
   if (httpNotice !== undefined) {
     result.notice = typeof result.notice === 'string' ? `${result.notice} ${httpNotice}` : httpNotice;
   }
-  if (jsonBytes(result) <= MAX_INLINE_BYTES) return structuredCompact(result);
-
   const job = isPlainRecord(result.job) ? result.job : undefined;
   const jobId = typeof job?.id === 'string' ? job.id : context.jobId;
+  const readHint = context.fs && jobId
+    ? `Read results with ${fsCall(jobId)}, then open selected files or search across them with grep. No download required.`
+    : undefined;
+  // A compact receipt or a download link alone leaves the agent without the data.
+  const linkOnly = isPlainRecord(result.export) && result.export.content == null;
+  const completedReceipt = !result.export && job?.status === 'completed' &&
+    (result.dataOmitted === true || !includesData(result, context));
+  if (readHint && (linkOnly || completedReceipt)) {
+    // The API suggests REST calls. Use the same MCP notice in text and structuredContent.
+    if (result.dataOmitted === true) delete result.nextAction;
+    result.notice = typeof result.notice === 'string' ? `${result.notice} ${readHint}` : readHint;
+  }
+  if (jsonBytes(result) <= MAX_INLINE_BYTES) return structuredCompact(result);
+
   const notices: Array<string> = typeof result.notice === 'string' ? [result.notice] : [];
   if (isPlainRecord(result.export) && result.export.content !== undefined) {
     result.export = { ...result.export, content: undefined };
     notices.push(
-      'The export content is over the 100 KB response limit, so it was left out. Download it from export.downloadUrl, or narrow the export with tag, status or columns.'
+      'The export content is over the 100 KB response limit, so it was left out. ' +
+        (readHint ?? 'Download it from export.downloadUrl, or narrow the export with tag, status or columns.')
     );
   }
   // Hundreds of warnings would crowd out the ops, so keep at most half the space for them.
@@ -818,6 +896,9 @@ export function registerJobRunTools(
   const { tools } = api;
   const canList = (session?: SessionData) => api.hasCredential(session);
   const isBatch = tools === BATCH_TOOLS;
+  const readGuidance = isBatch && api.batchFsAvailable
+    ? ` Read results with ${BATCH_FS} using jobId and command "${BATCH_INDEX_COMMAND}", then open selected files. Export only when the user needs a file.`
+    : '';
   const noun = isBatch ? 'batch' : 'job';
   const inlineLimit = isBatch ? 'the 100 KB response limit' : '2 MB';
   const exportOptionsSchema = jobExportOptionsSchema(inlineLimit);
@@ -869,7 +950,7 @@ export function registerJobRunTools(
           jobId: z.string().regex(api.jobIdPattern, 'Use firecrawl_batch_create for new batches.').describe('Existing job_... handle.'),
         });
       } else if (action === 'status') {
-        parameters = parameters.extend({ includeData: jobsIncludeData, limit: jobsStatusLimit });
+        parameters = parameters.omit({ resultOffset: true }).extend({ includeData: jobsIncludeData, limit: jobsStatusLimit });
       }
     }
     const notice = `Deprecated. Use ${tools[action]} when available. Existing job IDs still work.`;
@@ -898,7 +979,7 @@ export function registerJobRunTools(
     },
     canList,
     description: isBatch
-      ? 'Run up to 500 independent searches, scrapes, search-to-scrape pipes, or Alexandria calls as one batch. Prefer for 3+ operations. Returns job.id for status, export, or cancellation. Omit ops to create an empty batch. Operations can spend credits.'
+      ? 'Run up to 500 independent searches, scrapes, search-to-scrape pipes, or Alexandria calls as one batch. Prefer for 3+ operations. Returns job.id for status, export, or cancellation. Omit ops to create an empty batch. Operations can spend credits.' + readGuidance
       : 'Create a Firecrawl job and return its opaque job_... handle. Grouping calls in one job enables free in-job deduplication, progressive volume discounts, fast non-blocking enqueue (async: true), shared multi-agent status/wait handoff, and multi-format export. Omit ops to mint an empty job handle upfront, or pass an initial ops array to execute immediately.',
     outputSchema: jobCreateOutputSchema,
     parameters: z.object({
@@ -1016,7 +1097,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${runIdSource}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.`,
+      `Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl ${noun}. Pass an opaque job_... handle from ${runIdSource}, or pass jobId: "new" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.` + readGuidance,
     outputSchema: jobRunOutputSchema,
     parameters: z.object({
       jobId: runJobId.describe(
@@ -1108,7 +1189,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      `Inspect a Firecrawl ${noun} by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).`,
+      `Inspect a Firecrawl ${noun} by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).` + readGuidance,
     outputSchema: jobStatusOutputSchema,
     // A page of jobs is smaller than a page of operations on one job.
     transformInputSchema: isBatch
@@ -1141,6 +1222,11 @@ export function registerJobRunTools(
         .optional()
         .describe('Filter returned ops to a single tag.'),
       includeData: isBatch ? batchIncludeData : jobsIncludeData,
+      ...(isBatch ? {
+        resultOffset: z.number().int().min(0).optional().describe(
+          'Read one op at offset (within tag) in chunks. Use 0 to start or ops[0].resultPage.nextOffset to continue. Returns markdown when available, otherwise JSON text. Implies includeData and limit 1.'
+        ),
+      } : {}),
       offset: z
         .number()
         .int()
@@ -1161,10 +1247,13 @@ export function registerJobRunTools(
         wait,
         timeoutMs,
         tag,
-        includeData,
+        includeData: requestedData,
         offset,
         limit,
       } = args;
+      const resultOffset = isBatch ? args.resultOffset : undefined;
+      const includeData = resultOffset === undefined ? requestedData : true;
+      if (resultOffset !== undefined && !jobId) throw new UserError('resultOffset requires a jobId.');
 
       if (!jobId) {
         if (limit !== undefined && limit > MAX_LIST_LIMIT) {
@@ -1190,12 +1279,14 @@ export function registerJobRunTools(
           timeoutMs: clampedTimeoutMs,
           tag,
           includeData,
+          includeExports: isBatch && includeData ? false : undefined,
           offset,
           // Without data the API's own default is 1000 ops, far over the inline limit.
-          limit: limit ?? defaultLimit,
+          limit: resultOffset !== undefined ? 1 : limit ?? defaultLimit,
         },
         timeoutMs: wait ? (clampedTimeoutMs ?? 15_000) + 15_000 : DEFAULT_REQUEST_TIMEOUT_MS,
       });
+      if (resultOffset !== undefined) return resultSlice(data, jobId, tag, offset ?? 0, resultOffset);
       return resultForClient(data, { jobId, tag, includeData, offset });
     };
   }
@@ -1210,7 +1301,7 @@ export function registerJobRunTools(
     },
     canList,
     description:
-      `Export results from a Firecrawl ${noun} as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to ${inlineLimit}.`,
+      `Export results from a Firecrawl ${noun} as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to ${inlineLimit}.` + readGuidance,
     outputSchema: jobExportOutputSchema,
     parameters: z.object({
       jobId: z

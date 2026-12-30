@@ -254,6 +254,54 @@ test('job run tools are listed for authenticated sessions within description bud
   }
 });
 
+test('compact results and link-only exports prefer reading through MCP when the filesystem is available', async t => {
+  const api = await startFakeJobsApi(t);
+  const jobId = 'job_0123456789abcdef01234567';
+  for (const available of [true, false]) {
+    const client = await connect(t, api.url, undefined, {
+      batchTools: true, unstable_hooks: { toolFilter: name => available || name !== 'firecrawl_batch_fs' },
+    });
+    const { tools } = await client.listTools();
+    for (const action of ['create', 'run', 'status', 'export']) {
+      const tool = tools.find(tool => tool.name === 'firecrawl_batch_' + action);
+      assert.equal(tool.description.includes('firecrawl_batch_fs'), available, action);
+    }
+    for (const action of ['status', 'export']) {
+      const res = await client.callTool({
+        name: 'firecrawl_batch_' + action,
+        arguments: action === 'status' ? { jobId } : { jobId, inline: false },
+      });
+      assert.notEqual(res.isError, true);
+      if (action === 'export') assert.ok(res.structuredContent.export.downloadPath);
+      const hint = `firecrawl_batch_fs {"jobId":"${jobId}","command":"head -n 10 batch/index.jsonl"}`;
+      assert.equal((res.structuredContent.notice ?? '').includes(hint), available);
+    }
+  }
+});
+
+test('completed receipts replace raw export instructions with a batch filesystem call', async t => {
+  const api = await startScriptedJobsApi(t, () => ({
+    success: true, job: { id: PAGED_JOB, status: 'completed' }, dataOmitted: true,
+    nextAction: 'Use POST /v2/batches/example/export',
+  }));
+  const client = await connect(t, api.url);
+  const result = await client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB } });
+  assert.match(result.structuredContent.notice, /firecrawl_batch_fs .*batch\/index.jsonl.*grep/);
+  assert.doesNotMatch(result.content[0].text, /export/);
+});
+
+test('a failed inline export points to results from the existing batch', async t => {
+  const api = await startScriptedJobsApi(t, () => ({ success: true, job: { id: PAGED_JOB, status: 'completed' } }), 400);
+  const client = await connect(t, api.url);
+  const result = await client.callTool({
+    name: 'firecrawl_batch_create',
+    arguments: { ops: [{ op: 'search', query: 'example' }], export: { format: 'csv' } },
+  });
+  assert.equal(result.isError, true);
+  assert.ok(result.content[0].text.includes(`firecrawl_batch_fs {"jobId":"${PAGED_JOB}"`));
+  assert.equal(api.seen.length, 2);
+});
+
 test('firecrawl_batch_create, firecrawl_batch_run, firecrawl_batch_status (including pagination), and firecrawl_batch_export work end to end', async (t) => {
   const api = await startFakeJobsApi(t);
   const client = await connect(t, api.url);
@@ -741,7 +789,8 @@ test('cached create works, legacy run requires a handle, batch status is compact
   assert.equal(big.structuredContent.data, undefined);
   assert.equal(big.structuredContent.ops[0].dataTruncated, true);
   assert.match(big.structuredContent.ops[0].data.markdown, /^(?:🌐)+\n\n\[Truncated here to fit the 100 KB response limit\.\]$/u);
-  assert.match(big.structuredContent.notice, /firecrawl_batch_export \{"jobId":"job_big","format":"markdown","inline":false\}/);
+  assert.match(big.structuredContent.notice, /firecrawl_batch_fs .*job_big/);
+  assert.doesNotMatch(big.structuredContent.notice, /downloadUrl/);
 });
 
 test('the Jobs status alias keeps API defaults while Batch status defaults to compact results', async t => {
@@ -1090,7 +1139,7 @@ test('batch-only removes even cached Jobs calls while keeping existing handles u
 
 const PAGED_JOB = 'job_0123456789abcdef01234567';
 
-async function startScriptedJobsApi(t, respond) {
+async function startScriptedJobsApi(t, respond, exportStatus = 200) {
   const seen = [];
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -1098,7 +1147,7 @@ async function startScriptedJobsApi(t, respond) {
     const body = raw ? JSON.parse(raw) : undefined;
     const url = new URL(req.url, 'http://localhost');
     seen.push({ method: req.method, url: req.url, body });
-    res.writeHead(200, { 'content-type': 'application/json' });
+    res.writeHead(url.pathname.endsWith('/export') ? exportStatus : 200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(respond({ method: req.method, url, body })));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -1171,6 +1220,78 @@ test('Batch status cuts an oversized page to the ops that fit and points to the 
   assert.deepEqual(indexes, Array.from({ length: 500 }, (_, i) => i));
 });
 
+test('Batch status leaves past exports out of data reads and continues one large page past the final op', async t => {
+  const docs = [
+    { markdown: 'a'.repeat(95_000) },
+    { markdown: '🌐'.repeat(46_000) + '\n## Spawn section\n' + '"\\\n'.repeat(8_000) },
+  ];
+  const api = await startScriptedJobsApi(t, ({ url }) => ({
+    ...statusPage(url, 2, i => docs[i]),
+    // Simulate a backend that still sends the export history.
+    exports: Array.from({ length: 17 }, () => ({ downloadUrl: 'x'.repeat(1450) })),
+  }));
+  const client = await connect(t, api.url);
+  const read = async args => {
+    const response = await client.callTool({
+      name: 'firecrawl_batch_status',
+      arguments: { jobId: PAGED_JOB, tag: 'docs', ...args },
+    });
+    assert.ok(Buffer.byteLength(response.content[0].text) <= 100_000);
+    assert.ok(!response.isError, response.content[0].text.slice(0, 300));
+    return response.structuredContent;
+  };
+  assert.equal((await read({})).exports.length, 17);
+  const small = await read({ includeData: true, limit: 1 });
+  assert.equal(small.exports, undefined);
+  assert.deepEqual(small.ops[0].data, docs[0]);
+  assert.match(api.seen.at(-1).url, /includeExports=false/);
+  const last = await read({ includeData: true, offset: 1 });
+  assert.equal(last.pagination.hasMore, false);
+  assert.equal(last.ops[0].resultPage.hasMore, true);
+  let next = last.ops[0].resultPage.nextOffset;
+  let text = last.ops[0].data.markdown.split('\n\n[Truncated here')[0];
+  assert.equal(text.length, next);
+  assert.ok(last.notice.includes(JSON.stringify({ jobId: PAGED_JOB, tag: 'docs', offset: 1, resultOffset: next })));
+  while (next !== null) {
+    const op = (await read({ offset: 1, resultOffset: next })).ops[0];
+    assert.equal(op.index, 1);
+    assert.match(api.seen.at(-1).url, /limit=1/);
+    assert.equal(op.resultPage.offset, next);
+    assert.equal(op.resultPage.format, 'markdown');
+    assert.ok(op.resultPage.text.length > 0);
+    assert.doesNotMatch(op.resultPage.text, /[\uD800-\uDFFF]/u);
+    text += op.resultPage.text;
+    next = op.resultPage.nextOffset;
+    assert.ok(next === null || next === text.length);
+  }
+  assert.equal(text, docs[1].markdown);
+});
+
+test('Batch status can reconstruct nested JSON without a file, and rejects invalid result offsets', async t => {
+  const result = { pages: [{ markdown: '🌐'.repeat(60_000) }, { markdown: 'end' }] };
+  const api = await startScriptedJobsApi(t, ({ url }) => statusPage(url, 1, () => result));
+  const client = await connect(t, api.url, undefined, { batchTools: true, unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_fs' } });
+  const status = args => client.callTool({ name: 'firecrawl_batch_status', arguments: args });
+  const first = await status({ jobId: PAGED_JOB, includeData: true });
+  let next = first.structuredContent.ops[0].resultPage.nextOffset;
+  assert.equal(next, 0);
+  let json = '';
+  while (next !== null) {
+    const response = await status({ jobId: PAGED_JOB, resultOffset: next });
+    const page = response.structuredContent.ops[0].resultPage;
+    assert.equal(page.format, 'json');
+    assert.ok(page.text.length > 0);
+    json += page.text;
+    next = page.nextOffset;
+    assert.ok(next === null || next === json.length);
+  }
+  assert.deepEqual(JSON.parse(json), result);
+  for (const args of [{ resultOffset: 0 }, { jobId: PAGED_JOB, resultOffset: json.length + 1 },
+    { jobId: PAGED_JOB, resultOffset: json.indexOf('🌐') + 1 }, { jobId: PAGED_JOB, offset: 2, resultOffset: 0 }]) {
+    assert.equal((await status(args)).isError, true);
+  }
+});
+
 test('Batch status returns whole results that fit and shortens a single oversized result', async t => {
   const pageData = index => ({
     markdown: index === 0 ? 'x'.repeat(434_000) : '# Page ' + index + '\n' + 'y'.repeat(30_000),
@@ -1194,7 +1315,7 @@ test('Batch status returns whole results that fit and shortens a single oversize
   );
   // The whole batch can be searched in place instead of paged through.
   assert.ok(
-    page.notice.includes(`To search every result at once, use firecrawl_batch_fs {"jobId":"${PAGED_JOB}","command":"cat batch/README.md"}.`),
+    page.notice.includes(`To inspect the batch in place, start with firecrawl_batch_fs {"jobId":"${PAGED_JOB}","command":"head -n 10 batch/index.jsonl"}.`),
     page.notice
   );
 
@@ -1212,13 +1333,10 @@ test('Batch status returns whole results that fit and shortens a single oversize
   assert.deepEqual(single.structuredContent.pagination, { offset: 0, limit: 1, total: 10, hasMore: true, nextOffset: 1 });
   assert.ok(single.structuredContent.notice.includes('435 KB'), single.structuredContent.notice);
   assert.ok(
-    single.structuredContent.notice.includes(`firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","inline":false}`),
+    single.structuredContent.notice.includes(`firecrawl_batch_fs {"jobId":"${PAGED_JOB}","command":"head -c 20000 batch/ops/00000/response.json"}`),
     single.structuredContent.notice
   );
-  assert.match(
-    single.structuredContent.notice,
-    new RegExp(`Read the full result in place, a slice at a time, with firecrawl_batch_fs \\{"jobId":"${PAGED_JOB}","command":"head -c 20000 batch/ops/00000/response\\.json"\\}( \\(the page text alone is in batch/ops/00000/document\\.md\\))?, or call firecrawl_batch_export`)
-  );
+  assert.doesNotMatch(single.structuredContent.notice, /firecrawl_batch_export|downloadUrl/);
 });
 
 test('Batch status cuts an oversized op result before its other fields and marks each kind of cut separately', async t => {
@@ -1273,9 +1391,7 @@ test('Batch status cuts an oversized op result before its other fields and marks
     cutError.notice
   );
   assert.ok(!cutError.notice.includes('KB result'), cutError.notice);
-  // Exports hold only completed ops unless asked for all, so the full error needs status "all".
-  const exportAll = `firecrawl_batch_export {"jobId":"${PAGED_JOB}","format":"markdown","status":"all","inline":false}`;
-  assert.ok(cutError.notice.includes(exportAll), cutError.notice);
+  assert.match(cutError.notice, /firecrawl_batch_fs .*00001\/response\.json/);
 
   const cutTarget = await read(2);
   const [both] = cutTarget.ops;
@@ -1286,13 +1402,16 @@ test('Batch status cuts an oversized op result before its other fields and marks
   assert.equal(both.dataTruncated, undefined);
   assert.ok(both.target.startsWith('https://example.com/search?q=qqq') && both.target.endsWith(marker));
   assert.ok(cutTarget.notice.includes('even without its 21 KB result'), cutTarget.notice);
-  assert.ok(cutTarget.notice.includes(exportAll), cutTarget.notice);
+  assert.match(cutTarget.notice, /firecrawl_batch_fs .*00002\/response\.json/);
 });
 
 test('Batch follow-up calls keep the status tag, and a cut result without an op names no markers', async t => {
   let respond;
   const api = await startScriptedJobsApi(t, ({ url }) => respond(url));
-  const client = await connect(t, api.url);
+  // Without a filesystem the export fallback must still carry the tag.
+  const client = await connect(t, api.url, undefined, {
+    batchTools: true, unstable_hooks: { toolFilter: name => name !== 'firecrawl_batch_fs' },
+  });
   const status = args => client.callTool({ name: 'firecrawl_batch_status', arguments: { jobId: PAGED_JOB, tag: 'docs', includeData: true, ...args } });
   const onePage = { offset: 0, limit: 1, total: 1, hasMore: false, nextOffset: null };
 
@@ -1512,7 +1631,7 @@ test('Batch results say in words when completed pages answered an HTTP error', a
   assert.match((await status()).notice, /^2 completed pages answered an HTTP error \(404, 1 without a code\), so/);
 
   counts = { total: 5, completed: 5, failed: 0, httpErrors: 0 };
-  assert.equal((await status()).notice, undefined);
+  assert.match((await status()).notice, /^Read results with firecrawl_batch_fs/);
 });
 
 test('Batch keeps the HTTP error notice when a response is cut down to the batch ID', async t => {

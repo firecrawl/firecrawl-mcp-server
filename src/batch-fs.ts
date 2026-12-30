@@ -19,7 +19,7 @@ export const BATCH_FS_STDOUT_MAX = 40_000;
 const BATCH_FS_STDERR_MAX = 4_000;
 
 export const BATCH_FS_DESCRIPTION =
-  "Read a batch's results with shell commands over a read-only filesystem, without loading them into context. Free. Works on any batch up to 10,000 ops, while it runs or after. " +
+  "Use this tool first to read batch results in place. Start with head -n 10 batch/index.jsonl, then read selected files. No download needed. Free. Works on any batch up to 10,000 ops, while it runs or after. " +
   'The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ' +
   'ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; ' +
   'pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. ' +

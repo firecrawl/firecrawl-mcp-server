@@ -4,9 +4,13 @@
 
 ### Added
 
+- `firecrawl_batch_status` can page through one large result. Keep the same `jobId`, `tag` and op `offset`, and pass `ops[0].resultPage.nextOffset` as `resultOffset`. The page contains Markdown when available and JSON text otherwise. Reads with `includeData` omit past exports to leave room for content.
+
 - `firecrawl_batch_fs` runs a shell command over a batch's results, read where they are stored, so an agent can search a batch of any size without loading it into context. It goes through Alexandria's `firecrawl/bash` workspace, which mounts the batch read-only under `batch/`: `README.md`, `index.jsonl` (one line per op), `ops/<index>/response.json` and `document.md`, and `pages/NNN.jsonl` of 100 ops each. Results load a page at a time as a command reads them, up to 100 pages and 32 MiB per command. Pass the returned `workspaceId` to keep files written in the workspace. Output over 40,000 characters is cut and says so. Free. It is listed wherever the Batch tools are, on authenticated sessions, and is not always loaded. When `firecrawl_batch_status` cuts a page or a result at 100 KB, its notice now names the `firecrawl_batch_fs` call that reads it in place. Needs the matching Exchange change (`batchId` on `firecrawl/bash`).
 
 ### Changed
+
+- When `firecrawl_batch_fs` is available, Batch points agents to the file index and individual results for reading. Use `firecrawl_batch_export` for a requested file. Hosts without the filesystem tool keep the previous download guidance.
 
 - `firecrawl_batch_create` is marked always-load (`_meta["anthropic/alwaysLoad"]`). Clients that put MCP tools behind a tool search, such as Claude Code, now show it with the agent's other tools from the first turn. The search, scrape and Alexandria hints that name it can be followed without a tool search first. The other Batch tools stay deferred. The hints name create, and `firecrawl_batch_status`, `firecrawl_batch_export` and `firecrawl_batch_cancel` need an existing `job.id`. `firecrawl_batch_run` can also start a job with `jobId: "new"`, but one always-load entry point is enough, and the hints point to create. The Jobs tools are unchanged.
 

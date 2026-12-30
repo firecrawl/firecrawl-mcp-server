@@ -1183,7 +1183,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_create@661916821fc5": {
+  "firecrawl_batch_create@84c9e9563e90": {
     "annotations": {
       "title": "Create a Firecrawl batch",
       "readOnlyHint": false,
@@ -1192,7 +1192,7 @@
       "destructiveHint": false
     },
     "title": "Create a Firecrawl batch",
-    "description": "Run up to 500 independent searches, scrapes, search-to-scrape pipes, or Alexandria calls as one batch. Prefer for 3+ operations. Returns job.id for status, export, or cancellation. Omit ops to create an empty batch. Operations can spend credits.",
+    "description": "Run up to 500 independent searches, scrapes, search-to-scrape pipes, or Alexandria calls as one batch. Prefer for 3+ operations. Returns job.id for status, export, or cancellation. Omit ops to create an empty batch. Operations can spend credits. Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1499,7 +1499,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "firecrawl_batch_export@e31282865255": {
+  "firecrawl_batch_export@4d13b93d1979": {
     "annotations": {
       "title": "Export Firecrawl batch results",
       "readOnlyHint": false,
@@ -1508,7 +1508,7 @@
       "destructiveHint": false
     },
     "title": "Export Firecrawl batch results",
-    "description": "Export results from a Firecrawl batch as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to the 100 KB response limit.",
+    "description": "Export results from a Firecrawl batch as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to the 100 KB response limit. Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1599,7 +1599,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_fs@2574ed1e493e": {
+  "firecrawl_batch_fs@197c74af9faf": {
     "annotations": {
       "title": "Read Firecrawl batch results",
       "readOnlyHint": true,
@@ -1608,7 +1608,7 @@
       "idempotentHint": false
     },
     "title": "Read Firecrawl batch results",
-    "description": "Read a batch's results with shell commands over a read-only filesystem, without loading them into context. Free. Works on any batch up to 10,000 ops, while it runs or after. The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. Results load as a command reads them, up to 100 pages and 32 MiB per command. For more, work a range per call (batch/ops/000*/, then 001*) and append what you find to your own file outside batch/, then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. Output over 40,000 characters is cut: narrow with head, grep or jq. For a downloadable file use firecrawl_batch_export.",
+    "description": "Use this tool first to read batch results in place. Start with head -n 10 batch/index.jsonl, then read selected files. No download needed. Free. Works on any batch up to 10,000 ops, while it runs or after. The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. Results load as a command reads them, up to 100 pages and 32 MiB per command. For more, work a range per call (batch/ops/000*/, then 001*) and append what you find to your own file outside batch/, then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. Output over 40,000 characters is cut: narrow with head, grep or jq. For a downloadable file use firecrawl_batch_export.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1712,7 +1712,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_fs@d9e1d4c7da02": {
+  "firecrawl_batch_fs@9ed8d5e12bc1": {
     "annotations": {
       "title": "Read Firecrawl batch results",
       "readOnlyHint": true,
@@ -1721,7 +1721,7 @@
       "idempotentHint": false
     },
     "title": "Read Firecrawl batch results",
-    "description": "Read a batch's results with shell commands over a read-only filesystem, without loading them into context. Free. Works on any batch up to 10,000 ops, while it runs or after. The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. Results load as a command reads them, up to 100 pages and 32 MiB per command. For more, work a range per call (batch/ops/000*/, then 001*) and append what you find to your own file outside batch/, then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. Output over 40,000 characters is cut: narrow with head, grep or jq. For a downloadable file use firecrawl_batch_export.",
+    "description": "Use this tool first to read batch results in place. Start with head -n 10 batch/index.jsonl, then read selected files. No download needed. Free. Works on any batch up to 10,000 ops, while it runs or after. The batch is at batch/: README.md; index.jsonl, one line per op (index, op, target, tag, status, error, resultSizeBytes and its file paths), the place to start; ops/<index>/response.json, the op with its result under .data; ops/<index>/document.md, the page text of a completed scrape or pipe; pages/NNN.jsonl, 100 ops per page, one op per line. Commands: ls, cat, head, tail, grep, find, wc, sort, uniq, cut, tr, sed, awk, jq, with pipes and redirects; no network, python or node. Results load as a command reads them, up to 100 pages and 32 MiB per command. For more, work a range per call (batch/ops/000*/, then 001*) and append what you find to your own file outside batch/, then pass the returned workspaceId to read it; a workspace expires after 5 idle minutes. Output over 40,000 characters is cut: narrow with head, grep or jq. For a downloadable file use firecrawl_batch_export.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -1825,7 +1825,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@2bed27de6ccb": {
+  "firecrawl_batch_run@0ed12e33b0be": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -1834,7 +1834,7 @@
       "destructiveHint": false
     },
     "title": "Run Firecrawl batch operations",
-    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl batch. Pass an opaque job_... handle from firecrawl_batch_create, or pass jobId: \"new\" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.",
+    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl batch. Pass an opaque job_... handle from firecrawl_batch_create, or pass jobId: \"new\" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish. Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2134,7 +2134,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_run@4c8156d6c57b": {
+  "firecrawl_batch_run@78a7d6d1b121": {
     "annotations": {
       "title": "Run Firecrawl batch operations",
       "readOnlyHint": false,
@@ -2143,7 +2143,7 @@
       "destructiveHint": false
     },
     "title": "Run Firecrawl batch operations",
-    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl batch. Pass an opaque job_... handle from firecrawl_batch_create, or pass jobId: \"new\" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish.",
+    "description": "Run or enqueue a batch of search, scrape, pipe (search -> parallel scrape), and Alexandria operations inside a Firecrawl batch. Pass an opaque job_... handle from firecrawl_batch_create, or pass jobId: \"new\" to mint a new job and run ops in one call (never an invented name or slug). Supports free in-job deduplication, progressive volume discounts, non-blocking async execution, and optional inline export (defaults to markdown) after synchronous ops finish. Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2443,7 +2443,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_batch_status@dd23936f6d84": {
+  "firecrawl_batch_status@301da44d55f7": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -2451,7 +2451,7 @@
       "destructiveHint": false
     },
     "title": "Check Firecrawl batch status",
-    "description": "Inspect a Firecrawl batch by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
+    "description": "Inspect a Firecrawl batch by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId). Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -2479,8 +2479,14 @@
         },
         "includeData": {
           "default": false,
-          "description": "Set true to fetch results. Defaults to false for compact progress checks.",
+          "description": "Set true to fetch results without past exports. Defaults to false for compact progress checks with export history.",
           "type": "boolean"
+        },
+        "resultOffset": {
+          "description": "Read one op at offset (within tag) in chunks. Use 0 to start or ops[0].resultPage.nextOffset to continue. Returns markdown when available, otherwise JSON text. Implies includeData and limit 1.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         },
         "offset": {
           "description": "Starting op offset for paginating ops on a single job (default 0).",
@@ -5298,7 +5304,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_export@fd84c49fe7f1": {
+  "firecrawl_job_export@d2d9ea01fd77": {
     "annotations": {
       "title": "Export Firecrawl batch results",
       "readOnlyHint": false,
@@ -5307,7 +5313,7 @@
       "destructiveHint": false
     },
     "title": "Export Firecrawl batch results",
-    "description": "Deprecated. Use firecrawl_batch_export when available. Existing job IDs still work. Export results from a Firecrawl batch as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to the 100 KB response limit.",
+    "description": "Deprecated. Use firecrawl_batch_export when available. Existing job IDs still work. Export results from a Firecrawl batch as markdown (default), json, jsonl, csv, tsv, xlsx, or zip. Returns export metadata, rowCount, downloadPath, optional signed downloadUrl, and optional inline content for text formats up to the 100 KB response limit. Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
@@ -6014,7 +6020,7 @@
       "additionalProperties": false
     }
   },
-  "firecrawl_job_status@c990b2b143e5": {
+  "firecrawl_job_status@c92638dac5d2": {
     "annotations": {
       "title": "Check Firecrawl batch status",
       "readOnlyHint": true,
@@ -6022,7 +6028,7 @@
       "destructiveHint": false
     },
     "title": "Check Firecrawl batch status",
-    "description": "Deprecated. Use firecrawl_batch_status when available. Existing job IDs still work. Inspect a Firecrawl batch by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId).",
+    "description": "Deprecated. Use firecrawl_batch_status when available. Existing job IDs still work. Inspect a Firecrawl batch by jobId (counts, per-tag progress, completion ETA and concurrency estimate, savings, paginated results, and exports), wait for in-flight async work across agents (wait: true), or list recent jobs (omit jobId). Read results with firecrawl_batch_fs using jobId and command \"head -n 10 batch/index.jsonl\", then open selected files. Export only when the user needs a file.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "type": "object",
