@@ -14,7 +14,7 @@
       }
     },
     "tools": [
-      "firecrawl_scrape@a396e3a09978",
+      "firecrawl_scrape@c1f02321cbdc",
       "firecrawl_map@ae737748a26d",
       "firecrawl_search@b863be6235ce",
       "alexandria_library_search@075f67209680",
