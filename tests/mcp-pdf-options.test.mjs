@@ -396,6 +396,24 @@ test('formats file over HTTP on a self-hosted API leaves maxAge out once refused
   }
 });
 
+// An ordinary scrape carries maxAge when the caller asks for a fresh fetch,
+// which the tool description suggests. A server's own API which refuses maxAge
+// answers 400 for that request too, and it is sent again without it rather than
+// failing the call (issue 868).
+test('a markdown scrape on a self-hosted API leaves maxAge out once refused', async (t) => {
+  const refused = 'Unrecognized key in body -- please review the v2 API documentation for request body changes (unrecognized key(s) maxAge)';
+  const api = await startRecordingApi(t, { markdown: '# Paper', metadata: { scrapeId: 'job-1' } }, (body) => ('maxAge' in body ? refused : undefined));
+  const local = await startLocal(t, api);
+
+  const first = await local('firecrawl_scrape', { url: 'https://example.com/paper', maxAge: 0 });
+  assert.match(JSON.stringify(first.content), /# Paper/);
+  assert.deepEqual(api.bodies('/v2/scrape').map((body) => body.maxAge), [0, undefined]);
+
+  // And it is left out from then on, without another refusal.
+  await local('firecrawl_scrape', { url: 'https://example.com/paper', maxAge: 0 });
+  assert.deepEqual(api.bodies('/v2/scrape').map((body) => body.maxAge), [0, undefined, undefined]);
+});
+
 test('formats file on hosted surfaces asks for rawBase64 and does not retry a refusal', async (t) => {
   const refused = 'Unrecognized key in body -- please review the v2 API documentation for request body changes (unrecognized key(s) maxAge)';
   const api = await startRecordingApi(t, undefined, () => refused);
