@@ -16,11 +16,16 @@ import {
   relayExchangeError,
   removeEmptyTopLevel,
   requestOrigin,
+  runMultiQuerySearch,
   SEARCH_CATEGORIES_CONFLICT_MESSAGE,
   SEARCH_DOMAINS_CONFLICT_MESSAGE,
+  SEARCH_QUERIES_SOURCES_MESSAGE,
+  SEARCH_QUERY_FIELDS_CONFLICT_MESSAGE,
   searchCategoriesAreCompatible,
   searchDomainsAreExclusive,
   searchOutputSchema,
+  searchQueriesHaveResultSources,
+  searchQueryFieldsAreExclusive,
   searchQueryIsValid,
   structuredCompact,
   type ToolRegistrar,
@@ -73,7 +78,7 @@ For a legal or regulatory question, \`categories: ["gov"]\` returns results in \
 
 ${ALEXANDRIA_DEDICATED_SEARCH_INSTRUCTIONS}
 
-Returns result groups in \`data\` and an operation \`id\`.
+Returns result groups in \`data\` and an operation \`id\`. \`queries\` runs 2 to 5 searches at once, each billed as one search.
 `,
     outputSchema: searchOutputSchema,
     beforeValidate: args => {
@@ -91,6 +96,8 @@ Returns result groups in \`data\` and an operation \`id\`.
       .strict()
       .refine(searchDomainsAreExclusive, SEARCH_DOMAINS_CONFLICT_MESSAGE)
       .refine(searchCategoriesAreCompatible, SEARCH_CATEGORIES_CONFLICT_MESSAGE)
+      .refine(searchQueryFieldsAreExclusive, SEARCH_QUERY_FIELDS_CONFLICT_MESSAGE)
+      .refine(searchQueriesHaveResultSources, SEARCH_QUERIES_SOURCES_MESSAGE)
       .refine(
         searchQueryIsValid,
         `A query is required. Use ${ALEXANDRIA_LIBRARY_TOOL} to browse the library.`
@@ -98,6 +105,7 @@ Returns result groups in \`data\` and an operation \`id\`.
     execute: async (args: unknown, { session, log, client: mcpClient }): Promise<ToolResult> => {
       const {
         query,
+        queries,
         includeDomains,
         excludeDomains,
         limit,
@@ -112,6 +120,7 @@ Returns result groups in \`data\` and an operation \`id\`.
         toolDetail,
       } = args as {
         query?: string;
+        queries?: string[];
         domainTools?: boolean;
         toolDetail?: 'compact' | 'summary' | 'full';
         includeDomains?: string[];
@@ -160,11 +169,34 @@ Returns result groups in \`data\` and an operation \`id\`.
         origin: requestOrigin(mcpClient, session),
       };
 
-      log.info('Searching', { query: searchQuery });
+      log.info('Searching', queries?.length ? { queries } : { query: searchQuery });
       const exchangeSource = hasAlexandria(searchBody.sources);
       if (exchangeSource || searchBody.domainTools)
         assertExchangeCredential(hasCredential(session));
       const client = getClientFn(session);
+      if (queries?.length) {
+        return structuredCompact(
+          await runMultiQuerySearch(
+            queries,
+            searchBody,
+            async (body, index) => {
+              const httpRes = await relayExchangeError(
+                () =>
+                  postSearchWithFallback(
+                    client,
+                    body,
+                    index === 0 && addsAlexandria && domainTools !== true,
+                    index === 0 ? requestedSources : (body.sources as unknown[]),
+                    cloudSearchFields
+                  ),
+                { tool: 'firecrawl_search' }
+              );
+              return httpRes?.data ?? {};
+            },
+            annotateResultPositions
+          )
+        );
+      }
       const postSearch = () =>
         postSearchWithFallback(
           client,
