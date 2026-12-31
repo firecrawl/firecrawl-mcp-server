@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+## [3.48.0] - 2026-12-31
+
 ### Added
 
 - `firecrawl_batch_fs` runs a shell command over a batch's results, read where they are stored, so an agent can search a batch of any size without loading it into context. It goes through Alexandria's `firecrawl/bash` workspace, which mounts the batch read-only under `batch/`: `README.md`, `index.jsonl` (one line per op), `ops/<index>/response.json` and `document.md`, and `pages/NNN.jsonl` of 100 ops each. Results load a page at a time as a command reads them, up to 100 pages and 32 MiB per command. Pass the returned `workspaceId` to keep files written in the workspace. Output over 40,000 characters is cut and says so. Free. It is listed wherever the Batch tools are, on authenticated sessions, and is not always loaded. When `firecrawl_batch_status` cuts a page or a result at 100 KB, its notice now names the `firecrawl_batch_fs` call that reads it in place. Needs the matching Exchange change (`batchId` on `firecrawl/bash`).
+- Batch search and pipe ops take `location` as a place name (`"Austin,Texas,United States"`) and accept `country` and `lang`, which used to be dropped before the call. Scrape ops keep the proxy location object. Batch `scrape` ops accept `skipTlsVerification`.
+- When completed Batch pages answered a 4xx or 5xx, the result carries a `notice` saying the result is the site's error page, with a breakdown by status code and which codes are worth retrying with `maxAge: 0`. Those ops are marked `httpError: true`.
+- Embedders: `batchTools: 'both'` adds the five Batch tools next to the existing Jobs tools, which keep their names, schemas and response shapes; each Jobs description names its Batch replacement. `batchTools: 'batch-only'` retires the Jobs tools once clients have moved, and existing handles still work through Batch. `true` and the CLI are unchanged.
 
 ### Changed
 
@@ -12,6 +17,11 @@
 
 - Embedders: the `skills` hook is served by the MCP SDK's `SkillsExtension`. `skills/list` and `skills/get` answer as before. Reads of skill files now carry the same five-minute private cache hint as the list, a missing skill file is `-32602` (previously `-32601`), and `resources/templates/list` lists `skill://{+path}`. Sessions without skills are unchanged.
 - MCP tasks are served by the MCP SDK's `TasksExtension`. Task ids, states, credentials and hooks are unchanged. A completed task's `result` now carries `resultType: "complete"`, and a `tasks/update` without `inputResponses` is `-32602`. When a tool answers with a task but the client did not declare the extension, the task is now cancelled as well as refused.
+- Batch and Jobs tools send scrape ops as written. The API applies a scrape op's `scrapeOptions` (the op's own value wins) and returns a warning when the two disagree, and that warning now reaches the agent.
+- Batch create and run return the API's top-level `warnings`, such as op fields it ignored, and declare them in their output schemas.
+- Batch status pages default to 100 ops with or without data.
+- Alexandria share links use the canonical form `https://alexandria.firecrawl.dev/<creator>/<item>` in `firecrawl_alexandria_save`, `firecrawl_alexandria_status` and `firecrawl_alexandria_remix` output, descriptions and instructions. The tools still accept the older `/@<creator>/<item>`, `/vault/...` and `/creators/...` links, and refuse links that are not an item. A remixed item's source is returned in `structuredContent` up to 64 KB; larger items say how to read it in pages.
+- MCP SDK 2.6.0: malformed params on spec methods such as `initialize` and `tools/list` now return `-32602` instead of `-32603`, and large stdio messages are read in linear time.
 
 ### Fixed
 
@@ -20,6 +30,8 @@
 - `firecrawl_interact` with `url`: when the interact call fails or times out after the tool opened the session, the error now carries the `scrapeId` and the tool stops that session, so it no longer runs until it idles out with no way for the caller to stop it. If that stop request fails, the error tells the caller to stop the session with `firecrawl_interact_stop` and that `scrapeId`.
 - `firecrawl_interact` with `url`: when the API refuses the interact call before it opens a browser session (for example a concurrency limit) and the automatic stop finds no session, the error now says no session was left open instead of telling the caller to run `firecrawl_interact_stop`. After a timeout or connection failure the advice stays.
 - A creator rollout lookup slower than 300 ms is no longer discarded: its answer is used from the next request, and a recent answer stands while the API is slow or failing.
+- A Batch result over 100 KB keeps the ops that fit, with full data, instead of dropping every op's data. `pagination` is rewritten to match (`hasMore: true`, `nextOffset` at the first op left out), and the notice names the next `firecrawl_batch_status` call. A single op too large on its own has its longest strings cut at a visible marker and is marked `dataTruncated: true` with its full size in `dataBytes`.
+- Batch `scrape` ops accept `maxAge`, `waitFor`, `timeout`, `mobile`, `includeTags`, `excludeTags` and `location`, which the op schema used to strip.
 
 ## [3.47.0] - 2026-12-22
 
