@@ -1,5 +1,5 @@
 {
-  "alexandria_library_read@362969eb2da9": {
+  "alexandria_library_read@40ed68b80819": {
     "annotations": {
       "title": "Alexandria library read",
       "readOnlyHint": true,
@@ -61,6 +61,12 @@
           "description": "Execution timeout in milliseconds.",
           "type": "integer",
           "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxCredits": {
+          "description": "The most credits these calls may cost; a request quoted above it is refused before anything runs. Send it after the user confirms a cost that a credit_confirmation_required refusal named.",
+          "type": "integer",
+          "minimum": 0,
           "maximum": 9007199254740991
         }
       },
@@ -191,7 +197,7 @@
       "anthropic/alwaysLoad": true
     }
   },
-  "alexandria_library_read@b3f6f7c22bdf": {
+  "alexandria_library_read@81604f54c20b": {
     "annotations": {
       "title": "Alexandria library read",
       "readOnlyHint": true,
@@ -253,6 +259,12 @@
           "description": "Execution timeout in milliseconds.",
           "type": "integer",
           "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "maxCredits": {
+          "description": "The most credits these calls may cost; a request quoted above it is refused before anything runs. Send it after the user confirms a cost that a credit_confirmation_required refusal named.",
+          "type": "integer",
+          "minimum": 0,
           "maximum": 9007199254740991
         }
       },

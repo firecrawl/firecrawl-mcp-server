@@ -4,6 +4,7 @@
 
 ### Added
 
+- `alexandria_library_read` takes `maxCredits`, the most its calls may cost, sent to the API as `maxCredits`. A request quoted above it is refused before anything runs. When the API refuses a request with `credit_confirmation_required`, the error names the cost and says the call runs once it is sent again with `maxCredits` covering it, instead of saying the same call will be refused again.
 - `firecrawl_batch_fs` runs a shell command over a batch's results, read where they are stored, so an agent can search a batch of any size without loading it into context. It goes through Alexandria's `firecrawl/bash` workspace, which mounts the batch read-only under `batch/`: `README.md`, `index.jsonl` (one line per op), `ops/<index>/response.json` and `document.md`, and `pages/NNN.jsonl` of 100 ops each. Results load a page at a time as a command reads them, up to 100 pages and 32 MiB per command. Pass the returned `workspaceId` to keep files written in the workspace. Output over 40,000 characters is cut and says so. Free. It is listed wherever the Batch tools are, on authenticated sessions, and is not always loaded. When `firecrawl_batch_status` cuts a page or a result at 100 KB, its notice now names the `firecrawl_batch_fs` call that reads it in place. Needs the matching Exchange change (`batchId` on `firecrawl/bash`).
 
 ### Changed

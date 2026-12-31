@@ -2676,7 +2676,8 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
     includeCosts = false,
     feedbackStore: FeedbackTokenStore = new FeedbackTokenStore(),
     // The tool a refusal tells the caller to call again.
-    tool = dedicatedAlexandria ? ALEXANDRIA_READ_TOOL : 'firecrawl_scrape'
+    tool = dedicatedAlexandria ? ALEXANDRIA_READ_TOOL : 'firecrawl_scrape',
+    maxCredits?: number
   ): Promise<string> {
     assertExchangeCredential(session);
     if (!config.librarySkills) {
@@ -2703,6 +2704,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
               alexandria,
               origin,
               ...(budget !== undefined ? { timeout: budget } : {}),
+              ...(maxCredits !== undefined ? { maxCredits } : {}),
             },
             {
               headers: { 'x-request-id': requestId },
@@ -2758,6 +2760,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         const final = refusal.status >= 400 && refusal.status < 500 && ![408, 409, 429].includes(refusal.status) && extras.retryable !== true && typeof refusal.retryAfterSeconds !== 'number';
         detail = ` ${refused}: ${refusal.code} (HTTP ${refusal.status}).` + (
           typeof refusal.retryAfterSeconds === 'number' ? ` Retry after ${refusal.retryAfterSeconds} s.`
+            : final && refusal.code === 'credit_confirmation_required' ? ' It runs when sent again with maxCredits covering that cost.'
             : final ? ' The same call will be refused again.'
               : extras.retryable === true ? ' The API marks this refusal retryable.'
                 : ''
@@ -2836,6 +2839,14 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         .optional()
         .describe('Idempotency key bound to one execution payload. Generated when omitted and returned with the result.'),
       timeout: z.number().int().positive().optional().describe('Execution timeout in milliseconds.'),
+      maxCredits: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+          'The most credits these calls may cost; a request quoted above it is refused before anything runs. Send it after the user confirms a cost that a credit_confirmation_required refusal named.'
+        ),
     })
     .strict();
 
@@ -3032,7 +3043,7 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
         return undefined;
       },
       execute: async (args, { session, sessionId, log, client: mcpClient }): Promise<ContentResult> => {
-        const { requestId, timeout, calls } = args as z.infer<typeof alexandriaReadSchema>;
+        const { requestId, timeout, calls, maxCredits } = args as z.infer<typeof alexandriaReadSchema>;
         assertExchangeCredential(session);
         if (calls.some(isTermsWrite)) throw termsWriteError();
         log.info('Executing Alexandria capabilities', {
@@ -3046,7 +3057,9 @@ Returns result groups in \`data\` and an operation \`id\`.${jobToolsAvailable ? 
             timeout,
             requestOrigin(mcpClient, session),
             false,
-            feedbackStoreFor(session, sessionId)
+            feedbackStoreFor(session, sessionId),
+            ALEXANDRIA_READ_TOOL,
+            maxCredits
           )
         );
       },
