@@ -28,7 +28,7 @@ test('the full surface lists alexandria_library_read and alexandria_library_sear
 
   const execute = byName.get('alexandria_library_read').inputSchema;
   assert.deepEqual(execute.required, ['calls']);
-  assert.deepEqual(Object.keys(execute.properties).sort(), ['calls', 'requestId', 'timeout']);
+  assert.deepEqual(Object.keys(execute.properties).sort(), ['calls', 'maxCredits', 'requestId', 'timeout']);
   assert.equal(execute.properties.calls.maxItems, 20);
   assert.deepEqual(execute.properties.calls.items.required, ['provider', 'capability']);
   assert.deepEqual(Object.keys(byName.get('alexandria_library_search').inputSchema.properties), ['command']);
@@ -62,6 +62,11 @@ test('alexandria_library_read posts its calls, across providers, and returns one
   assert.equal(api.requests[1].body.timeout, 20_000);
   assert.equal(many.success, true);
   assert.equal(many.data.alexandria.length, calls.length);
+  assert.equal('maxCredits' in api.requests[1].body, false);
+
+  // A confirmed cost is sent as maxCredits.
+  await call(client, 'alexandria_library_read', { calls, maxCredits: 1500 });
+  assert.equal(api.requests[2].body.maxCredits, 1500);
 });
 
 test('alexandria_library_read reads the shapes it does not list as calls and refuses what it cannot run', async (t) => {
@@ -185,6 +190,10 @@ test('a refused read names the call, the refusal code and status, and whether se
   const gated = await callExpectingError(plan.client, read([benzinga]));
   assert.match(gated.content[0].text, /^benzinga\/news\/search is available on paid plans only\. benzinga\/news\/search: paid_plan_required \(HTTP 403\)\. The same call will be refused again\. Request ID: \S+\.$/);
   assert.deepEqual(gated.structuredContent.error, { code: 'paid_plan_required', status: 403 });
+
+  const confirm = await startStdioWithApi(t, { apiStatus: 402, apiError: 'This request may cost up to 1,500 credits.', apiFields: { code: 'credit_confirmation_required', maximumCredits: 1500 } });
+  const unconfirmed = await callExpectingError(confirm.client, read([fred]));
+  assert.match(unconfirmed.content[0].text, /^This request may cost up to 1,500 credits\. fred\/series\/observations: credit_confirmation_required \(HTTP 402\)\. It runs when sent again with maxCredits covering that cost\. Request ID: \S+\.$/);
 
   const limit = await startStdioWithApi(t, { apiStatus: 429, apiError: 'Daily limit reached.', apiFields: { code: 'index_daily_limit', retryAfterSeconds: 120 } });
   const limited = await callExpectingError(limit.client, read([benzinga, fred]));
