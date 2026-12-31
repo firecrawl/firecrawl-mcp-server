@@ -1,8 +1,11 @@
 // Host and Origin validation on the HTTP transports: with `allowedHosts` set,
-// a request naming another host in `Host` or `Origin` gets 403 and CORS
-// headers echo only allowed origins. The command line sets the list in local
-// HTTP mode (loopback plus FIRECRAWL_MCP_ALLOWED_HOSTS) and leaves it unset
-// with CLOUD_SERVICE=true. Embedders that don't pass the option are unchanged.
+// a request naming another host in `Host` gets 403, and browser origins are
+// refused unless listed as full origins in `allowedOrigins`, which echoes them
+// with credentials. Wildcard CORS responses never allow credentials. The
+// command line sets these lists in local HTTP mode (loopback plus
+// FIRECRAWL_MCP_ALLOWED_HOSTS and FIRECRAWL_MCP_ALLOWED_ORIGINS) and leaves
+// allowedHosts unset with CLOUD_SERVICE=true. Embedders that don't pass the
+// options are unchanged except for the credentials header.
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
@@ -25,12 +28,19 @@ const STREAM_HEADERS = {
   accept: 'application/json, text/event-stream',
 };
 
-async function start(t, allowedHosts, endpoint = '/mcp') {
+async function start(t, allowedHosts, endpoint = '/mcp', allowedOrigins) {
   const port = await getFreePort();
   const instance = createFirecrawlMcpServer({ transport: 'httpStream', apiKey: 'fc-test' });
   await instance.start({
     transportType: 'httpStream',
-    httpStream: { port, host: '127.0.0.1', endpoint, stateless: true, allowedHosts },
+    httpStream: {
+      port,
+      host: '127.0.0.1',
+      endpoint,
+      stateless: true,
+      allowedHosts,
+      allowedOrigins,
+    },
   });
   t.after(() => instance.stop());
   return port;
@@ -121,7 +131,7 @@ test('a rejected request logs a hint naming FIRECRAWL_MCP_ALLOWED_HOSTS', async 
   console.warn = original;
   assert.equal(warnings.length, 2, warnings.join('\n'));
   assert.match(warnings[0], /Forbidden: Host "mcp\.lan" is not allowed; to allow it, add its host name to FIRECRAWL_MCP_ALLOWED_HOSTS/);
-  assert.match(warnings[1], /Forbidden: Origin "https:\/\/evil\.com" is not allowed; to allow it, add its host name to FIRECRAWL_MCP_ALLOWED_HOSTS/);
+  assert.match(warnings[1], /Forbidden: Origin "https:\/\/evil\.com" is not allowed; to allow it, add its origin to FIRECRAWL_MCP_ALLOWED_ORIGINS/);
   for (const warning of warnings) assert.doesNotMatch(warning, /\n/);
 });
 
@@ -164,7 +174,7 @@ test('an Origin of another site gets no CORS allow', async (t) => {
 });
 
 test('an allowed Origin is echoed instead of a wildcard', async (t) => {
-  const port = await start(t, LOOPBACK);
+  const port = await start(t, LOOPBACK, '/mcp', ['http://localhost:6274', 'http://127.0.0.1:6274']);
   const preflight = await send(port, 'OPTIONS', '/mcp', {
     host: `localhost:${port}`,
     origin: 'http://localhost:6274',
@@ -172,6 +182,7 @@ test('an allowed Origin is echoed instead of a wildcard', async (t) => {
   });
   assert.equal(preflight.status, 204);
   assert.equal(preflight.headers['access-control-allow-origin'], 'http://localhost:6274');
+  assert.equal(preflight.headers['access-control-allow-credentials'], 'true');
   assert.equal(preflight.headers.vary, 'Origin');
   const response = await initialize(port, {
     host: `127.0.0.1:${port}`,
@@ -179,10 +190,89 @@ test('an allowed Origin is echoed instead of a wildcard', async (t) => {
   });
   assert.equal(response.status, 200);
   assert.equal(response.headers['access-control-allow-origin'], 'http://127.0.0.1:6274');
+  assert.equal(response.headers['access-control-allow-credentials'], 'true');
+});
+
+test('local mode refuses browser origins unless allowedOrigins lists them', async (t) => {
+  const port = await start(t, LOOPBACK);
+  for (const origin of ['http://localhost:6274', 'http://127.0.0.1:8080', 'https://localhost']) {
+    assertForbidden(
+      await initialize(port, { host: `localhost:${port}`, origin }),
+      `Forbidden: Origin ${JSON.stringify(origin)} is not allowed`
+    );
+  }
+  assert.equal((await initialize(port, { host: `localhost:${port}` })).status, 200);
+});
+
+test('an Origin must match an allowed origin in full, including scheme and port', async (t) => {
+  const port = await start(t, LOOPBACK, '/mcp', ['http://localhost:6274']);
+  const allowed = await initialize(port, {
+    host: `localhost:${port}`,
+    origin: 'http://localhost:6274',
+  });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers['access-control-allow-origin'], 'http://localhost:6274');
+  assert.equal(allowed.headers['access-control-allow-credentials'], 'true');
+  for (const origin of [
+    'http://localhost:5173',
+    'https://localhost:6274',
+    'http://127.0.0.1:6274',
+    'http://localhost',
+    'http://localhost:6274.evil.com',
+  ]) {
+    assertForbidden(
+      await initialize(port, { host: `localhost:${port}`, origin }),
+      `Forbidden: Origin ${JSON.stringify(origin)} is not allowed`
+    );
+  }
+});
+
+test('allowedOrigins matches serialized origins and ignores entries that are not full origins', async (t) => {
+  const port = await start(t, LOOPBACK, '/mcp', [
+    'https://app.example.com:443/path',
+    'http://localhost:6274',
+    'localhost:5173',
+  ]);
+  const defaultPort = await initialize(port, {
+    host: `localhost:${port}`,
+    origin: 'https://app.example.com:443',
+  });
+  assert.equal(defaultPort.status, 200);
+  assert.equal(defaultPort.headers['access-control-allow-origin'], 'https://app.example.com');
+  const uppercase = await initialize(port, {
+    host: `localhost:${port}`,
+    origin: 'HTTP://LOCALHOST:6274',
+  });
+  assert.equal(uppercase.status, 200);
+  assert.equal(uppercase.headers['access-control-allow-origin'], 'http://localhost:6274');
+  assertForbidden(
+    await initialize(port, { host: `localhost:${port}`, origin: 'http://localhost:5173' }),
+    'Forbidden: Origin "http://localhost:5173" is not allowed'
+  );
+  assertForbidden(
+    await initialize(port, { host: `localhost:${port}`, origin: 'http://app.example.com' }),
+    'Forbidden: Origin "http://app.example.com" is not allowed'
+  );
+});
+
+test('wildcard CORS responses never allow credentials', async (t) => {
+  for (const { label, allowedHosts, allowedOrigins, host } of [
+    { label: "allowedHosts ['*']", allowedHosts: ['*'], allowedOrigins: undefined, host: 'evil.com' },
+    { label: 'no allowedHosts', allowedHosts: undefined, allowedOrigins: undefined, host: 'evil.com' },
+    { label: "allowedOrigins ['*']", allowedHosts: LOOPBACK, allowedOrigins: ['*'], host: 'localhost' },
+  ]) {
+    const port = await start(t, allowedHosts, '/mcp', allowedOrigins);
+    const response = await initialize(port, { host, origin: 'https://evil.com' });
+    assert.equal(response.status, 200, label);
+    assert.equal(response.headers['access-control-allow-origin'], '*', label);
+    assert.equal(response.headers['access-control-allow-credentials'], undefined, label);
+  }
 });
 
 test('allowedHosts entries may be host names, host:port pairs, IPv6 literals or URLs', async (t) => {
-  const port = await start(t, ['mcp.internal:8080', '::1', 'https://app.example.com/path', ' 10.0.0.5 ']);
+  const port = await start(t, ['mcp.internal:8080', '::1', 'https://app.example.com/path', ' 10.0.0.5 '], '/mcp', [
+    'https://app.example.com',
+  ]);
   for (const host of [`mcp.internal:${port}`, '[::1]', '10.0.0.5']) {
     assert.equal((await initialize(port, { host })).status, 200, host);
   }
@@ -197,6 +287,7 @@ test("allowedHosts ['*'] turns the check off", async (t) => {
   const response = await initialize(port, { host: 'evil.com', origin: 'https://evil.com' });
   assert.equal(response.status, 200);
   assert.equal(response.headers['access-control-allow-origin'], '*');
+  assert.equal(response.headers['access-control-allow-credentials'], undefined);
 });
 
 test('without allowedHosts every host and origin is served as before', async (t) => {
@@ -204,6 +295,7 @@ test('without allowedHosts every host and origin is served as before', async (t)
   const response = await initialize(port, { host: 'evil.com', origin: 'https://evil.com' });
   assert.equal(response.status, 200);
   assert.equal(response.headers['access-control-allow-origin'], '*');
+  assert.equal(response.headers['access-control-allow-credentials'], undefined);
   assert.equal(response.headers.vary, undefined);
 });
 
@@ -212,6 +304,7 @@ const CLI_ENV = {
   FIRECRAWL_API_KEY: 'fc-test',
   FIRECRAWL_API_URL: '',
   FIRECRAWL_MCP_ALLOWED_HOSTS: '',
+  FIRECRAWL_MCP_ALLOWED_ORIGINS: '',
   FASTMCP_ENDPOINT: '',
   FIRECRAWL_MCP_SEARCH_ENABLED: 'false',
   HOST: '127.0.0.1',
@@ -237,9 +330,31 @@ test('the command line checks Host and Origin in local HTTP mode', async (t) => 
     await initialize(port, { host: `localhost:${port}`, origin: 'https://evil.com' }),
     'Forbidden: Origin "https://evil.com" is not allowed'
   );
-  const response = await initialize(port, { host: `localhost:${port}`, origin: 'http://localhost:6274' });
-  assert.equal(response.status, 200);
-  assert.equal(response.headers['access-control-allow-origin'], 'http://localhost:6274');
+  assertForbidden(
+    await initialize(port, { host: `localhost:${port}`, origin: 'http://localhost:6274' }),
+    'Forbidden: Origin "http://localhost:6274" is not allowed'
+  );
+});
+
+test('FIRECRAWL_MCP_ALLOWED_ORIGINS allows only listed full origins in local HTTP mode', async (t) => {
+  const port = await startCli(t, {
+    FIRECRAWL_MCP_ALLOWED_ORIGINS: 'http://localhost:6274, https://app.example.com',
+  });
+  const allowed = await initialize(port, { host: `localhost:${port}`, origin: 'http://localhost:6274' });
+  assert.equal(allowed.status, 200);
+  assert.equal(allowed.headers['access-control-allow-origin'], 'http://localhost:6274');
+  assert.equal(allowed.headers['access-control-allow-credentials'], 'true');
+  const app = await initialize(port, { host: `localhost:${port}`, origin: 'https://app.example.com' });
+  assert.equal(app.status, 200);
+  assert.equal(app.headers['access-control-allow-origin'], 'https://app.example.com');
+  assertForbidden(
+    await initialize(port, { host: `localhost:${port}`, origin: 'http://localhost:5173' }),
+    'Forbidden: Origin "http://localhost:5173" is not allowed'
+  );
+  assertForbidden(
+    await initialize(port, { host: `localhost:${port}`, origin: 'http://app.example.com' }),
+    'Forbidden: Origin "http://app.example.com" is not allowed'
+  );
 });
 
 test('FIRECRAWL_MCP_ALLOWED_HOSTS adds hosts to the local list', async (t) => {
@@ -250,9 +365,18 @@ test('FIRECRAWL_MCP_ALLOWED_HOSTS adds hosts to the local list', async (t) => {
   assert.equal((await initialize(port, { host: 'evil.com' })).status, 403);
 });
 
+test('FIRECRAWL_MCP_ALLOWED_HOSTS=* restores wildcard CORS without credentials', async (t) => {
+  const port = await startCli(t, { FIRECRAWL_MCP_ALLOWED_HOSTS: '*' });
+  const response = await initialize(port, { host: 'evil.com', origin: 'https://evil.com' });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers['access-control-allow-origin'], '*');
+  assert.equal(response.headers['access-control-allow-credentials'], undefined);
+});
+
 test('CLOUD_SERVICE=true keeps answering any host with a wildcard CORS header', async (t) => {
   const port = await startCli(t, { CLOUD_SERVICE: 'true', HTTP_STREAMABLE_SERVER: '' });
   const response = await send(port, 'GET', '/health', { host: 'mcp.example.com', origin: 'https://evil.com' });
   assert.equal(response.status, 200);
   assert.equal(response.headers['access-control-allow-origin'], '*');
+  assert.equal(response.headers['access-control-allow-credentials'], undefined);
 });

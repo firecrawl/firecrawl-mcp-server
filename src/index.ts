@@ -100,6 +100,10 @@ const allowedHosts = hosted
         .map((entry) => entry.trim())
         .filter(Boolean),
     ];
+const allowedOrigins = (process.env.FIRECRAWL_MCP_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((entry) => entry.trim())
+  .filter(Boolean);
 
 const args: FirecrawlMcpServerStartArgs =
   transport === 'httpStream'
@@ -111,6 +115,7 @@ const args: FirecrawlMcpServerStartArgs =
           endpoint: primaryProfile.endpoint,
           stateless: true,
           allowedHosts,
+          allowedOrigins: allowedOrigins.length > 0 ? allowedOrigins : undefined,
         },
       }
     : { transportType: 'stdio' };
@@ -164,6 +169,7 @@ if (searchProfileEnabled) {
         host: HOST,
         endpoint: searchProfile.endpoint,
         stateless: true,
+        allowedOrigins: allowedOrigins.length > 0 ? allowedOrigins : undefined,
       },
     });
   } catch (error) {

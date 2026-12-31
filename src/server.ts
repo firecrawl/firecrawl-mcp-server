@@ -596,15 +596,25 @@ export type FirecrawlMcpServerStartArgs =
         maxBodySize?: number;
         /**
          * Host names the server answers. When set, a request whose `Host`
-         * header, or `Origin` header when present, names another host gets
-         * `403` (`GET` and `HEAD` on the health path excepted), and CORS
-         * headers echo the request's origin instead of `*`.
+         * header names another host gets `403` (`GET` and `HEAD` on the health
+         * path excepted), and requests carrying an `Origin` header are refused
+         * unless `allowedOrigins` lists that origin.
          * Entries are host names or IP addresses (`localhost`, `127.0.0.1`,
          * `[::1]`); ports are ignored, and a URL entry counts as its host name.
-         * `['*']` turns the check off. Unset, every host is answered and CORS
-         * allows any origin.
+         * `['*']` turns the check off. Unset, every host is answered.
          */
         allowedHosts?: string[];
+        /**
+         * Browser origins allowed to call the server. Entries are full origins
+         * (`https://app.example.com`, `http://localhost:6274`), matched on
+         * scheme, host and port; a matching origin is echoed in
+         * `Access-Control-Allow-Origin` with `Access-Control-Allow-Credentials:
+         * true`. `['*']` allows any origin with a wildcard
+         * `Access-Control-Allow-Origin: *` and no credentials header. Unset, no
+         * browser origin is allowed while `allowedHosts` is set, and any origin
+         * is allowed with a wildcard header when `allowedHosts` is unset.
+         */
+        allowedOrigins?: string[];
       };
     };
 

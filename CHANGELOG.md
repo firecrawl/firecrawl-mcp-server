@@ -15,6 +15,7 @@
 
 ### Fixed
 
+- Local HTTP mode checks browser `Origin` headers against full origins in `FIRECRAWL_MCP_ALLOWED_ORIGINS` (scheme, host and port) instead of the host names in `FIRECRAWL_MCP_ALLOWED_HOSTS`, and refuses origins unless listed. A wildcard `Access-Control-Allow-Origin: *` response no longer sends `Access-Control-Allow-Credentials: true`. Embedders pass `httpStream.allowedOrigins`.
 - `firecrawl_search` accepts `location` as an object, the form `firecrawl_scrape` takes. `{"country": "DE"}` is searched as `Germany`, and `city` and `region` are kept (`Berlin,Germany`). `languages` has no search equivalent and is ignored. An object that names no place, or an unknown country code, is still refused. The listed schema is unchanged.
 - `alexandria_library_read` given `calls` as text that is not valid JSON now says so. It used to report a string longer than 20 characters. One call sent as JSON text now runs.
 - `firecrawl_interact` with `url`: when the interact call fails or times out after the tool opened the session, the error now carries the `scrapeId` and the tool stops that session, so it no longer runs until it idles out with no way for the caller to stop it. If that stop request fails, the error tells the caller to stop the session with `firecrawl_interact_stop` and that `scrapeId`.
