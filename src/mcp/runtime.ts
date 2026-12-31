@@ -321,6 +321,7 @@ export type StartOptions =
         stateless?: boolean;
         maxBodySize?: number;
         allowedHosts?: string[];
+        allowedOrigins?: string[];
       };
     };
 
@@ -328,7 +329,6 @@ const DEFAULT_KEEP_ALIVE_TIMEOUT = 300_000;
 const SESSION_KEY = Symbol('session');
 const SESSION_ID_KEY = Symbol('sessionId');
 const CORS_HEADERS = {
-  'Access-Control-Allow-Credentials': 'true',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
   'Access-Control-Allow-Headers':
     'Content-Type, Authorization, Accept, Mcp-Session-Id, Mcp-Protocol-Version, Mcp-Method, Mcp-Name, Last-Event-Id',
@@ -390,6 +390,15 @@ function allowedHostname(entry: string): string | undefined {
   const value = entry.trim();
   if (value.includes('://')) return hostnameOf(value);
   return hostnameOf(`http://${value}`) ?? hostnameOf(`http://[${value}]`);
+}
+
+function originOf(value: string): string | undefined {
+  try {
+    const origin = new URL(value).origin;
+    return origin === 'null' ? undefined : origin;
+  } catch {
+    return undefined;
+  }
 }
 
 function urlHost(host: string): string {
@@ -995,6 +1004,12 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
       overrides.allowedHosts && !overrides.allowedHosts.some((entry) => entry.trim() === '*')
         ? new Set(overrides.allowedHosts.map(allowedHostname).filter((entry) => entry !== undefined))
         : undefined;
+    const originEntries = overrides.allowedOrigins?.map((entry) => entry.trim()).filter(Boolean);
+    const wildcardOrigins = originEntries?.includes('*') ?? false;
+    const allowedOrigins =
+      originEntries && !wildcardOrigins
+        ? new Set(originEntries.map(originOf).filter((entry) => entry !== undefined))
+        : undefined;
 
     const sseSessions = new Map<string, LegacySseTransport>();
     const modern = this.#options.modern
@@ -1018,12 +1033,19 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
     const healthPath = this.#options.health?.path ?? '/health';
 
     const requestListener = async (req: IncomingMessage, res: ServerResponse) => {
-      let originAllowed = true;
-      if (allowedHosts) {
-        const { host, origin } = req.headers;
-        const hostAllowed =
-          host !== undefined && HOST_HEADER.test(host) && allowedHosts.has(hostnameOf(`http://${host}`) ?? '');
-        originAllowed = origin === undefined || allowedHosts.has(hostnameOf(origin) ?? '');
+      const { host: hostHeader, origin } = req.headers;
+      const hostAllowed =
+        !allowedHosts ||
+        (hostHeader !== undefined &&
+          HOST_HEADER.test(hostHeader) &&
+          allowedHosts.has(hostnameOf(`http://${hostHeader}`) ?? ''));
+      const requestOrigin = origin === undefined ? undefined : originOf(origin);
+      const originAllowed =
+        origin === undefined ||
+        (allowedOrigins
+          ? requestOrigin !== undefined && allowedOrigins.has(requestOrigin)
+          : !allowedHosts || wildcardOrigins);
+      if (!hostAllowed || !originAllowed) {
         const path = URL.canParse(req.url || '', 'http://localhost')
           ? new URL(req.url || '', 'http://localhost').pathname
           : undefined;
@@ -1032,26 +1054,26 @@ export class McpRuntime<Auth extends Record<string, unknown> | undefined> {
           path === healthPath &&
           path !== '/sse' &&
           path !== endpoint;
-        if ((!hostAllowed || !originAllowed) && !isHealthCheck) {
+        if (!isHealthCheck) {
           const message = hostAllowed
             ? `Forbidden: Origin ${JSON.stringify(origin)} is not allowed`
-            : `Forbidden: Host ${JSON.stringify(host ?? '')} is not allowed`;
+            : `Forbidden: Host ${JSON.stringify(hostHeader ?? '')} is not allowed`;
           logger.warn(
-            `[FastMCP warning] ${message}; to allow it, add its host name to FIRECRAWL_MCP_ALLOWED_HOSTS (httpStream.allowedHosts when embedding)`
+            hostAllowed
+              ? `[FastMCP warning] ${message}; to allow it, add its origin to FIRECRAWL_MCP_ALLOWED_ORIGINS (httpStream.allowedOrigins when embedding)`
+              : `[FastMCP warning] ${message}; to allow it, add its host name to FIRECRAWL_MCP_ALLOWED_HOSTS (httpStream.allowedHosts when embedding)`
           );
           res.writeHead(403, { 'Content-Type': 'application/json' }).end(jsonRpcError(-32000, message));
           return;
         }
       }
-      if (req.headers.origin && originAllowed) {
-        try {
-          new URL(req.headers.origin);
-          res.setHeader('Access-Control-Allow-Origin', allowedHosts ? req.headers.origin : '*');
-          if (allowedHosts) res.setHeader('Vary', 'Origin');
-          for (const [key, value] of Object.entries(CORS_HEADERS)) res.setHeader(key, value);
-        } catch (error) {
-          console.error('[mcp-proxy] error parsing origin', error);
+      if (origin !== undefined && originAllowed && requestOrigin !== undefined) {
+        res.setHeader('Access-Control-Allow-Origin', allowedOrigins ? requestOrigin : '*');
+        if (allowedOrigins) {
+          res.setHeader('Vary', 'Origin');
+          res.setHeader('Access-Control-Allow-Credentials', 'true');
         }
+        for (const [key, value] of Object.entries(CORS_HEADERS)) res.setHeader(key, value);
       }
       if (req.method === 'OPTIONS') {
         res.writeHead(204).end();

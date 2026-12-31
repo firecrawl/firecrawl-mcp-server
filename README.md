@@ -185,9 +185,9 @@ env HTTP_STREAMABLE_SERVER=true FIRECRAWL_API_KEY=fc-YOUR_API_KEY npx -y firecra
 
 Use the url: http://localhost:3000/mcp
 
-In this mode the server only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]` (on any port), plus the address in `HOST` when it isn't `0.0.0.0` or `::`. A request whose `Host` header names another host, or whose `Origin` header names another site, gets `403`, and CORS headers echo an allowed origin instead of `*`. `GET` and `HEAD` requests to `/health` are answered whatever the host, so health checks keep working, and the server logs a line naming `FIRECRAWL_MCP_ALLOWED_HOSTS` for every request it refuses. This stops web pages you visit from calling the local server through DNS rebinding or cross-origin requests and using its `FIRECRAWL_API_KEY`.
+In this mode the server only answers requests addressed to `localhost`, `127.0.0.1` or `[::1]` (on any port), plus the address in `HOST` when it isn't `0.0.0.0` or `::`. A request whose `Host` header names another host gets `403`, and a request whose `Origin` header names a browser origin not listed in `FIRECRAWL_MCP_ALLOWED_ORIGINS` gets `403`; an allowed origin is echoed in `Access-Control-Allow-Origin` with credentials instead of `*`. `GET` and `HEAD` requests to `/health` are answered whatever the host and origin, so health checks keep working, and the server logs a line naming `FIRECRAWL_MCP_ALLOWED_HOSTS` or `FIRECRAWL_MCP_ALLOWED_ORIGINS` for every request it refuses. This stops web pages you visit from calling the local server through DNS rebinding or cross-origin requests and using its `FIRECRAWL_API_KEY`.
 
-To reach the server under another name or address, such as a hostname behind a reverse proxy or a LAN IP, list it in `FIRECRAWL_MCP_ALLOWED_HOSTS` (comma-separated; ports are ignored). The same list decides which browser origins may call the server. A reverse proxy on the same machine can keep the default bind address:
+To reach the server under another name or address, such as a hostname behind a reverse proxy or a LAN IP, list it in `FIRECRAWL_MCP_ALLOWED_HOSTS` (comma-separated; ports are ignored). To let a browser page call the server, list its full origin in `FIRECRAWL_MCP_ALLOWED_ORIGINS` (comma-separated; scheme, host and port must match, for example `http://localhost:6274`). A reverse proxy on the same machine can keep the default bind address:
 
 ```bash
 env HTTP_STREAMABLE_SERVER=true FIRECRAWL_API_KEY=fc-YOUR_API_KEY \
@@ -201,7 +201,14 @@ env HTTP_STREAMABLE_SERVER=true FIRECRAWL_API_KEY=fc-YOUR_API_KEY HOST=0.0.0.0 \
   FIRECRAWL_MCP_ALLOWED_HOSTS=192.168.1.20 npx -y firecrawl-mcp@latest
 ```
 
-`FIRECRAWL_MCP_ALLOWED_HOSTS=*` turns the check off and restores the wildcard CORS header. Only do that when something in front of the server checks hosts and origins itself.
+To call the server from a page served on another local port, list that page's origin:
+
+```bash
+env HTTP_STREAMABLE_SERVER=true FIRECRAWL_API_KEY=fc-YOUR_API_KEY \
+  FIRECRAWL_MCP_ALLOWED_ORIGINS=http://localhost:6274 npx -y firecrawl-mcp@latest
+```
+
+`FIRECRAWL_MCP_ALLOWED_HOSTS=*` turns the Host check off and restores the wildcard CORS header without credentials. `FIRECRAWL_MCP_ALLOWED_ORIGINS=*` allows every browser origin with the same wildcard header. Only do that when something in front of the server checks hosts and origins itself.
 
 ### Running with Docker
 
@@ -236,7 +243,7 @@ docker run --rm -p 127.0.0.1:3000:3000 \
   ghcr.io/firecrawl/firecrawl-mcp-server:latest
 ```
 
-The image sets `HOST=0.0.0.0` and `PORT=3000`; override `PORT` (and the `-p` mapping) to listen elsewhere. The server uses the container's `FIRECRAWL_API_KEY` for requests that don't send their own credential, so the example publishes the port on `127.0.0.1` only; don't expose it more widely unless clients must supply their own key. Set `FIRECRAWL_API_URL` to use a self-hosted Firecrawl API. The container runs as the unprivileged `node` user. The server answers only `localhost`, `127.0.0.1` and `[::1]` in the `Host` and `Origin` headers, so the `-p 127.0.0.1:3000:3000` mapping works as is; to reach it under another name, set `-e FIRECRAWL_MCP_ALLOWED_HOSTS=<host>` (see [Streamable HTTP local mode](#running-with-streamable-http-local-mode)).
+The image sets `HOST=0.0.0.0` and `PORT=3000`; override `PORT` (and the `-p` mapping) to listen elsewhere. The server uses the container's `FIRECRAWL_API_KEY` for requests that don't send their own credential, so the example publishes the port on `127.0.0.1` only; don't expose it more widely unless clients must supply their own key. Set `FIRECRAWL_API_URL` to use a self-hosted Firecrawl API. The container runs as the unprivileged `node` user. The server answers only `localhost`, `127.0.0.1` and `[::1]` in the `Host` header, so the `-p 127.0.0.1:3000:3000` mapping works as is; to reach it under another name, set `-e FIRECRAWL_MCP_ALLOWED_HOSTS=<host>`, and to call it from a browser page, set `-e FIRECRAWL_MCP_ALLOWED_ORIGINS=<origin>` (see [Streamable HTTP local mode](#running-with-streamable-http-local-mode)).
 
 ### Running on VS Code
 
@@ -319,8 +326,12 @@ Optionally, you can add it to a file called `.vscode/mcp.json` in your workspace
 
 - `FIRECRAWL_MCP_ALLOWED_HOSTS` (Optional): Extra host names or addresses the server answers with `HTTP_STREAMABLE_SERVER=true` or `SSE_LOCAL=true`, comma-separated
   - `localhost`, `127.0.0.1`, `[::1]` and a non-wildcard `HOST` are always allowed; ports are ignored
-  - Requests whose `Host` or `Origin` header names any other host get `403`, except `GET` and `HEAD` requests to `/health`
+  - Requests whose `Host` header names any other host get `403`, except `GET` and `HEAD` requests to `/health`
   - `*` turns the check off; not used with `CLOUD_SERVICE=true`, which answers every host
+- `FIRECRAWL_MCP_ALLOWED_ORIGINS` (Optional): Browser origins allowed to call the server, comma-separated full origins (`scheme://host[:port]`), matched on scheme, host and port
+  - Unset, no browser origin is allowed in local HTTP mode; requests whose `Origin` header names any origin get `403`, except `GET` and `HEAD` requests to `/health`
+  - Allowed origins are echoed in `Access-Control-Allow-Origin` with `Access-Control-Allow-Credentials: true`
+  - `*` allows any origin with `Access-Control-Allow-Origin: *` and no credentials header; `FIRECRAWL_MCP_ALLOWED_HOSTS=*` and `CLOUD_SERVICE=true` also use the wildcard without credentials
 
 #### MCP OAuth (Bearer access tokens)
 
@@ -1292,7 +1303,7 @@ await server.start({
 
 Set `host` explicitly. Without it the server listens on `localhost`, which Node binds to a single address (often only `::1`), so requests to `127.0.0.1` are refused. Use `0.0.0.0` or `::` to accept connections from other machines only behind network access controls or an `unstable_hooks.authenticate` check: without one, every caller that can reach the port is served with the configured `apiKey`.
 
-The library doesn't check `Host` or `Origin` unless asked, and its CORS headers allow any origin. A server reachable from a browser on the same machine should pass `httpStream.allowedHosts` (for example `['localhost', '127.0.0.1', '[::1]']`): requests whose `Host` or `Origin` header names another host then get `403` (except `GET` and `HEAD` on the health path), and CORS headers echo the allowed origin. The command line sets this list in local HTTP mode.
+The library doesn't check `Host` or `Origin` unless asked, and its CORS headers allow any origin with a wildcard `Access-Control-Allow-Origin` and no credentials. A server reachable from a browser on the same machine should pass `httpStream.allowedHosts` (for example `['localhost', '127.0.0.1', '[::1]']`) to refuse requests whose `Host` header names another host with `403` (except `GET` and `HEAD` on the health path), and `httpStream.allowedOrigins` (for example `['http://localhost:6274']`) to allow full browser origins, which are echoed with credentials; while `allowedHosts` is set, requests carrying an `Origin` header are refused unless `allowedOrigins` lists that origin. The command line sets these lists in local HTTP mode.
 
 Options mirror the CLI's environment variables: `apiUrl`, `apiKey`, `transport`, `logging`, `safeMode`, `fileAccess` (`local` or `upload`), `requireCredential`, `searchFeedback` and `endpointFeedback`. `unstable_hooks` accepts:
 
