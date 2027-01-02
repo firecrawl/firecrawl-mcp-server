@@ -11,11 +11,19 @@ import {
   resolveCredentialFromEnv,
 } from './service/index.js';
 
+// The SDK reads this variable too and takes a blank value as the URL, so a blank one has to be unset:
+// before .env is loaded, which does not replace a variable that is set, and after, for a blank in .env.
+function unsetBlankApiUrl(): void {
+  if (!process.env.FIRECRAWL_API_URL?.trim()) delete process.env.FIRECRAWL_API_URL;
+}
+
+unsetBlankApiUrl();
 try {
   process.loadEnvFile();
 } catch (error) {
   if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
 }
+unsetBlankApiUrl();
 
 const FEEDBACK_DISABLED_VALUES = new Set(['1', 'true', 'yes', 'on']);
 
