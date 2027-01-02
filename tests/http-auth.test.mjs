@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import test from 'node:test';
 import { createFirecrawlMcpServer } from '../dist/server.js';
-import { getFreePort } from './helpers/exchange-mcp.mjs';
+import { getFreePort, spawnServer, stopChild, waitForHealth } from './helpers/exchange-mcp.mjs';
 
 const ENDPOINT = '/mcp';
 const RESOURCE = 'https://mcp.example.test';
@@ -214,4 +214,111 @@ test('stdio refuses to start when authentication fails', async () => {
       message: `Authentication failed for stdio transport: ${message}`,
     });
   }
+});
+
+async function startLocalHttpCli(t, envOverrides = {}) {
+  const port = await getFreePort();
+  const child = spawnServer({
+    CLOUD_SERVICE: '',
+    FASTMCP_ENDPOINT: '',
+    FIRECRAWL_API_KEY: '',
+    FIRECRAWL_API_URL: '',
+    FIRECRAWL_OAUTH_TOKEN: '',
+    HOST: '127.0.0.1',
+    HTTP_STREAMABLE_SERVER: 'true',
+    PORT: String(port),
+    SSE_LOCAL: '',
+    ...envOverrides,
+  });
+  t.after(() => stopChild(child));
+  await waitForHealth(port, child);
+  return { child, port };
+}
+
+test('local HTTP CLI returns 401 instead of exiting on unauthenticated or invalid requests', async (t) => {
+  for (const mode of [
+    { name: 'HTTP_STREAMABLE_SERVER', env: { HTTP_STREAMABLE_SERVER: 'true', SSE_LOCAL: '' } },
+    { name: 'SSE_LOCAL', env: { HTTP_STREAMABLE_SERVER: '', SSE_LOCAL: 'true' } },
+  ]) {
+    await t.test(mode.name, async (st) => {
+      const { child, port } = await startLocalHttpCli(st, mode.env);
+
+      // Missing credentials on /mcp and /sse must return 401 without crashing the server.
+      const unauthStream = await send(port, 'POST', ENDPOINT, STREAM_HEADERS, INITIALIZE);
+      assert.equal(unauthStream.status, 401);
+      assert.equal(child.exitCode, null);
+      const unauthStreamBody = JSON.parse(unauthStream.body);
+      assert.equal(unauthStreamBody.error.code, -32000);
+      assert.match(unauthStreamBody.error.message, /HTTP MCP transport requires/);
+
+      const unauthSse = await openSse(port);
+      assert.equal(unauthSse.status, 401);
+      assert.equal(child.exitCode, null);
+      const unauthSseBody = JSON.parse(unauthSse.body);
+      assert.equal(unauthSseBody.error.code, -32000);
+      assert.match(unauthSseBody.error.message, /HTTP MCP transport requires/);
+
+      // Unrecognized credentials on /mcp and /sse must also return 401 without crashing.
+      for (const badHeaders of [
+        { 'x-firecrawl-api-key': 'not-a-valid-key' },
+        { authorization: 'Bearer not-a-valid-key' },
+      ]) {
+        const badStream = await send(
+          port,
+          'POST',
+          ENDPOINT,
+          { ...STREAM_HEADERS, ...badHeaders },
+          INITIALIZE
+        );
+        assert.equal(badStream.status, 401);
+        assert.equal(badStream.headers['www-authenticate'], undefined);
+        assert.equal(JSON.parse(badStream.body).error, 'invalid_api_key');
+        assert.equal(child.exitCode, null);
+
+        const badSse = await openSse(port, badHeaders);
+        assert.equal(badSse.status, 401);
+        assert.equal(badSse.headers['www-authenticate'], undefined);
+        assert.equal(JSON.parse(badSse.body).error, 'invalid_api_key');
+        assert.equal(child.exitCode, null);
+      }
+
+      // Server remains alive and serves subsequent authenticated requests.
+      const okApiKey = await send(
+        port,
+        'POST',
+        ENDPOINT,
+        { ...STREAM_HEADERS, 'x-firecrawl-api-key': 'fc-test-key' },
+        INITIALIZE
+      );
+      assert.equal(okApiKey.status, 200);
+
+      const okBearer = await send(
+        port,
+        'POST',
+        ENDPOINT,
+        { ...STREAM_HEADERS, authorization: 'Bearer fc-test-key' },
+        INITIALIZE
+      );
+      assert.equal(okBearer.status, 200);
+
+      const okSse = await openSse(port, { 'x-firecrawl-api-key': 'fc-test-key' });
+      assert.equal(okSse.status, 200);
+      assert.equal(child.exitCode, null);
+    });
+  }
+});
+
+test('local HTTP CLI with /v2/mcp-oauth omits hosted OAuth challenge on invalid bearer', async (t) => {
+  const { child, port } = await startLocalHttpCli(t, { FASTMCP_ENDPOINT: '/v2/mcp-oauth' });
+  const response = await send(
+    port,
+    'POST',
+    '/v2/mcp-oauth',
+    { ...STREAM_HEADERS, authorization: 'Bearer not-a-valid-key' },
+    INITIALIZE
+  );
+  assert.equal(response.status, 401);
+  assert.equal(response.headers['www-authenticate'], undefined);
+  assert.equal(JSON.parse(response.body).error, 'invalid_api_key');
+  assert.equal(child.exitCode, null);
 });

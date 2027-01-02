@@ -139,13 +139,14 @@ function createOAuthChallengeResponse(
  */
 function createInvalidCredentialResponse(
   request: AuthRequest | undefined,
-  profile: ServerProfile
+  profile: ServerProfile,
+  oauthEnabled: boolean
 ): Response {
   const recovery = invalidApiKeyRecoveryPayload();
   const headerApiKey = normalizeHeader(
     request?.headers?.['x-firecrawl-api-key'] ?? request?.headers?.['x-api-key']
   );
-  const challenge = profile.advertiseOAuth && !headerApiKey;
+  const challenge = oauthEnabled && profile.advertiseOAuth && !headerApiKey;
   return new Response(
     JSON.stringify({
       error: 'invalid_api_key',
@@ -580,10 +581,12 @@ async function authenticateRequest(
   // Self-hosted / stdio / HTTP streamable — headers supply MCP OAuth token when present
   const httpStreaming = options.transport === 'httpStream';
   if (httpStreaming && !credential && !options.apiUrl) {
-    console.error(
+    if (resolved?.invalid) {
+      throw new InvalidFirecrawlCredentialError();
+    }
+    throw new Error(
       'HTTP MCP transport requires FIRECRAWL_API_URL and/or credentials (OAuth: Authorization Bearer fco_..., or FIRECRAWL_API_KEY / FIRECRAWL_OAUTH_TOKEN)'
     );
-    process.exit(1);
   }
 
   const session: ServiceSession = {
@@ -687,7 +690,11 @@ export function createServiceAuthenticate(
           'rejected'
         );
         if (error instanceof InvalidFirecrawlCredentialError) {
-          throw createInvalidCredentialResponse(request, profile);
+          throw createInvalidCredentialResponse(
+            request,
+            profile,
+            options.hosted
+          );
         }
         if (error instanceof InvalidOAuthCredentialError) {
           const recovery = invalidOAuthRecoveryPayload();
